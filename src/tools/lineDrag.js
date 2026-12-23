@@ -129,13 +129,15 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
 
   // The pen path as world points for a stroke from start to end, with its
   // stroke normal, or null for a straight line. The path lies on a plane
-  // that holds the line and faces the camera. It is stretched so its two
-  // ends land on the line's ends, and its side offsets scale by `handWobble`.
-  function strokePath(handWobble) {
+  // that holds the line and faces the camera, or on the plane with
+  // `planeNormal` when one is given, as Cut does so a cut line's wobble
+  // stays on its face. It is stretched so its two ends land on the line's
+  // ends, and its side offsets scale by `handWobble`.
+  function strokePath(handWobble, planeNormal = null) {
     if (!end || handWobble === 0 || penScreens.length < STROKE_SAMPLE_MINIMUM) return null;
     const startVector = new Vector3(...start.position);
     const chord = new Vector3(...end.position).sub(startVector);
-    const normal = facingNormal(startVector, chord);
+    const normal = planeNormal ? acrossLine(new Vector3(...planeNormal), chord) : facingNormal(startVector, chord);
     if (!normal) return null;
     const onPlane = penOnPlane(normal, startVector);
     if (onPlane.length < STROKE_SAMPLE_MINIMUM) return null;
@@ -156,9 +158,14 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
   // The normal of the plane that holds the line and faces the camera most.
   function facingNormal(startVector, chord) {
     const middle = startVector.clone().addScaledVector(chord, 1 / 2).toArray();
-    const view = new Vector3(...viewport.viewDirectionAt(middle));
+    return acrossLine(new Vector3(...viewport.viewDirectionAt(middle)), chord);
+  }
+
+  // The part of `direction` across the line, as a unit vector, or null when
+  // the direction runs along the line.
+  function acrossLine(direction, chord) {
     const along = chord.clone().normalize();
-    const normal = view.addScaledVector(along, -view.dot(along));
+    const normal = direction.addScaledVector(along, -direction.dot(along));
     return normal.length() < PARALLEL_SINE ? null : normal.normalize();
   }
 

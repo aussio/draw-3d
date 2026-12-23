@@ -1,0 +1,167 @@
+// The Cut tool: where a cut line may start, the cut line a drag adds, the
+// tap on a cut plan that cuts, and Escape that removes the cut lines.
+import { describe, expect, it } from 'vitest';
+import { createSession } from '../../src/app/session.js';
+import { createCutPlans } from '../../src/cut/cutPlans.js';
+import { toolEvent } from '../../src/input/pointer.js';
+import { createPrefs } from '../../src/storage/prefs.js';
+import { createCutTool } from '../../src/tools/cutTool.js';
+import { sceneCounts } from '../../src/ui/status.js';
+import { memoryStorage } from '../app/fakes.js';
+import { loadManifold } from '../cut/cutHelpers.js';
+import { queryParts } from '../query/viewHelpers.js';
+
+const CAMERA = [3, 4, 5];
+const TARGET = [0.5, 0.5, 0.5];
+const DRAG_SPOTS = 10;
+// The pen wanders this far to the side, as a share of the line's length on
+// screen, so a hand-drawn cut line has wobble to keep.
+const WOBBLE_SHARE = 0.1;
+// A square on the box's top face, as the corners a user would draw it by.
+const SQUARE = Object.freeze([
+  [0.25, 1, 0.25],
+  [0.75, 1, 0.25],
+  [0.75, 1, 0.75],
+  [0.25, 1, 0.75],
+]);
+const SQUARE_MIDDLE = Object.freeze([0.5, 1, 0.5]);
+// A spot on the ground far from the box, where no cut line may start.
+const OFF_THE_SHAPE = Object.freeze([4, 0, -3]);
+const START_HINT = 'Start a cut line on the shape: on a face, on a line, or on the end of another cut line.';
+// The box with a square tunnel through it.
+const TUNNEL_COUNTS = Object.freeze({ points: 16, lines: 24, faces: 10, cutLines: 0 });
+const BOX_COUNTS = Object.freeze({ points: 8, lines: 12, faces: 6 });
+
+function cutSetup(settingChanges = {}) {
+  const parts = queryParts('box.json', CAMERA, TARGET);
+  const session = createSession({ prefs: createPrefs({ openStorage: () => memoryStorage() }), document: parts.doc });
+  for (const [name, value] of Object.entries({ handWobble: 0, gridSize: 0.25, ...settingChanges })) session.setSetting(name, value);
+  const cutPlans = createCutPlans({ doc: parts.doc, loadManifold });
+  const tool = createCutTool({ document: parts.doc, session, viewport: parts.viewport, picking: parts.picking, snapping: parts.snapping, cutPlans });
+  return { ...parts, session, cutPlans, tool };
+}
+
+function event(setup, screen, pressed, keys = {}) {
+  return toolEvent({ screen, pressed, keys, settings: setup.session.settings });
+}
+
+// Presses at `from`, moves to `to` in a few steps with an optional sideways
+// wobble, and lifts. It returns the feedback before the pen lifts.
+function drag(setup, from, to, { wobble = 0 } = {}) {
+  const a = setup.viewport.toScreen(from);
+  const b = setup.viewport.toScreen(to);
+  const side = [-(b[1] - a[1]), b[0] - a[0]];
+  setup.tool.down(event(setup, a, true));
+  for (let step = 1; step <= DRAG_SPOTS; step++) {
+    const share = step / DRAG_SPOTS;
+    const bow = Math.sin(share * Math.PI) * wobble;
+    setup.tool.move(event(setup, [a[0] + (b[0] - a[0]) * share + side[0] * bow, a[1] + (b[1] - a[1]) * share + side[1] * bow], true));
+  }
+  setup.tool.move(event(setup, b, true));
+  const feedback = setup.tool.feedback();
+  setup.tool.up(event(setup, b, false));
+  return feedback;
+}
+
+function tap(setup, at) {
+  const screen = setup.viewport.toScreen(at);
+  setup.tool.down(event(setup, screen, true));
+  setup.tool.up(event(setup, screen, false));
+}
+
+function hover(setup, at) {
+  setup.tool.move(event(setup, setup.viewport.toScreen(at), false));
+  return setup.tool.feedback();
+}
+
+function drawSquare(setup) {
+  SQUARE.forEach((corner, index) => drag(setup, corner, SQUARE[(index + 1) % SQUARE.length]));
+}
+
+function counts(setup) {
+  return sceneCounts(setup.doc.scene, setup.doc.cuts());
+}
+
+describe('cut tool: cut lines', () => {
+  it('starts on a face and adds a pink cut line in world space', () => {
+    const setup = cutSetup();
+    const feedback = drag(setup, SQUARE[0], SQUARE[1]);
+    expect(feedback.lines.map((line) => line.style)).toEqual(['cut', 'ink']);
+    expect(feedback.status).toBe('Cut line · 0.50 long · on the grid');
+    expect(setup.doc.cuts()).toEqual([{ a: SQUARE[0], b: SQUARE[1] }]);
+    expect(counts(setup)).toEqual({ ...BOX_COUNTS, cutLines: 1 });
+  });
+
+  it('does not start off the shape, and says where to start', () => {
+    const setup = cutSetup();
+    drag(setup, OFF_THE_SHAPE, [OFF_THE_SHAPE[0] + 1, 0, OFF_THE_SHAPE[2]]);
+    expect(setup.doc.cuts()).toEqual([]);
+    expect(setup.tool.feedback().status).toBe(START_HINT);
+  });
+
+  it('starts on the end of another cut line, which snaps like a point', () => {
+    const setup = cutSetup();
+    drag(setup, SQUARE[0], SQUARE[1]);
+    expect(hover(setup, SQUARE[1]).markers).toEqual([{ position: SQUARE[1], kind: 'snapped', label: 'point' }]);
+  });
+
+  it('keeps a hand-drawn wobble on the face the cut line lies on', () => {
+    const setup = cutSetup({ handWobble: 1, lineDirection: 'x' });
+    drag(setup, SQUARE[0], SQUARE[1], { wobble: WOBBLE_SHARE });
+    const [cutLine] = setup.doc.cuts();
+    expect(cutLine.curve.type).toBe('stroke');
+    expect(Math.abs(cutLine.curve.n[1])).toBe(1);
+  });
+
+  it('removes every cut line with Escape, as one undo step', () => {
+    const setup = cutSetup();
+    drawSquare(setup);
+    setup.tool.clear();
+    expect(setup.doc.cuts()).toEqual([]);
+    expect(setup.doc.status.message).toBe('Removed the cut lines.');
+    setup.doc.undo();
+    expect(setup.doc.cuts()).toHaveLength(SQUARE.length);
+  });
+});
+
+describe('cut tool: cutting', () => {
+  it('lights up the cut plan under the pen and says the pointer can tap it', async () => {
+    const setup = cutSetup();
+    drawSquare(setup);
+    const { plans } = await setup.cutPlans.find();
+    expect(plans).toHaveLength(1);
+    const feedback = hover(setup, SQUARE_MIDDLE);
+    expect(feedback.highlight).toEqual([plans[0]]);
+    expect(feedback.cursor).toBe('pointer');
+  });
+
+  it('cuts with a tap on the cut plan, and undo puts the piece back', async () => {
+    const setup = cutSetup();
+    drawSquare(setup);
+    await setup.cutPlans.find();
+    tap(setup, SQUARE_MIDDLE);
+    expect(counts(setup)).toEqual(TUNNEL_COUNTS);
+    expect(setup.doc.status.message).toBe('Cut it out. Undo puts it back.');
+    setup.doc.undo();
+    expect(counts(setup)).toEqual({ ...BOX_COUNTS, cutLines: SQUARE.length });
+  });
+
+  it('draws a cut line instead of cutting when the pen drags over the cut plan', async () => {
+    const setup = cutSetup();
+    drawSquare(setup);
+    await setup.cutPlans.find();
+    drag(setup, SQUARE_MIDDLE, SQUARE[1]);
+    expect(counts(setup)).toEqual({ ...BOX_COUNTS, cutLines: SQUARE.length + 1 });
+  });
+
+  it('shows why the cut lines give no cut', async () => {
+    const setup = cutSetup();
+    setup.doc.edit('Open shape', (scene) => {
+      const shape = scene.shapeOfObject('o2');
+      shape.removeFace(shape.faces()[0].id);
+    });
+    drag(setup, SQUARE[0], SQUARE[1]);
+    await setup.cutPlans.find();
+    expect(hover(setup, SQUARE_MIDDLE).status).toBe('Cut needs a closed shape: every side needs a face.');
+  });
+});

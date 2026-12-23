@@ -9,7 +9,7 @@ Imports from: no other layer. Files in `core/` may import each other.
 | `tolerances.js` | Every shared tolerance and the rounding to the file's decimals. |
 | `curves.js` | One table entry per curve type (`line`, `stroke`). |
 | `strokeFit.js` | Pen points to a stroke curve. |
-| `planar.js` | Plane of a loop, flat positions, areas, inside tests, crossings, triangles. |
+| `planar.js` | Plane of a loop, flat positions, areas, inside tests, crossings, triangles. `triangulateFlat` turns all triangles of a face together when they come out clockwise, so thin triangles from points in a row keep the face's direction. |
 | `settings.js` | The settings table and its check. |
 
 Positions are plain `[x, y, z]` arrays, the same as in the file. A straight line's curve is `{ type: 'line' }`.

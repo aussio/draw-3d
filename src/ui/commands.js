@@ -16,7 +16,6 @@
 //            value; pressing it again goes back to `backTo` if the row has
 //            one. Without `value`, the row turns a true or false setting
 //            over.
-// The row for Cut comes with its step.
 
 export const COMMANDS = deepFreeze([
   // --- tools ---
@@ -47,6 +46,16 @@ export const COMMANDS = deepFreeze([
     setting: 'tool',
     value: 'move',
     tooltip: 'Drag a point to move it. Lines and faces that use the point bend with it. Drop it on another point to join the two points.',
+  },
+  {
+    name: 'cutTool',
+    label: 'Cut',
+    key: 'c',
+    group: 'tool',
+    setting: 'tool',
+    value: 'cut',
+    tooltip:
+      'Draw cut lines on the faces of a closed shape. When they close off an area of a face, a pink preview cuts straight through. Lines on another side narrow the cut down. Tap the pink part to cut.',
   },
   {
     name: 'eraseTool',

@@ -30,6 +30,7 @@ const COLOR_VARIABLES = Object.freeze({
   openBox: '--open-box',
   fadedLine: '--faded-line',
   fadedFace: '--faded-face',
+  cut: '--cut',
 });
 
 // Every color as a CSS color string, such as "#23211d". `root` is the element
