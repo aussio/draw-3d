@@ -1,0 +1,196 @@
+// The command table: every button and key, as plain data. The panel builds
+// its buttons from it, the key handler finds rows by key, and the tooltips
+// show each row's text. main.js attaches the actions by name.
+//
+// A row: { name, label, key, tooltip, group } and, for a row that changes a
+// setting, { setting, value, backTo }:
+//   key      'd', 'escape', 'mod+z' or 'shift+mod+z'. 'mod' is ⌘ on a Mac and
+//            Ctrl elsewhere. null for a row with no key.
+//   group    the panel section the button sits in, or null for a key only.
+//   setting  the setting the row changes. With `value`, the row sets that
+//            value; pressing it again goes back to `backTo` if the row has
+//            one. Without `value`, the row turns a true or false setting
+//            over.
+// The rows for Select, Move, Cut, Erase and the library come with their steps.
+
+export const COMMANDS = deepFreeze([
+  // --- tools ---
+  {
+    name: 'drawTool',
+    label: 'Draw',
+    key: 'd',
+    group: 'tool',
+    setting: 'tool',
+    value: 'draw',
+    tooltip: 'Drag to draw a line. Start on the grid or on a point. End on a point to join the two lines.',
+  },
+
+  // --- line direction ---
+  {
+    name: 'autoDirection',
+    label: 'Auto',
+    key: 'a',
+    group: 'lineDirection',
+    setting: 'lineDirection',
+    value: 'auto',
+    tooltip: 'The app picks X, Y or Z from the way you move the pen.',
+  },
+  {
+    name: 'xDirection',
+    label: 'X',
+    key: 'x',
+    group: 'lineDirection',
+    setting: 'lineDirection',
+    value: 'x',
+    backTo: 'auto',
+    tooltip: 'Lock lines to the X direction (red). Tap again to go back to Auto.',
+  },
+  {
+    name: 'yDirection',
+    label: 'Y',
+    key: 'y',
+    group: 'lineDirection',
+    setting: 'lineDirection',
+    value: 'y',
+    backTo: 'auto',
+    tooltip: 'Lock lines to the Y direction (green, up and down). Tap again to go back to Auto.',
+  },
+  {
+    name: 'zDirection',
+    label: 'Z',
+    key: 'z',
+    group: 'lineDirection',
+    setting: 'lineDirection',
+    value: 'z',
+    backTo: 'auto',
+    tooltip: 'Lock lines to the Z direction (blue). Tap again to go back to Auto.',
+  },
+  {
+    name: 'freeDirection',
+    label: 'Free',
+    key: 'f',
+    group: 'lineDirection',
+    setting: 'lineDirection',
+    value: 'free',
+    backTo: 'auto',
+    tooltip: 'Lines go in any direction on the flat plane that faces you most, instead of along X, Y or Z.',
+  },
+  {
+    name: 'showDrawingPlane',
+    label: 'Show drawing plane',
+    key: 'n',
+    group: 'lineDirection',
+    setting: 'showDrawingPlane',
+    tooltip: 'While you draw, show a light grid on the flat plane the line is in, and a colored stripe along its direction.',
+  },
+
+  // --- snapping ---
+  {
+    name: 'snapToGrid',
+    label: 'Snap to grid',
+    key: 'g',
+    group: 'snapping',
+    setting: 'snapToGrid',
+    tooltip:
+      'The end of a line snaps to grid points when the pen gets within the Snap distance. Hold Shift while you draw to turn snapping off for that line.',
+  },
+  {
+    name: 'snapToPoints',
+    label: 'Snap to points',
+    key: 'p',
+    group: 'snapping',
+    setting: 'snapToPoints',
+    tooltip: 'The end of a line snaps onto other points, or level with them, when the pen gets within the Snap distance.',
+  },
+
+  // --- shape ---
+  {
+    name: 'showFaces',
+    label: 'Show faces',
+    key: 'l',
+    group: 'shape',
+    setting: 'showFaces',
+    tooltip: 'Fill in the faces that lines close off. Turn it off to see only the lines.',
+  },
+  {
+    name: 'boxFromThreeLines',
+    label: 'Box from 3 lines',
+    key: 'b',
+    group: 'shape',
+    setting: 'boxFromThreeLines',
+    tooltip: 'Draw three lines out of one corner and the rest of the box finishes itself. The new lines copy the wobble of the three you drew.',
+  },
+
+  // --- view ---
+  { name: 'view3d', label: '3D', key: '1', group: 'view', tooltip: 'Look at the shape from an angle.' },
+  { name: 'viewFront', label: 'Front', key: '2', group: 'view', tooltip: 'Look straight at the front.' },
+  { name: 'viewTop', label: 'Top', key: '3', group: 'view', tooltip: 'Look straight down from the top.' },
+  { name: 'viewSide', label: 'Side', key: '4', group: 'view', tooltip: 'Look straight at the side.' },
+
+  // --- history ---
+  { name: 'undo', label: 'Undo', key: 'mod+z', group: 'history', tooltip: 'Take back the last change. Shortcut: ⌘Z.' },
+  { name: 'redo', label: 'Redo', key: 'shift+mod+z', group: 'history', tooltip: 'Put back the change you took back. Shortcut: ⇧⌘Z.' },
+  { name: 'clear', label: 'Clear', key: null, group: 'history', tooltip: 'Remove everything. Undo brings it back.' },
+
+  // --- files ---
+  {
+    name: 'saveFile',
+    label: 'Save file',
+    key: 'shift+mod+s',
+    group: 'file',
+    tooltip:
+      'Save everything to a file in your Downloads folder: the shape, the cut lines, the panel settings and the camera view. Send the file to someone so they see exactly what you see. Shortcut: ⇧⌘S.',
+  },
+  {
+    name: 'openFile',
+    label: 'Open file',
+    key: 'mod+o',
+    group: 'file',
+    tooltip: 'Open a saved file. It replaces what is on screen, and Undo brings your work back. You can also drop a file anywhere on the window. Shortcut: ⌘O.',
+  },
+
+  // --- keys only ---
+  { name: 'escape', label: 'Stop', key: 'escape', group: null, tooltip: 'Stop the line you are drawing.' },
+]);
+
+const COMMAND_BY_NAME = new Map(COMMANDS.map((command) => [command.name, command]));
+const COMMAND_BY_KEY = new Map(COMMANDS.filter((command) => command.key).map((command) => [command.key, command]));
+
+export function command(name) {
+  const found = COMMAND_BY_NAME.get(name);
+  if (!found) throw new Error(`command ${name} does not exist`);
+  return found;
+}
+
+// The row for a key press, or null. `keyEvent` needs { key, shiftKey,
+// metaKey, ctrlKey, altKey }, as a browser KeyboardEvent has. A key with no
+// ⌘ or Ctrl ignores Shift, so Shift (which turns snapping off) can stay
+// down. Alt never matches, so the system keeps its own Alt keys.
+export function findCommand(keyEvent) {
+  if (keyEvent.altKey) return null;
+  const key = keyEvent.key.toLowerCase();
+  const withModifier = keyEvent.metaKey || keyEvent.ctrlKey;
+  if (!withModifier) return COMMAND_BY_KEY.get(key) ?? null;
+  return COMMAND_BY_KEY.get(`${keyEvent.shiftKey ? 'shift+' : ''}mod+${key}`) ?? null;
+}
+
+// The new value a setting row gives, from the setting's current value.
+export function settingValueAfter(row, current) {
+  if (row.value === undefined) return !current;
+  if (current === row.value && row.backTo !== undefined) return row.backTo;
+  return row.value;
+}
+
+// The key a button shows next to its label, such as "D", or null. Keys
+// with ⌘ sit in the tooltip instead, and a button whose label is its key,
+// such as X, needs no second one.
+export function keyHint(row) {
+  if (!row.key || row.key.includes('+') || row.key.length > 1) return null;
+  const hint = row.key.toUpperCase();
+  return hint === row.label ? null : hint;
+}
+
+function deepFreeze(value) {
+  if (value && typeof value === 'object') Object.values(value).forEach(deepFreeze);
+  return Object.freeze(value);
+}

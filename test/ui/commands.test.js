@@ -1,0 +1,94 @@
+// The command table: every button and key as plain data, and the panel's
+// place for every setting.
+import { describe, expect, it } from 'vitest';
+import { SETTINGS, checkSettings } from '../../src/core/settings.js';
+import { COMMANDS, command, findCommand, keyHint, settingValueAfter } from '../../src/ui/commands.js';
+import { panelSettingNames } from '../../src/ui/panel.js';
+
+const press = (key, modifiers = {}) => ({ key, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, ...modifiers });
+
+describe('command table', () => {
+  it('gives every command its own name and every key one command', () => {
+    expect(new Set(COMMANDS.map((row) => row.name)).size).toBe(COMMANDS.length);
+    const keys = COMMANDS.filter((row) => row.key).map((row) => row.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('gives every row a label and a tooltip', () => {
+    for (const row of COMMANDS) {
+      expect(row.label, row.name).toBeTruthy();
+      expect(row.tooltip, row.name).toBeTruthy();
+    }
+  });
+
+  it('only sets values the settings table allows', () => {
+    for (const row of COMMANDS.filter((entry) => entry.setting)) {
+      const value = settingValueAfter(row, SETTINGS.find((setting) => setting.name === row.setting).default);
+      expect(checkSettings({ [row.setting]: value }), row.name).toEqual({ [row.setting]: value });
+    }
+  });
+
+  it('has no buttons or keys for the tools that come back later', () => {
+    const toolValues = COMMANDS.filter((row) => row.setting === 'tool').map((row) => row.value);
+    expect(toolValues).toEqual(['draw']);
+    for (const key of ['s', 'v', 'c', 'e']) expect(findCommand(press(key)), key).toBeNull();
+  });
+
+  it('cannot be changed', () => {
+    expect(Object.isFrozen(COMMANDS)).toBe(true);
+    expect(Object.isFrozen(COMMANDS[0])).toBe(true);
+  });
+
+  it('throws for a command that does not exist', () => {
+    expect(() => command('selectTool')).toThrow('selectTool');
+  });
+});
+
+describe('findCommand', () => {
+  it('finds plain keys with or without Shift, which turns snapping off', () => {
+    expect(findCommand(press('x')).name).toBe('xDirection');
+    expect(findCommand(press('X', { shiftKey: true })).name).toBe('xDirection');
+    expect(findCommand(press('Escape')).name).toBe('escape');
+  });
+
+  it('tells ⌘Z from ⇧⌘Z, and Ctrl counts as ⌘', () => {
+    expect(findCommand(press('z', { metaKey: true })).name).toBe('undo');
+    expect(findCommand(press('z', { metaKey: true, shiftKey: true })).name).toBe('redo');
+    expect(findCommand(press('z', { ctrlKey: true })).name).toBe('undo');
+    expect(findCommand(press('s', { metaKey: true, shiftKey: true })).name).toBe('saveFile');
+    expect(findCommand(press('o', { metaKey: true })).name).toBe('openFile');
+  });
+
+  it('leaves ⌘ with a plain key, Alt keys and unknown keys alone', () => {
+    expect(findCommand(press('x', { metaKey: true }))).toBeNull();
+    expect(findCommand(press('z', { altKey: true }))).toBeNull();
+    expect(findCommand(press('q'))).toBeNull();
+  });
+});
+
+describe('settingValueAfter', () => {
+  it('flips a checkbox', () => {
+    expect(settingValueAfter(command('showFaces'), true)).toBe(false);
+  });
+
+  it('sets a direction, and pressing the same direction again goes back to auto', () => {
+    expect(settingValueAfter(command('xDirection'), 'auto')).toBe('x');
+    expect(settingValueAfter(command('xDirection'), 'x')).toBe('auto');
+    expect(settingValueAfter(command('autoDirection'), 'auto')).toBe('auto');
+  });
+});
+
+describe('keyHint', () => {
+  it('shows single keys that differ from the label', () => {
+    expect(keyHint(command('drawTool'))).toBe('D');
+    expect(keyHint(command('xDirection'))).toBeNull();
+    expect(keyHint(command('undo'))).toBeNull();
+  });
+});
+
+describe('panel', () => {
+  it('has a place for every setting', () => {
+    const shown = panelSettingNames().sort();
+    expect(shown).toEqual(SETTINGS.map((setting) => setting.name).sort());
+  });
+});

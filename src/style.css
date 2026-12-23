@@ -1,3 +1,28 @@
+/* Every color the 3D view and the overlay use. src/view/palette.js reads
+   these, so a color is tuned here only. */
+:root {
+  --view-background: #f3f1ec;
+  --line: #23211d;
+  --axis-x: #e5484d;
+  --axis-y: #30a46c;
+  --axis-z: #3e63dd;
+  --free-line: #8e4ec6;
+  --snap: #f76b15;
+  --face: #f0c36a;
+  --grid-major: #bdb7ab;
+  --grid-minor: #dcd8cf;
+  --sky-light: #ffffff;
+  --ground-light: #b8b0a0;
+  --sun-light: #ffffff;
+  --drawing-plane: #5d584f;
+  --ink: rgba(40, 36, 30, 0.22);
+  --marker-outline: #ffffff;
+  --free-marker-fill: rgba(255, 255, 255, 0.9);
+  --near-ring: rgba(247, 107, 21, 0.9);
+  --near-dot: rgba(247, 107, 21, 0.75);
+  --label-text: #ffffff;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -63,7 +88,7 @@ section {
 
 /* Option tooltips: every control in the panel has a data-tip text. Hovering
    anywhere on its row shows the text in one shared box (#tip, made in
-   src/tooltips.js), placed just to the right of the panel. */
+   src/ui/tooltips.js), placed just to the right of the panel. */
 #tip {
   position: fixed;
   z-index: 20;
@@ -193,7 +218,7 @@ kbd {
   color: #8a857b;
 }
 
-/* Shape library: a narrow column on the right edge (made in src/library.js).
+/* Shape library: a narrow column on the right edge (made in src/library.js, which comes back in a later step).
    It slides fully out to the right when hidden, leaving the small tab. */
 #library {
   --lib-width: 200px;
@@ -469,7 +494,7 @@ body.saving #ink {
 
 /* Shown while a file is dragged over the window. */
 body.dropping::after {
-  content: 'Drop a scene file to open it';
+  content: 'Drop a scene file to add it';
   position: fixed;
   inset: 12px;
   z-index: 30;

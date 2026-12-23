@@ -1,0 +1,35 @@
+# Browser check
+
+`check.js` runs in the app page through `window.lineCube`. It checks one test shape from `test/shapes/` from start to end, the way a user would use it. The Node tests cannot check this part, because it needs the real page, the real camera and WebGL.
+
+For the shape that `?scene=` opened, the check runs these steps in order:
+
+1. The point, line, face and cut line counts match the file.
+2. Draw a line on the ground with a pen drag, through `lineCube.drag`.
+3. Undo it, then redo it.
+4. Save the scene to text, open that text again, and compare the counts. Saving the opened text must give the same text.
+
+Erase and Cut are in the list as skipped steps until their tools come back.
+
+## Run it
+
+1. Start a dev server on a free port from the repo folder, such as `npx vite --port 5186 --strictPort`.
+2. Open `http://localhost:5186/?scene=test/shapes/box.json` in a new browser page.
+3. In that page, run this in the console or through a browser tool:
+
+   ```js
+   const check = await import('/test/browser/check.js');
+   await check.runCheckOnPage(window.lineCube);
+   ```
+
+4. Read the result. Each step gives `passed`, `failed` or `skipped`, with a note. After a failed step, the rest are skipped.
+5. Repeat steps 2 to 4 for each file in `test/shapes/`.
+6. Read the page's console and make sure that it shows no errors.
+
+## Add a step
+
+Add one row to `STEPS` in `check.js`: `{ name, run(check) }`. `run` throws on a failure and may return a short note. `check` holds `lineCube`, `fileCounts` and the counts after earlier steps, such as `drawnCounts`. A step that cannot run yet gets `skip` with the reason instead of `run`. When Erase or Cut comes back, replace its skipped row with a real one.
+
+## window.lineCube
+
+`src/debug.js` builds it. It holds `doc`, `session`, `fileActions`, `viewport`, `picking`, `snapping` and `ready`, a promise that settles after `?scene=` loads. It also has `tool()`, `counts()`, `sceneText()`, `openText(text, name)`, `run(commandName)`, `drag(screenPoints, keys)` and `toScreen(worldPoint)`.
