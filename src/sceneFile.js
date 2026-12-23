@@ -8,6 +8,31 @@
 // window, or a link like  ?scene=path/to/file.json  (handy while testing).
 
 const FORMAT = 'line-cube-scene';
+const VERSION = 2;
+
+// Each step turns a file of one version into the next version. Old files are
+// upgraded when they are opened, so they keep working.
+const UPGRADES = {
+  // Version 1 drew every line with the Hand wobble slider applied on top, so
+  // the slider changed lines that were already drawn. From version 2 each line
+  // stores the wobble it was drawn with. Apply the saved slider value once.
+  1: (data) => {
+    const k = data.settings?.wobble ?? 1;
+    const scale = (item) => ({ ...item, shape: k === 0 ? [] : (item.shape ?? []).map(({ t, o }) => ({ t, o: o * k })) });
+    const model = { ...data.model, edges: data.model.edges.map(scale), cuts: (data.model.cuts ?? []).map(scale) };
+    return { ...data, version: 2, model };
+  },
+};
+
+function upgrade(data) {
+  let out = data;
+  while ((out.version ?? 1) < VERSION) {
+    const step = UPGRADES[out.version ?? 1];
+    if (!step) throw new Error(`No upgrade from version ${out.version}`);
+    out = step(out);
+  }
+  return out;
+}
 
 export function setupSceneFile({ model, settings, camera, controls, set, pushUndo, rebuild, flash, beforeLoad }) {
   const picker = document.createElement('input');
@@ -19,7 +44,7 @@ export function setupSceneFile({ model, settings, camera, controls, set, pushUnd
   function toData() {
     return {
       format: FORMAT,
-      version: 1,
+      version: VERSION,
       savedAt: new Date().toISOString(),
       settings: { ...settings },
       camera: { position: camera.position.toArray(), target: controls.target.toArray() },
@@ -47,6 +72,19 @@ export function setupSceneFile({ model, settings, camera, controls, set, pushUnd
     } catch {
       flash(`Could not open ${name}: it is not a scene file.`);
       return false;
+    }
+    if (data?.format === FORMAT) {
+      if ((data.version ?? 1) > VERSION) {
+        flash(`Could not open ${name}: it was saved by a newer version of the app.`);
+        return false;
+      }
+      try {
+        data = upgrade(data);
+      } catch (err) {
+        console.error(err);
+        flash(`Could not open ${name}: the shape in it is damaged.`);
+        return false;
+      }
     }
     const shape = data?.format === FORMAT ? data.model : data;
     if (!shape || !Array.isArray(shape.vertices) || !Array.isArray(shape.edges)) {

@@ -313,7 +313,7 @@ function rebuild() {
   const sel = selectTool.selection;
   if (settings.autoFaces) {
     for (const { loop, holes } of model.faces.values()) {
-      const geo = faceGeometry(model, loop, settings.wobble, 16, holes);
+      const geo = faceGeometry(model, loop, 1, 16, holes);
       const mesh = new THREE.Mesh(geo, loop.every((id) => sel.has(id)) ? selFaceMat : faceMat);
       mesh.userData.loop = loop;
       facesGroup.add(mesh);
@@ -322,7 +322,7 @@ function rebuild() {
   }
   for (const e of model.edges.values()) {
     const mat = sel.has(e.a) && sel.has(e.b) ? selEdgeMat : edgeMat;
-    edgesGroup.add(makeLine(model.edgePoints(e, settings.wobble), mat));
+    edgesGroup.add(makeLine(model.edgePoints(e), mat));
   }
   for (const v of model.vertices.values()) {
     const m = new THREE.Mesh(vertGeo, sel.has(v.id) ? selVertMat : vertMat);
@@ -364,7 +364,7 @@ function previewOf(plan) {
     const sides = new Map();
     for (const id of faceIds) {
       const f = copy.faces.get(id);
-      const pos = faceGeometry(copy, f.loop, settings.wobble, 16, f.holes).toNonIndexed().getAttribute('position');
+      const pos = faceGeometry(copy, f.loop, 1, 16, f.holes).toNonIndexed().getAttribute('position');
       positions.push(...pos.array);
       for (const r of [f.loop, ...f.holes]) {
         for (let i = 0; i < r.length; i++) {
@@ -377,7 +377,7 @@ function previewOf(plan) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     const outline = [...sides.values()].map(
-      (e) => new THREE.Line(new THREE.BufferGeometry().setFromPoints(copy.edgePoints(e, settings.wobble)), ghostEdgeMat),
+      (e) => new THREE.Line(new THREE.BufferGeometry().setFromPoints(copy.edgePoints(e)), ghostEdgeMat),
     );
     return { g, outline };
   } catch (err) {
@@ -622,7 +622,7 @@ function updateStroke(x, y, shift) {
   if (!res) return;
   stroke.axis = res.axis;
   stroke.end = res;
-  const { shape, n } = snapper.wobbleShape(stroke.samples, stroke.start.p, res.p);
+  const { shape, n } = drawnShape(stroke.start.p, res.p);
   const tmp = { a: 0, b: 1, shape, n };
   const pts = edgePointsBetween(stroke.start.p, res.p, tmp);
   const mat = res.snap === 'point' ? previewMats.point : previewMats[res.axis ?? -1] ?? previewMats[-1];
@@ -633,10 +633,20 @@ function updateStroke(x, y, shift) {
   strokeStatus(stroke.start, res, stroke.cut ? 'Cut line' : 'Line');
 }
 
+// The wobble of the line being drawn, from the pen path. The Hand wobble
+// slider is applied here, once, and the result is stored in the line. Lines
+// that are already drawn keep the wobble they were drawn with.
+function drawnShape(S, E, faceN = null) {
+  const { shape, n } = snapper.wobbleShape(stroke.samples, S, E, faceN);
+  const k = settings.wobble;
+  if (k === 0 || !n) return { shape: [], n: null };
+  return { shape: shape.map(({ t, o }) => ({ t, o: o * k })), n };
+}
+
 // Same as Model.edgePoints but for a line that is not in the model yet.
 function edgePointsBetween(A, B, e) {
   const tmpModel = { pos: (id) => (id === 0 ? A : B) };
-  return Model.prototype.edgePoints.call(tmpModel, e, settings.wobble);
+  return Model.prototype.edgePoints.call(tmpModel, e);
 }
 
 function commitStroke() {
@@ -656,7 +666,7 @@ function commitStroke() {
         break;
       }
     }
-    const { shape, n } = snapper.wobbleShape(stroke.samples, stroke.start.p, stroke.end.p, faceN);
+    const { shape, n } = drawnShape(stroke.start.p, stroke.end.p, faceN);
     model.addCut(stroke.start.p, stroke.end.p, shape, n);
     rebuild();
     if (cutProblem) flash(cutProblem);
@@ -664,7 +674,7 @@ function commitStroke() {
   }
   const a = stroke.start.vertexId ?? model.addVertex(stroke.start.p);
   const b = stroke.end.vertexId ?? model.addVertex(stroke.end.p);
-  const { shape, n } = snapper.wobbleShape(stroke.samples, model.pos(a), model.pos(b));
+  const { shape, n } = drawnShape(model.pos(a), model.pos(b));
   model.detectFaces(model.addEdge(a, b, shape, n));
   if (settings.boxMode && (model.tryCompleteBox(a) || model.tryCompleteBox(b))) flash('Finished the box from 3 lines.');
   rebuild();
@@ -722,7 +732,7 @@ function distToSegment(p, a, b) {
 // The line under the pen, if any.
 function edgeNear(q, radius = 8) {
   for (const e of model.edges.values()) {
-    const pts = model.edgePoints(e, settings.wobble).map((p) => snapper.toScreen(p));
+    const pts = model.edgePoints(e).map((p) => snapper.toScreen(p));
     for (let i = 1; i < pts.length; i++) if (distToSegment(q, pts[i - 1], pts[i]) < radius) return e;
   }
   return null;
@@ -940,7 +950,7 @@ function set(key, value) {
   }
   if (key === 'grid') buildGrid();
   if (key === 'showPlane' && !settings.showPlane) drawPlane.visible = false;
-  if (key === 'wobble' || key === 'autoFaces') rebuild();
+  if (key === 'autoFaces') rebuild();
   syncUI();
   refreshActive();
 }
