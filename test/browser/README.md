@@ -32,7 +32,7 @@ For the shape that `?scene=` opened, the check runs these steps in order:
 
 ## Add a step
 
-Add one row to `STEPS` in `check.js`: `{ name, run(check) }`. `run` throws on a failure and may return a short note. `check` holds `lineCube`, `fileCounts` and the counts after earlier steps, such as `drawnCounts`. A step that cannot run yet gets `skip` with the reason instead of `run`.
+Add one row to `STEPS` in `check.js`: `{ name, run(check) }`. `run` throws on a failure and may return a short note. `check` holds `lineCube`, `fileCounts` and the counts after earlier steps, such as `drawnCounts`.
 
 ## window.lineCube
 

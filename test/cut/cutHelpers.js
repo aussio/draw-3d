@@ -21,8 +21,8 @@ const FACE_CORNERS = [
   [1, 1],
   [0, 1],
 ];
-// Where along a wobbly line its wobble points sit, and their side sign.
-const WOBBLE_POINTS = [
+// Where along a wobbly line its stroke points sit, and the sign of their side.
+const STROKE_POINTS = [
   [0.3, 1],
   [0.5, -1],
   [0.7, 1],
@@ -59,7 +59,7 @@ function addBox(shape, { min, max, wobble, turn, faceFields }) {
   for (let corner = 0; corner < BOX_CORNERS; corner++) {
     AXIS_BITS.forEach((bit, axis) => {
       if (corner & bit) return;
-      const curve = wobble ? wobbleCurve(axis, wobble) : { type: 'line' };
+      const curve = wobble ? strokeCurve(axis, wobble) : { type: 'line' };
       const segments = wobble ? STROKE_SEGMENTS : STRAIGHT_SEGMENTS;
       edgeOf.set(`${corner},${corner | bit}`, shape.addEdge({ a: corners[corner], b: corners[corner | bit], curve, segments }));
     });
@@ -68,18 +68,18 @@ function addBox(shape, { min, max, wobble, turn, faceFields }) {
   for (let axis = 0; axis < 3; axis++) {
     for (const side of [0, 1]) {
       const [p, q] = [(axis + 1) % 3, (axis + 2) % 3];
-      let ring = FACE_CORNERS.map(([pBit, qBit]) => (side ? AXIS_BITS[axis] : 0) | (pBit ? AXIS_BITS[p] : 0) | (qBit ? AXIS_BITS[q] : 0));
-      if (!side) ring = ring.reverse();
-      shape.addFace({ ...structuredClone(faceFields), loops: [ring.map((corner, index) => entry(corner, ring[(index + 1) % ring.length]))] });
+      let loop = FACE_CORNERS.map(([pBit, qBit]) => (side ? AXIS_BITS[axis] : 0) | (pBit ? AXIS_BITS[p] : 0) | (qBit ? AXIS_BITS[q] : 0));
+      if (!side) loop = loop.reverse();
+      shape.addFace({ ...structuredClone(faceFields), loops: [loop.map((corner, index) => entry(corner, loop[(index + 1) % loop.length]))] });
     }
   }
 }
 
-// A wobbly line along `axis`, bending in the plane of the next axis.
-function wobbleCurve(axis, wobble) {
-  const n = [0, 0, 0];
-  n[(axis + 1) % 3] = 1;
-  return { type: 'stroke', n, points: WOBBLE_POINTS.map(([t, sign]) => [t, sign * wobble]) };
+// A stroke along `axis`, bending in the plane of the next axis.
+function strokeCurve(axis, wobble) {
+  const normal = [0, 0, 0];
+  normal[(axis + 1) % 3] = 1;
+  return { type: 'stroke', n: normal, points: STROKE_POINTS.map(([t, sign]) => [t, sign * wobble]) };
 }
 
 export function turned(position, turn) {

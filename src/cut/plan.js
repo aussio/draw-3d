@@ -13,7 +13,7 @@ import { NEAR_ZERO, ON_SURFACE_TOLERANCE, PARALLEL_SINE, POINT_JOIN_DISTANCE } f
 import { facePlane, loopPath } from '../doc/faceFinding.js';
 import { SOLID_OK, asWalls, pieceSolid, solidData } from './apply.js';
 
-export const NOT_CLOSED = 'Cut needs a closed shape: every side needs a face.';
+const NOT_CLOSED = 'Cut needs a closed shape: every side needs a face.';
 
 // Faces whose normals agree this closely face the same way, such as the
 // front and back of a wall.
@@ -58,7 +58,7 @@ export function planCut({ manifold, scene, objectId, piece, cutLines }) {
   const knives = knifePlanes(faces, outline);
   const solids = cutSolids(manifold, shape, piece, outline, knives);
   if (!solids || solids.problem) return solids;
-  const usedIndexes = [...new Set(faces.flatMap((face) => face.segments.map((segment) => segment.cutLine.index)))].sort((first, second) => first - second);
+  const usedIndexes = [...new Set(faces.flatMap((face) => face.cutParts.map((part) => part.cutLine.index)))].sort((first, second) => first - second);
   return {
     plan: Object.freeze({
       objectId,
@@ -91,15 +91,16 @@ function toObjectSpace({ index, a, b, curve = { type: 'line' } }, space) {
 
 // --- faces and the cut lines on them --------------------------------------------
 
-// A face laid flat on its plane: its loops as flat rings, and how far its
-// own points stray from the plane, so a cut line on a bent face still counts.
+// A face laid flat on its plane: its loops as flat point lists, and how
+// far its own points stray from the plane, so a cut line on a bent face
+// still counts.
 function flatFace(shape, faceId) {
   const plane = facePlane(shape, faceId);
   if (!plane) return null;
   const frame = planeFrame(plane.normal, plane.origin);
   const paths = shape.face(faceId).loops.map((loop) => loopPath(shape, loop));
   const bend = Math.max(...paths.flat().map((point) => Math.abs(heightAbove(point, frame))));
-  return { faceId, frame, rings: paths.map((path) => path.map((point) => toFlat(point, frame))), bend, reach: Math.max(ON_SURFACE_TOLERANCE, bend), segments: [] };
+  return { faceId, frame, loops: paths.map((path) => path.map((point) => toFlat(point, frame))), bend, reach: Math.max(ON_SURFACE_TOLERANCE, bend), cutParts: [] };
 }
 
 // How far past the face's edge the cutter reaches, or 0 when every face is
@@ -118,10 +119,10 @@ function placeCutLines(faces, cutLines) {
       if ([cutLine.a, cutLine.b].some((point) => Math.abs(heightAbove(point, face.frame)) > face.reach)) continue;
       const a = toFlat(cutLine.a, face.frame);
       const b = toFlat(cutLine.b, face.frame);
-      for (const [startT, endT] of insideParts(a, b, face.rings)) {
+      for (const [startT, endT] of insideParts(a, b, face.loops)) {
         const start = mix(cutLine.a, cutLine.b, startT);
         const end = mix(cutLine.a, cutLine.b, endT);
-        face.segments.push({ cutLine, start, end, a: toFlat(start, face.frame), b: toFlat(end, face.frame) });
+        face.cutParts.push({ cutLine, start, end, a: toFlat(start, face.frame), b: toFlat(end, face.frame) });
       }
     }
   }
@@ -129,45 +130,45 @@ function placeCutLines(faces, cutLines) {
 
 // The outline to cut straight through, on the plane of the face with the
 // oldest cut line that closes an area. Areas on faces that face the same
-// way join it. Returns { frame, rings, cutterRings, faces, growth } or null.
-// `cutterRings` are the rings with their sides on the face's own edge moved
+// way join it. Returns { frame, loops, cutterLoops, faces, growth } or null.
+// `cutterLoops` are the loops with their sides on the face's own edge moved
 // `growth` outward.
 function cutOutline(faces, growth) {
   const withArea = faces
-    .filter((face) => face.segments.length)
-    .map((face) => ({ face, areas: closedAreas(face.rings, face.segments), oldest: Math.min(...face.segments.map((segment) => segment.cutLine.index)) }))
+    .filter((face) => face.cutParts.length)
+    .map((face) => ({ face, areas: closedAreas(face.loops, face.cutParts), oldest: Math.min(...face.cutParts.map((part) => part.cutLine.index)) }))
     .filter((entry) => entry.areas.length)
     .sort((first, second) => first.oldest - second.oldest);
   if (!withArea.length) return null;
   const frame = withArea[0].face.frame;
   const normal = new Vector3(...frame.normal);
   const bases = withArea.filter((entry) => Math.abs(new Vector3(...entry.face.frame.normal).dot(normal)) > SAME_DIRECTION_COSINE);
-  // A face that faces the other way turns its rings over on the outline's
-  // plane, so each ring turns counterclockwise again there.
-  const toOutline = (face, ring) => {
-    const placed = ring.map((point) => toFlat(fromFlat(point, face.frame), frame));
+  // A face that faces the other way turns its loops over on the outline's
+  // plane, so each loop turns counterclockwise again there.
+  const toOutline = (face, loop) => {
+    const placed = loop.map((point) => toFlat(fromFlat(point, face.frame), frame));
     return signedArea(placed) < 0 ? placed.reverse() : placed;
   };
-  const rings = [];
-  const cutterRings = [];
+  const loops = [];
+  const cutterLoops = [];
   for (const { face, areas } of bases) {
     for (const area of areas) {
-      const ring = signedArea(area) < 0 ? [...area].reverse() : area;
-      rings.push(toOutline(face, ring));
-      cutterRings.push(toOutline(face, grownRing(ring, face, growth)));
+      const loop = signedArea(area) < 0 ? [...area].reverse() : area;
+      loops.push(toOutline(face, loop));
+      cutterLoops.push(toOutline(face, grownLoop(loop, face, growth)));
     }
   }
-  return { frame, rings, cutterRings, faces: bases.map((entry) => entry.face), growth };
+  return { frame, loops, cutterLoops, faces: bases.map((entry) => entry.face), growth };
 }
 
-// A counterclockwise area ring with each side that runs along the face's
+// A counterclockwise area loop with each side that runs along the face's
 // edge, and not along a cut line, moved `growth` outward. Each corner moves
 // to where its two sides meet after the move, so sides on cut lines stay on
 // their lines.
-function grownRing(ring, face, growth) {
-  if (!growth) return ring;
-  const sides = ring.map((start, index) => {
-    const end = ring[(index + 1) % ring.length];
+function grownLoop(loop, face, growth) {
+  if (!growth) return loop;
+  const sides = loop.map((start, index) => {
+    const end = loop[(index + 1) % loop.length];
     const length = flatDistance(start, end);
     if (length < NEAR_ZERO) return null;
     const along = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
@@ -175,8 +176,8 @@ function grownRing(ring, face, growth) {
     const outward = [along[1] * shift, -along[0] * shift];
     return { point: [start[0] + outward[0], start[1] + outward[1]], along };
   });
-  return ring.map((corner, index) => {
-    const before = sides[(index - 1 + ring.length) % ring.length];
+  return loop.map((corner, index) => {
+    const before = sides[(index - 1 + loop.length) % loop.length];
     const after = sides[index];
     if (!before || !after) return corner;
     return lineMeeting(before, after) ?? after.point;
@@ -185,8 +186,8 @@ function grownRing(ring, face, growth) {
 
 function isEdgeSide(start, end, face) {
   const middle = flatMix(start, end, 1 / 2);
-  const onEdge = face.rings.some((faceRing) => nearRing(middle, faceRing, ON_SURFACE_TOLERANCE));
-  const onCutLine = face.segments.some((segment) => flatSegmentDistance(middle, segment.a, segment.b) < ON_SURFACE_TOLERANCE);
+  const onEdge = face.loops.some((faceLoop) => nearLoop(middle, faceLoop, ON_SURFACE_TOLERANCE));
+  const onCutLine = face.cutParts.some((part) => flatSegmentDistance(middle, part.a, part.b) < ON_SURFACE_TOLERANCE);
   return onEdge && !onCutLine;
 }
 
@@ -204,16 +205,16 @@ function lineMeeting(first, second) {
 // the cutter keeps the side where normal · x >= offset.
 function knifePlanes(faces, outline) {
   const normal = new Vector3(...outline.frame.normal);
-  const center = fromFlat(averageOf(outline.rings.flat()), outline.frame);
+  const center = fromFlat(averageOf(outline.loops.flat()), outline.frame);
   const onOutline = (point) => {
     const flat = toFlat(point, outline.frame);
-    return pointInLoops(flat, outline.rings) || outline.rings.some((ring) => nearRing(flat, ring, ON_SURFACE_TOLERANCE + outline.growth));
+    return pointInLoops(flat, outline.loops) || outline.loops.some((loop) => nearLoop(flat, loop, ON_SURFACE_TOLERANCE + outline.growth));
   };
   const onBase = (point) => outline.faces.some((face) => Math.abs(heightAbove(point, face.frame)) <= face.reach);
   const knives = [];
   for (const face of faces) {
     if (Math.abs(new Vector3(...face.frame.normal).dot(normal)) > SAME_DIRECTION_COSINE) continue;
-    for (const { start, end } of face.segments) {
+    for (const { start, end } of face.cutParts) {
       if (!onOutline(mix(start, end, 1 / 2))) continue;
       const knife = knifeFor(face, start, end, { normal, center, onBase });
       if (knife) knives.push(knife);
@@ -279,7 +280,7 @@ function cutSolids(manifold, shape, piece, outline, knives) {
 // both sides to pass all the way through.
 function throughCutter(manifold, outline, reach) {
   const length = reach * CUTTER_REACH_FACTOR + CUTTER_MARGIN;
-  const section = new manifold.CrossSection(outline.cutterRings);
+  const section = new manifold.CrossSection(outline.cutterLoops);
   try {
     const extruded = manifold.Manifold.extrude(section, 2 * length);
     const { u, v, normal, origin } = outline.frame;
@@ -311,11 +312,11 @@ function worldTriangles(data, space) {
 // The areas of a flat face that its cut lines close off: every area except
 // the biggest one. The face outline and the cut lines form a flat drawing:
 // every line splits where it crosses another, then each enclosed area is
-// walked. Returns flat rings.
-function closedAreas(rings, segments) {
-  const lines = [...rings.flatMap((ring) => ring.map((point, index) => [point, ring[(index + 1) % ring.length]])), ...segments.map((segment) => [segment.a, segment.b])];
+// walked. Returns flat loops.
+function closedAreas(loops, cutParts) {
+  const lines = [...loops.flatMap((loop) => loop.map((point, index) => [point, loop[(index + 1) % loop.length]])), ...cutParts.map((part) => [part.a, part.b])];
   const drawing = splitDrawing(lines);
-  const areas = walkAreas(drawing).filter(({ loop, area }) => area > MIN_AREA && pointInLoops(pointInside(loop), rings));
+  const areas = walkAreas(drawing).filter(({ loop, area }) => area > MIN_AREA && pointInLoops(pointInside(loop), loops));
   if (areas.length < 2) return [];
   const biggest = areas.reduce((best, area) => (area.area > best.area ? area : best));
   return areas.filter((area) => area !== biggest).map((area) => area.loop);
@@ -401,15 +402,15 @@ function crossings(a, b, c, d) {
 
 // The parts of segment a-b inside the face, as [startT, endT] shares along
 // it. Parts shorter than the surface tolerance are dropped.
-function insideParts(a, b, rings) {
+function insideParts(a, b, loops) {
   const length = flatDistance(a, b);
   if (length < ON_SURFACE_TOLERANCE) return [];
-  const sides = rings.flatMap((ring) => ring.map((point, index) => [point, ring[(index + 1) % ring.length]]));
+  const sides = loops.flatMap((loop) => loop.map((point, index) => [point, loop[(index + 1) % loop.length]]));
   const ts = [0, 1, ...sides.flatMap(([c, d]) => crossings(a, b, c, d))].sort((first, second) => first - second);
   const parts = [];
   for (let index = 0; index + 1 < ts.length; index++) {
     const [startT, endT] = [ts[index], ts[index + 1]];
-    if ((endT - startT) * length < ON_SURFACE_TOLERANCE || !pointInLoops(flatMix(a, b, (startT + endT) / 2), rings)) continue;
+    if ((endT - startT) * length < ON_SURFACE_TOLERANCE || !pointInLoops(flatMix(a, b, (startT + endT) / 2), loops)) continue;
     const last = parts[parts.length - 1];
     if (last && (startT - last[1]) * length < ON_SURFACE_TOLERANCE) last[1] = endT;
     else parts.push([startT, endT]);
@@ -426,8 +427,8 @@ function pointInside(loop) {
   return [(a[0] + b[0]) / 2 - (b[1] - a[1]) * step, (a[1] + b[1]) / 2 + (b[0] - a[0]) * step];
 }
 
-function nearRing(point, ring, tolerance) {
-  return ring.some((start, index) => flatSegmentDistance(point, start, ring[(index + 1) % ring.length]) < tolerance);
+function nearLoop(point, loop, tolerance) {
+  return loop.some((start, index) => flatSegmentDistance(point, start, loop[(index + 1) % loop.length]) < tolerance);
 }
 
 function flatSegmentDistance(point, start, end) {

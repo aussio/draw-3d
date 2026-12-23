@@ -170,11 +170,11 @@ function meshVolume(meshes) {
 // The Newell normal of a face's sampled outline, which defines its front.
 function sampledOutlineNormal(shape, face) {
   const lineSamples = sampleLines(shape);
-  const ring = face.loops[0].flatMap((entry) => {
+  const outline = face.loops[0].flatMap((entry) => {
     const samples = lineSamples.get(Math.abs(entry));
     return (entry > 0 ? samples : [...samples].reverse()).slice(0, -1);
   });
-  return newellNormal(ring);
+  return newellNormal(outline);
 }
 
 // --- tests ---------------------------------------------------------------------

@@ -17,12 +17,86 @@ npm run dev
 
 ## Controls
 
-- Drag to draw a line. Press X, Y or Z to lock its direction, or A to let the app pick. Hold Shift to turn snapping off.
-- Tools: Draw (D), Select (S), Move (V), Cut (C), Erase (E).
-- Turn the view: hold Space and drag, or right-drag. Zoom: scroll or pinch.
-- Undo: ⌘Z. Save to library: ⌘S.
-- Save file / Open file: share a scene as a .json file (shape, settings and camera).
-- The panel settings are remembered in your browser, so a reload keeps them.
+On a computer that is not a Mac, use Ctrl in place of ⌘. Most buttons in the panel show their key next to the label, and each tooltip says what the button does.
+
+### Tools
+
+- Draw (D): drag to draw a line. Start on the grid or on a point. End on a point to join the two lines.
+- Select (S): tap a point, line or face to select the whole shape. Double-tap an object to open it, so new lines go into it. Tap empty space to select nothing and close the open object.
+- Move (V): drag a point to move it. The lines and faces that use it bend with it. Drop it on another point to join the two points.
+- Cut (C): draw cut lines on the faces of a closed shape. When they close off an area of a face, a pink preview shows the piece that the cut takes out. Lines on another side make the cut smaller. Tap the pink part to cut.
+- Erase (E): tap or scrub over lines and points to erase them.
+
+### Line direction
+
+- Auto (A): the app picks X, Y or Z from the way you move the pen.
+- X, Y and Z: lock lines to one direction. Press the key again to go back to Auto.
+- Free (F): lines go in any direction on the flat plane that faces you most.
+- Show drawing plane (N): while you draw, show a light grid on the plane of the line.
+
+### Snapping
+
+- Snap to grid (G): the end of a line snaps to grid points.
+- Snap to points (P): the end of a line snaps onto other points, or level with them.
+- Hold Shift while you draw to turn snapping off for that line.
+
+### Shape
+
+- Show faces (L): fill in the faces that lines close off.
+- Box from 3 lines (B): draw three lines out of one corner, and the app draws the rest of the box.
+
+### Objects
+
+- Join (J): join the objects that hold the selection into one object.
+- Separate: split the open or selected object into one object for each piece that does not touch the rest.
+- Done and New object, in the bar of the open object: close the open object. After New object, the next line starts a new object.
+- Make new object: shows when the last line touches nothing else in its object, and moves that line into an object of its own.
+
+### View
+
+- 3D (1), Front (2), Top (3) and Side (4) look at the scene from set angles.
+- Turn the view: hold Space and drag, or right-drag.
+- Slide the view: hold Space and Shift and drag, or middle-drag.
+- Zoom: scroll or pinch.
+
+### History
+
+- Undo (⌘Z) and Redo (⇧⌘Z).
+- Clear removes everything. Undo brings it back.
+- Esc stops the line or drag you are making, selects nothing, or closes the save frame.
+
+### Files and the library
+
+- Save file (⇧⌘S) saves the shape, the cut lines, the panel settings and the camera view to a `.json` file.
+- Open file (⌘O) opens a saved file in place of what is on screen. Undo brings your work back.
+- Drop a file anywhere on the window to add its objects to the scene.
+- Save to library (⌘S) shows a square frame for the picture. Set up the view, type a name, and press Enter to save, or Esc to cancel.
+- The library column on the right holds the saved shapes. You can search them by name and delete them. Tap a shape to add it to the scene as its own object.
+
+### Panel settings
+
+The panel also has number settings: Grid size and Snap distance, Hand wobble, and the line detail settings Stroke tolerance, Most points per line, Line pieces and Face detail. Your browser remembers the panel settings, so a reload keeps them.
+
+## Architecture
+
+The code is in layers. A file imports only from layers below its own, and `test/layers.test.js` fails on an import that breaks this rule. At the top, `src/main.js` builds the app and connects the parts. Under it are the parts that the user touches: the panel, the view and the pointer input. The tools come next, and under them is the query layer, which says what is on screen. Then comes the app layer, which holds the document and the session. Under it is the cut math, and under that are the file format, the meshes and the browser stores. At the bottom, `doc/` holds the drawing as data and `core/` holds pure math.
+
+- [src/ui/](src/ui/README.md): the panel, the library column, the object bar, the status line and the tooltips.
+- [src/view/](src/view/README.md): everything Three.js draws.
+- [src/input/](src/input/README.md): turns pointer and key events into tool calls.
+- [src/tools/](src/tools/README.md): the tools, and what happens while the pen is down.
+- [src/query/](src/query/README.md): what is on screen, what lies under the pen, and where a line end snaps.
+- [src/app/](src/app/README.md): the document with undo, the session, and the file and object actions.
+- [src/cut/](src/cut/README.md): the Cut tool's math.
+- [src/format/](src/format/README.md): reads, checks and writes scene files.
+- [src/mesh/](src/mesh/README.md): turns faces into triangles.
+- [src/storage/](src/storage/README.md): files, the library database and the saved preferences.
+- [src/doc/](src/doc/README.md): shapes, objects and every edit to them.
+- [src/core/](src/core/README.md): shared tolerances, curves, flat geometry and the settings table.
+- [test/shapes/](test/shapes/README.md): the scene files that the tests use.
+- [test/browser/](test/browser/README.md): the check that runs in a real browser.
+
+[docs/architecture.md](docs/architecture.md) explains the design, the names and where new code goes. [docs/format-v3.md](docs/format-v3.md) describes the scene file format.
 
 ## License
 

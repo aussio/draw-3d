@@ -3,7 +3,7 @@
 // draws a line, undoes and redoes it, erases it and undoes the erase, cuts
 // a hole through a box of its own, saves and opens the saved text again,
 // then saves a library tile, adds it and undoes it. Each step is one row in
-// STEPS, so a later step adds a row. See README.md in this folder for how to
+// STEPS, so a new check adds a row. See README.md in this folder for how to
 // run it. The library steps write to the page's own library, so run the
 // check in a page with its own browser storage.
 
@@ -35,7 +35,7 @@ const TUNNEL_GROWTH = Object.freeze({ points: 8, lines: 12, faces: 4 });
 const NO_SNAP = Object.freeze({ shift: true });
 
 // The steps in order. Each `run(check)` throws on a failure and may return a
-// short note. A step with `skip` gives the reason it does not run yet.
+// short note.
 export const STEPS = Object.freeze([
   { name: 'counts match the file', run: (check) => expectCounts(check, check.fileCounts) },
   { name: 'draw a line', run: drawLine },
@@ -62,8 +62,8 @@ export async function runCheck(lineCube, fileText) {
   const steps = [];
   let failed = false;
   for (const step of STEPS) {
-    if (step.skip || failed) {
-      steps.push({ name: step.name, result: 'skipped', note: step.skip ?? 'an earlier step failed' });
+    if (failed) {
+      steps.push({ name: step.name, result: 'skipped', note: 'an earlier step failed' });
       continue;
     }
     try {
@@ -86,7 +86,7 @@ export async function runCheckOnPage(lineCube, page = globalThis) {
 
 // The counts the app should show for a scene file: each object counts its
 // shape's points, lines and faces, the same way the status line counts.
-export function countsInFile(file) {
+function countsInFile(file) {
   const shapes = new Map(file.model.shapes.map((shape) => [shape.id, shape]));
   const counts = { points: 0, lines: 0, faces: 0, cutLines: file.view?.cuts?.length ?? 0 };
   for (const object of file.model.objects) {

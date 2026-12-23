@@ -2,7 +2,7 @@
 
 The document, the session, the file actions and the object actions. This is where state lives. Tools and the UI change the drawing only through the document, and change settings, the camera and the selection only through the session. "Three kinds of state" in [docs/architecture.md](../../docs/architecture.md) says which state goes where.
 
-Imports from: `cut/`, `format/`, `mesh/`, `storage/`, `doc/` and `core/`. Files in `app/` may import each other. Browser stores come in as needs, so every file here runs in Node tests.
+Imports from: `format/`, `doc/` and `core/`. The layer rules also allow `cut/`, `mesh/` and `storage/`. Files in `app/` may import each other. Browser stores come in as needs, so every file here runs in Node tests.
 
 | File | Job |
 |---|---|

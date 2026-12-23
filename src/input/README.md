@@ -2,7 +2,7 @@
 
 Turns browser pointer and key events into tool calls with plain events. It is the only place that reads pointer events on the view.
 
-Imports from: nothing in `src/` yet. The layer rules allow `tools/` and `query/`. The active tool, the session and the orbit switch come in as needs from `src/main.js`.
+Imports from: nothing in `src/`. The layer rules allow every layer under it, such as `tools/` and `query/`. The active tool, the session and the orbit switch come in as needs from `src/main.js`.
 
 | File | Job |
 |---|---|

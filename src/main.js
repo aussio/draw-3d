@@ -128,9 +128,7 @@ function updateOrbit() {
   stage.setOrbitEnabled(pointer.orbiting || session.saveFrame !== null);
 }
 
-// The view draws the tool's feedback each frame, so a tool call needs no
-// extra step.
-pointer = createPointer({ element: stage.canvas, view, currentTool, session, orbit: { setOrbitEnabled: updateOrbit }, afterToolCall: () => {} });
+pointer = createPointer({ element: stage.canvas, view, currentTool, session, orbit: { setOrbitEnabled: updateOrbit } });
 
 // --- the panel, the status line and the tooltips --------------------------------
 

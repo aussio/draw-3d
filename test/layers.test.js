@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 // The layers from the bottom row up. A layer may import from any row under
 // its own, and never from its own row or a row above. Files directly in src/
-// (main.js, debug.js and the old app) sit above every row.
+// (main.js and debug.js) sit above every row.
 const LAYER_ROWS = [
   ['core'],
   ['doc'],
@@ -142,9 +142,9 @@ describe('layers', () => {
     expect(problems).toEqual(['mesh/meshing.js: mesh/ imports format/, which is not under it']);
   });
 
-  it('refuses an import of the old files in src/', () => {
-    const problems = findLayerProblems([{ path: 'doc/shape.js', text: "import { Model } from '../model.js';" }]);
-    expect(problems).toEqual(['doc/shape.js: imports ../model.js, which is above every layer']);
+  it('refuses an import of a file directly in src/', () => {
+    const problems = findLayerProblems([{ path: 'doc/shape.js', text: "import { createDebug } from '../debug.js';" }]);
+    expect(problems).toEqual(['doc/shape.js: imports ../debug.js, which is above every layer']);
   });
 
   it('refuses a folder that is not in the layer table', () => {
