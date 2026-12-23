@@ -1,0 +1,528 @@
+// Finds the faces a new line makes. A line that runs across a face splits it;
+// otherwise the loops the line closes become faces. New faces on a closed
+// shape point outward, and faces that share a line use it in opposite directions.
+import { Vector3 } from 'three';
+import { curves } from '../core/curves.js';
+import { newellNormal, planeFrame, pointInLoops, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
+import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
+import { faceFields } from './shape.js';
+
+// A loop needs three entries to hold an area.
+export const MIN_LOOP_LENGTH = 3;
+// A loop of 4 entries fills as a patch, so a new one takes the detail
+// argument. Other new faces fill flat or as a fan, which ignores detail.
+const PATCH_LOOP_LENGTH = 4;
+const DEFAULT_DETAIL = 1;
+
+const FULL_TURN = 2 * Math.PI;
+// A line that leaves a point within this angle of the way the walk came in
+// overlaps that line, so the walk takes it last.
+const SAME_DIRECTION_ANGLE = 1e-9;
+// A tetrahedron's volume is its triple product over 6.
+const TRIPLE_PRODUCT_PER_VOLUME = 6;
+
+// The faces a new line makes: the pieces of the face it splits, or else the
+// new faces around it. Returns the ids of the new faces.
+export function facesForNewEdge(shape, edgeId, { detail = DEFAULT_DETAIL } = {}) {
+  const pieces = splitFaceByEdge(shape, edgeId);
+  if (pieces.length) return pieces;
+  const filled = fillFacesAround(shape, edgeId, { detail });
+  orientClosedSurfaces(shape, filled);
+  return filled;
+}
+
+// ---------------------------------------------------------------------------
+// Splitting a face.
+
+// If the line joins two points of one loop of a face and runs inside that
+// face, the face splits in two along it. Each piece keeps the fields of the
+// face and its front. Returns the ids of the pieces, or [] when nothing split.
+export function splitFaceByEdge(shape, edgeId) {
+  const edge = shape.edge(edgeId);
+  if (edge.a === edge.b) return [];
+  for (const faceId of facesAtPoint(shape, edge.a)) {
+    const face = shape.face(faceId);
+    const pieces = splitPieces(shape, face, edge);
+    if (pieces) return replaceFace(shape, face, pieces);
+  }
+  return [];
+}
+
+function facesAtPoint(shape, pointId) {
+  const faceIds = shape.edgesAt(pointId).flatMap((edgeId) => shape.facesUsingEdge(edgeId));
+  return [...new Set(faceIds)].sort((first, second) => first - second);
+}
+
+// The loops of each piece, or null when the line does not split the face.
+function splitPieces(shape, face, edge) {
+  const loopIndex = face.loops.findIndex((loop) => {
+    const points = shape.loopPoints(loop);
+    return points.includes(edge.a) && points.includes(edge.b);
+  });
+  if (loopIndex < 0) return null;
+  const frame = faceFrame(shape, face);
+  if (!frame) return null;
+  const flatLoops = face.loops.map((loop) => flatPath(shape, loop, frame));
+  if (!runsInside(shape, edge.id, frame, flatLoops)) return null;
+  const loop = face.loops[loopIndex];
+  const points = shape.loopPoints(loop);
+  const startIndex = points.indexOf(edge.a);
+  const endIndex = points.indexOf(edge.b);
+  // Each piece runs the loop one way round from one end of the line to the
+  // other, then back along the line, so the two pieces use it in opposite directions.
+  const first = [...cyclicSlice(loop, startIndex, endIndex), -edge.id];
+  const second = [...cyclicSlice(loop, endIndex, startIndex), edge.id];
+  if (first.length < MIN_LOOP_LENGTH || second.length < MIN_LOOP_LENGTH) return null;
+  return arrangePieces(shape, face, loopIndex, [first, second], frame);
+}
+
+// Splitting the outline gives two outlines. Splitting a hole gives one new
+// outline (the part of the face that the line cuts off) and a new, larger
+// hole. The other holes go to the outline that holds them.
+function arrangePieces(shape, face, loopIndex, pieces, frame) {
+  const area = (loop) => signedArea(flatPath(shape, loop, frame));
+  const areas = pieces.map(area);
+  const otherHoles = face.loops.slice(1).filter((loop, index) => index + 1 !== loopIndex);
+  if (loopIndex === 0) {
+    if (!areas.every((value) => value > 0)) return null;
+    return assignHoles(shape, pieces, otherHoles, frame);
+  }
+  const outline = pieces.find((loop, index) => areas[index] > 0);
+  const hole = pieces.find((loop, index) => areas[index] < 0);
+  if (!outline || !hole) return null;
+  return assignHoles(shape, [face.loops[0], outline], [...otherHoles, hole], frame);
+}
+
+// Each hole goes to the smallest outline that holds it.
+function assignHoles(shape, outlines, holes, frame) {
+  const flatOutlines = outlines.map((loop) => flatPath(shape, loop, frame));
+  const faces = outlines.map((outline) => [outline]);
+  for (const hole of holes) {
+    const sample = midpoint(...flatPath(shape, hole, frame).slice(0, 2));
+    const holders = flatOutlines.map((flat, index) => ({ index, area: signedArea(flat) })).filter(({ index }) => pointInLoops(sample, [flatOutlines[index]]));
+    if (!holders.length) return null;
+    const smallest = holders.reduce((best, holder) => (holder.area < best.area ? holder : best));
+    faces[smallest.index].push(hole);
+  }
+  return faces;
+}
+
+function replaceFace(shape, face, pieces) {
+  const fields = faceFields(face);
+  shape.removeFace(face.id);
+  return pieces.map((loops) => shape.addFace({ ...fields, loops }));
+}
+
+// Whether the line runs inside the face: every point along it is inside the
+// outline and outside the holes, and it crosses no loop except at its own
+// two ends. A bent face is judged on its best-fit plane.
+function runsInside(shape, edgeId, frame, flatLoops) {
+  const path = entryPath(shape, edgeId).map((point) => toFlat(point, frame));
+  const ends = [path[0], path[path.length - 1]];
+  const inner = [];
+  for (let index = 1; index < path.length; index++) {
+    inner.push(midpoint(path[index - 1], path[index]));
+    if (index < path.length - 1) inner.push(path[index]);
+  }
+  if (!inner.every((point) => pointInLoops(point, flatLoops))) return false;
+  for (let index = 1; index < path.length; index++) {
+    for (const flatLoop of flatLoops) {
+      for (const crossing of segmentCrossings(path[index - 1], path[index], flatLoop)) {
+        const at = mixFlat(path[index - 1], path[index], crossing.t);
+        if (!ends.some((end) => flatDistance(at, end) <= ON_SURFACE_TOLERANCE)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Filling new loops.
+
+// New faces for the loops that the line closes. Flat loops of any length are
+// found by walking around the line in each plane it lies in. Loops of 3 or 4
+// lines may also be bent, because they fill as a fan or a patch. Returns the
+// ids of the new faces.
+export function fillFacesAround(shape, edgeId, { detail = DEFAULT_DETAIL } = {}) {
+  const edge = shape.edge(edgeId);
+  if (edge.a === edge.b) return [];
+  const found = [...flatLoopsAround(shape, edgeId), ...bentLoopsAround(shape, edgeId)];
+  const known = new Set(shape.faces().map((face) => loopKey(face.loops[0])));
+  const added = [];
+  for (const loop of found) {
+    const key = loopKey(loop);
+    if (known.has(key)) continue;
+    known.add(key);
+    const oriented = orientLikeNeighbors(shape, loop);
+    added.push(shape.addFace({ loops: [oriented], detail: oriented.length === PATCH_LOOP_LENGTH ? detail : DEFAULT_DETAIL }));
+  }
+  return added;
+}
+
+function flatLoopsAround(shape, edgeId) {
+  const loops = [];
+  for (const plane of candidatePlanes(shape, edgeId)) {
+    const frame = planeFrame(plane.normal, plane.origin);
+    const onPlane = rememberEach((id) => isOnPlane(entryPath(shape, id), plane));
+    for (const startEntry of [edgeId, -edgeId]) {
+      const loop = walkLeft(shape, startEntry, frame, onPlane);
+      if (loop) loops.push(loop);
+    }
+  }
+  return loops;
+}
+
+// The planes that hold the whole new line and one of the lines at its ends
+// (or the line's own curve). A flat new face around the line lies in one of them.
+function candidatePlanes(shape, edgeId) {
+  const edge = shape.edge(edgeId);
+  const path = entryPath(shape, edgeId);
+  const start = new Vector3(...path[0]);
+  const chord = new Vector3(...path[path.length - 1]).sub(start);
+  if (chord.length() < NEAR_ZERO) return [];
+  const neighbors = [...new Set([...shape.edgesAt(edge.a), ...shape.edgesAt(edge.b)])].filter((id) => id !== edgeId);
+  const planes = [];
+  for (const points of [path, ...neighbors.map((id) => entryPath(shape, id))]) {
+    const farthest = farthestFromLine(points, start, chord);
+    if (!farthest || planes.some((plane) => isOnPlane([farthest], plane))) continue;
+    const normal = new Vector3().crossVectors(chord, new Vector3(...farthest).sub(start)).normalize();
+    const plane = { normal: normal.toArray(), origin: path[0] };
+    if (isOnPlane(path, plane)) planes.push(plane);
+  }
+  return planes;
+}
+
+// The point farthest from the straight line, or null when all of them are on it.
+function farthestFromLine(points, start, chord) {
+  const direction = chord.clone().normalize();
+  let best = null;
+  let bestDistance = ON_SURFACE_TOLERANCE;
+  for (const point of points) {
+    const offset = new Vector3(...point).sub(start);
+    const distance = offset.addScaledVector(direction, -offset.dot(direction)).length();
+    if (distance > bestDistance) {
+      best = point;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+// Walks the area to the left of a loop entry, in one plane: at each point it
+// turns onto the line that turns most to the left. Lines off the plane do not
+// count. Dead ends turn back, and those back-and-forth runs drop out after,
+// so a loose line inside an area does not stop it from becoming a face.
+// Returns the loop when it goes counterclockwise around an area, else null.
+function walkLeft(shape, startEntry, frame, onPlane) {
+  const limit = 2 * shape.edges().length;
+  const walked = [];
+  let entry = startEntry;
+  do {
+    walked.push(entry);
+    if (walked.length > limit) return null;
+    entry = nextEntryLeft(shape, entry, frame, onPlane);
+  } while (entry !== startEntry);
+  const loop = withoutBackAndForth(walked);
+  if (!loop.includes(startEntry) || !isSimpleLoop(shape, loop)) return null;
+  return signedArea(flatPath(shape, loop, frame)) > NEAR_ZERO ? loop : null;
+}
+
+function nextEntryLeft(shape, entry, frame, onPlane) {
+  const { end } = shape.entryEnds(entry);
+  const back = -entry;
+  const backAngle = leavingAngle(shape, back, frame);
+  let best = back;
+  let bestTurn = FULL_TURN;
+  for (const edgeId of shape.edgesAt(end)) {
+    const edge = shape.edge(edgeId);
+    if (edge.a === edge.b || !onPlane(edgeId)) continue;
+    const leaving = edge.a === end ? edgeId : -edgeId;
+    if (leaving === back) continue;
+    // How far clockwise from the way back this line leaves. The smallest
+    // turn keeps the area on the left.
+    let turn = positiveModulo(backAngle - leavingAngle(shape, leaving, frame), FULL_TURN);
+    if (turn < SAME_DIRECTION_ANGLE) turn = FULL_TURN;
+    if (turn < bestTurn) {
+      best = leaving;
+      bestTurn = turn;
+    }
+  }
+  return best;
+}
+
+// The flat direction in which an entry leaves its start point.
+function leavingAngle(shape, entry, frame) {
+  const path = entryPath(shape, entry).map((point) => toFlat(point, frame));
+  const start = path[0];
+  const next = path.find((point) => flatDistance(point, start) > NEAR_ZERO) ?? path[path.length - 1];
+  return Math.atan2(next[1] - start[1], next[0] - start[0]);
+}
+
+// Drops each entry that the walk takes straight back, over and over, around
+// the loop.
+function withoutBackAndForth(entries) {
+  const kept = [];
+  for (const entry of entries) {
+    if (kept.length && kept[kept.length - 1] === -entry) kept.pop();
+    else kept.push(entry);
+  }
+  while (kept.length > 1 && kept[0] === -kept[kept.length - 1]) {
+    kept.shift();
+    kept.pop();
+  }
+  return kept;
+}
+
+// Loops of 3 or 4 lines through the new line that are not flat. A flat loop
+// is the walk's job, which also knows about lines inside it. A bent 4-line
+// loop with a diagonal is two triangles, not one patch.
+function bentLoopsAround(shape, edgeId) {
+  const edge = shape.edge(edgeId);
+  const loops = [];
+  // The loop starts at point a, runs the new line to point b, then on.
+  for (const secondEntry of entriesLeaving(shape, edge.b, edgeId)) {
+    const thirdPoint = shape.entryEnds(secondEntry).end;
+    if (thirdPoint === edge.a) continue;
+    for (const thirdEntry of entriesLeaving(shape, thirdPoint, Math.abs(secondEntry))) {
+      const fourthPoint = shape.entryEnds(thirdEntry).end;
+      if (fourthPoint === edge.a) loops.push([edgeId, secondEntry, thirdEntry]);
+      if (fourthPoint === edge.a || fourthPoint === edge.b) continue;
+      for (const fourthEntry of entriesLeaving(shape, fourthPoint, Math.abs(thirdEntry))) {
+        if (shape.entryEnds(fourthEntry).end === edge.a) loops.push([edgeId, secondEntry, thirdEntry, fourthEntry]);
+      }
+    }
+  }
+  return loops.filter((loop) => isSimpleLoop(shape, loop) && isBent(shape, loop) && !hasDiagonal(shape, loop));
+}
+
+// Entries that leave a point, along every line there except one.
+function entriesLeaving(shape, pointId, exceptEdgeId) {
+  return shape
+    .edgesAt(pointId)
+    .filter((edgeId) => edgeId !== exceptEdgeId)
+    .map((edgeId) => shape.edge(edgeId))
+    .filter((edge) => edge.a !== edge.b)
+    .map((edge) => (edge.a === pointId ? edge.id : -edge.id));
+}
+
+function isBent(shape, loop) {
+  const path = loopPath(shape, loop);
+  const plane = planeThrough(path);
+  return plane !== null && !isOnPlane(path, plane);
+}
+
+function hasDiagonal(shape, loop) {
+  if (loop.length !== PATCH_LOOP_LENGTH) return false;
+  const [first, second, third, fourth] = shape.loopPoints(loop);
+  return shape.edgesBetween(first, third).length > 0 || shape.edgesBetween(second, fourth).length > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Front and back.
+
+// A new face uses each line in the opposite direction to the face already
+// on it. With no face next to it, it fronts the way of the axis its normal
+// is closest to, so a floor faces up and a wall faces +X or +Z.
+function orientLikeNeighbors(shape, loop) {
+  for (const entry of loop) {
+    for (const faceId of shape.facesUsingEdge(Math.abs(entry))) {
+      const uses = shape.face(faceId).loops.flat();
+      if (uses.includes(entry)) return reversedLoop(loop);
+      if (uses.includes(-entry)) return loop;
+    }
+  }
+  const normal = newellNormal(loopPath(shape, loop));
+  if (!normal) return loop;
+  const largest = normal.reduce((best, value) => (Math.abs(value) > Math.abs(best) ? value : best));
+  return largest < 0 ? reversedLoop(loop) : loop;
+}
+
+// For each closed surface that holds one of the faces, turns faces so that
+// all of them agree, then turns the whole surface if it points inward. A
+// surface is closed when each of its lines is used by exactly two faces.
+export function orientClosedSurfaces(shape, faceIds) {
+  const seen = new Set();
+  for (const faceId of faceIds) {
+    if (seen.has(faceId) || !shape.hasFace(faceId)) continue;
+    const surface = surfaceOf(shape, faceId);
+    surface.forEach((id) => seen.add(id));
+    if (isClosed(shape, surface)) orientOutward(shape, surface);
+  }
+}
+
+// The faces joined to this one through shared lines, in id order.
+function surfaceOf(shape, faceId) {
+  const found = new Set([faceId]);
+  const waiting = [faceId];
+  while (waiting.length) {
+    for (const edgeId of edgeIdsOf(shape.face(waiting.pop()))) {
+      for (const neighbor of shape.facesUsingEdge(edgeId)) {
+        if (!found.has(neighbor)) {
+          found.add(neighbor);
+          waiting.push(neighbor);
+        }
+      }
+    }
+  }
+  return [...found].sort((first, second) => first - second);
+}
+
+function isClosed(shape, surface) {
+  const uses = new Map();
+  for (const faceId of surface) {
+    for (const entry of shape.face(faceId).loops.flat()) uses.set(Math.abs(entry), (uses.get(Math.abs(entry)) ?? 0) + 1);
+  }
+  return [...uses.values()].every((count) => count === 2);
+}
+
+// Picks which faces to turn: each face uses its shared lines opposite to its
+// neighbor, starting from the face with the lowest id. If that leaves the
+// surface pointing inward, every choice flips. A surface that cannot agree
+// (like a Möbius strip) is left as it is.
+function orientOutward(shape, surface) {
+  const flips = new Map([[surface[0], false]]);
+  const waiting = [surface[0]];
+  while (waiting.length) {
+    const faceId = waiting.pop();
+    const sign = flips.get(faceId) ? -1 : 1;
+    for (const entry of shape.face(faceId).loops.flat()) {
+      for (const neighbor of shape.facesUsingEdge(Math.abs(entry))) {
+        if (neighbor === faceId) continue;
+        const neighborUses = shape.face(neighbor).loops.flat().includes(entry) ? 1 : -1;
+        const neighborFlip = neighborUses === sign;
+        if (!flips.has(neighbor)) {
+          flips.set(neighbor, neighborFlip);
+          waiting.push(neighbor);
+        } else if (flips.get(neighbor) !== neighborFlip) return;
+      }
+    }
+  }
+  const volume = surface.reduce((sum, faceId) => sum + (flips.get(faceId) ? -1 : 1) * faceVolume(shape, faceId), 0);
+  for (const faceId of surface) {
+    if (flips.get(faceId) !== volume < 0) turnFaceAround(shape, faceId);
+  }
+}
+
+// The face's share of the volume inside a closed surface, from a fan of
+// triangles over each sampled loop.
+function faceVolume(shape, faceId) {
+  let volume = 0;
+  for (const loop of shape.face(faceId).loops) {
+    const path = loopPath(shape, loop).map((point) => new Vector3(...point));
+    for (let index = 1; index < path.length - 1; index++) {
+      volume += path[0].dot(new Vector3().crossVectors(path[index], path[index + 1])) / TRIPLE_PRODUCT_PER_VOLUME;
+    }
+  }
+  return volume;
+}
+
+// Reverses each loop and negates each entry, so the patch (0, 0) corner stays
+// in place (see "Front and back" in docs/format-v3.md).
+export function reversedLoop(loop) {
+  return loop.map((entry) => -entry).reverse();
+}
+
+function turnFaceAround(shape, faceId) {
+  shape.updateFace(faceId, { loops: shape.face(faceId).loops.map(reversedLoop) });
+}
+
+// ---------------------------------------------------------------------------
+// Paths and planes.
+
+// The sampled path of a loop entry from its start point to its end point,
+// with the line's own `segments`, so it matches what the mesh draws.
+export function entryPath(shape, entry) {
+  const edge = shape.edge(Math.abs(entry));
+  const a = shape.pointPosition(edge.a);
+  const b = shape.pointPosition(edge.b);
+  const path = curves[edge.curve.type].sample(edge.curve, a, b, edge.segments).map((sample) => sample.point);
+  return entry > 0 ? path : path.reverse();
+}
+
+// The sampled points around a loop, each corner once.
+export function loopPath(shape, loop) {
+  return loop.flatMap((entry) => entryPath(shape, entry).slice(0, -1));
+}
+
+// The plane of a face's outline: its average facing direction through the
+// middle of its points. Null when the outline has no area.
+export function facePlane(shape, faceId) {
+  return planeThrough(loopPath(shape, shape.face(faceId).loops[0]));
+}
+
+// Whether every point is within ON_SURFACE_TOLERANCE of the plane.
+export function isOnPlane(points, plane) {
+  const normal = new Vector3(...plane.normal);
+  const origin = new Vector3(...plane.origin);
+  return points.every((point) => Math.abs(new Vector3(...point).sub(origin).dot(normal)) <= ON_SURFACE_TOLERANCE);
+}
+
+// A loop that can bound a face: at least 3 entries, no line twice and no
+// point twice.
+export function isSimpleLoop(shape, loop) {
+  if (loop.length < MIN_LOOP_LENGTH) return false;
+  const edgeIds = new Set(loop.map(Math.abs));
+  const points = new Set(shape.loopPoints(loop));
+  return edgeIds.size === loop.length && points.size === loop.length;
+}
+
+// The same set of lines, whatever the start or direction.
+export function loopKey(loop) {
+  return loop
+    .map(Math.abs)
+    .sort((first, second) => first - second)
+    .join(',');
+}
+
+function planeThrough(path) {
+  const normal = newellNormal(path);
+  if (!normal) return null;
+  const middle = path.reduce((sum, point) => sum.add(new Vector3(...point)), new Vector3()).divideScalar(path.length);
+  return { normal, origin: middle.toArray() };
+}
+
+function faceFrame(shape, face) {
+  const plane = facePlane(shape, face.id);
+  return plane && planeFrame(plane.normal, plane.origin);
+}
+
+function flatPath(shape, loop, frame) {
+  return loopPath(shape, loop).map((point) => toFlat(point, frame));
+}
+
+function edgeIdsOf(face) {
+  return [...new Set(face.loops.flat().map(Math.abs))];
+}
+
+// Entries of a loop from one place up to, not including, another, going
+// round past the end.
+function cyclicSlice(loop, from, to) {
+  const entries = [];
+  for (let index = from; index !== to; index = (index + 1) % loop.length) entries.push(loop[index]);
+  return entries;
+}
+
+// Remembers each answer, so a walk tests each line against the plane once.
+function rememberEach(answer) {
+  const answers = new Map();
+  return (key) => {
+    if (!answers.has(key)) answers.set(key, answer(key));
+    return answers.get(key);
+  };
+}
+
+function positiveModulo(value, size) {
+  return ((value % size) + size) % size;
+}
+
+function midpoint(first, second) {
+  return [(first[0] + second[0]) / 2, (first[1] + second[1]) / 2];
+}
+
+function mixFlat(first, second, fraction) {
+  return [first[0] + (second[0] - first[0]) * fraction, first[1] + (second[1] - first[1]) * fraction];
+}
+
+function flatDistance(first, second) {
+  return Math.hypot(first[0] - second[0], first[1] - second[1]);
+}
