@@ -37,6 +37,9 @@ const LABEL_RADIUS = 8;
 const LABEL_OFFSET_X = 10;
 const LABEL_OFFSET_Y = -24;
 const LABEL_BASELINE = 12;
+// A snapped marker with this tone draws in grey: the line only lines up
+// with a point of another object (see tools/snapFeedback.js).
+const LINE_UP_TONE = 'lineUp';
 const FULL_TURN = Math.PI * 2;
 
 // Feedback line styles drawn as 3D lines, by palette color.
@@ -141,7 +144,7 @@ export function createOverlay({ stage, palette, viewport, canvas, view }) {
     const onScreen = viewport.toScreen(marker.position);
     if (!onScreen) return;
     if (marker.kind === 'near') drawNearRing(onScreen, marker.radius);
-    else if (marker.kind === 'snapped') drawSnapped(onScreen, marker.label);
+    else if (marker.kind === 'snapped') drawSnapped(onScreen, marker.label, marker.tone === LINE_UP_TONE ? palette.lineUp : palette.snap);
     else drawFree(onScreen);
   }
 
@@ -161,21 +164,22 @@ export function createOverlay({ stage, palette, viewport, canvas, view }) {
     context.fill();
   }
 
-  function drawSnapped([x, y], label) {
-    context.fillStyle = palette.snap;
+  // `color` is grey for a point the line only lines up with.
+  function drawSnapped([x, y], label, color) {
+    context.fillStyle = color;
     context.strokeStyle = palette.markerOutline;
     context.lineWidth = SNAPPED_OUTLINE;
     context.beginPath();
     context.arc(x, y, SNAPPED_RADIUS, 0, FULL_TURN);
     context.fill();
     context.stroke();
-    if (label) drawLabel(x + LABEL_OFFSET_X, y + LABEL_OFFSET_Y, label);
+    if (label) drawLabel(x + LABEL_OFFSET_X, y + LABEL_OFFSET_Y, label, color);
   }
 
-  function drawLabel(x, y, label) {
+  function drawLabel(x, y, label, color) {
     context.font = LABEL_FONT;
     const width = context.measureText(label).width + LABEL_PADDING * 2;
-    context.fillStyle = palette.snap;
+    context.fillStyle = color;
     context.beginPath();
     context.roundRect(x, y, width, LABEL_HEIGHT, LABEL_RADIUS);
     context.fill();

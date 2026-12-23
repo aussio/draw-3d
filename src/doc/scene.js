@@ -11,6 +11,9 @@ const SHAPE_LETTER = 's';
 const OBJECT_LETTER = 'o';
 const STRING_ID_PATTERN = /^([a-z])([1-9][0-9]*)$/;
 
+// An object with no name shows as "Object 4", from its id.
+const UNNAMED_OBJECT_START = 'Object';
+
 const IDENTITY_TRANSFORM = Object.freeze({ translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
 const EMPTY_MODEL = Object.freeze({ shapes: [], objects: [] });
 
@@ -209,6 +212,12 @@ export function createScene(model = EMPTY_MODEL) {
 // The number in a string id such as "o4".
 export function idNumber(id) {
   return Number(id.slice(1));
+}
+
+// The name to show for an object: its own name, or "Object 4" from its id
+// when it has none.
+export function objectName(object) {
+  return object.name || `${UNNAMED_OBJECT_START} ${idNumber(object.id)}`;
 }
 
 function byIdNumber(first, second) {

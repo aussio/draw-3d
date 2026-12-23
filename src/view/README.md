@@ -8,13 +8,13 @@ Imports from: `query/`, `mesh/` and Three.js. Files in `view/` may import each o
 |---|---|
 | `stage.js` | The renderer, the camera and its controls, the lights, the grid and the axis lines. It fills in the viewport after each camera move and writes the camera to the session once it stops. `setHelpersVisible` hides the grid and axis lines during the library save frame. `takePicture({ x, y, size })` draws one frame and returns the square as a JPEG data URL for a tile picture. |
 | `palette.js` | `readPalette(root)` reads every color from the CSS variables, and throws if one is missing. |
-| `sceneView.js` | One group per object: lines from `sampleLines`, faces from the mesh cache when Show faces is on, and points that grow near the pen. While the session has a save frame, it draws only the objects in that frame. The selected points, lines and faces get the selection colors, except while the save frame is up. |
+| `sceneView.js` | One group per object: lines from `sampleLines`, faces from the mesh cache when Show faces is on, and points that grow near the pen. While the session has a save frame, it draws only the objects in that frame. The selected points, lines and faces get the selection colors, except while the save frame is up. The open object sits inside a dotted box, and the other objects fade. A selected item keeps the selection color, even in a faded object. |
 | `overlay.js` | The tool's feedback. Live lines, the guide and the drawing plane go in the 3D scene. The pen ink and the snap markers go on the flat `#ink` canvas. |
 | `drawPlaneMaterial.js` | The drawing plane's shader: a grid that fades with distance, and the rail of a locked axis. |
 
 ## How it fits together
 
-`src/main.js` makes the stage first, then the scene view and the overlay. The stage runs the frame loop and calls each `onFrame` listener before it draws. Each frame, `main.js` asks the tool for its feedback and hands it to `overlay.draw(feedback, { gridSize, hideMarkers })`. The scene view rebuilds after every document change, after Show faces changes, and when the save frame opens or closes.
+`src/main.js` makes the stage first, then the scene view and the overlay. The stage runs the frame loop and calls each `onFrame` listener before it draws. Each frame, `main.js` asks the tool for its feedback and hands it to `overlay.draw(feedback, { gridSize, hideMarkers })`. The scene view rebuilds after every document change, after Show faces or the selection changes, when the open object changes, and when the save frame opens or closes.
 
 ## How to add
 

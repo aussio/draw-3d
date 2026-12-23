@@ -41,6 +41,8 @@ export function createSnapping({ picking, viewport }) {
   //   lines        also snap onto lines, on their drawn curve
   //   stayOnGuide  the position must stay on the guide, so points off it
   //                cannot pull
+  //   preferObjectId  where points of several objects share one spot, the
+  //                point of this object wins, such as the open object's
   // Returns { position, snap, point, edge, alignedWith, near }, or null when
   // the guide cannot be reached from this screen position:
   //   snap         'point', 'line', 'align', 'grid' or null
@@ -61,10 +63,10 @@ export function createSnapping({ picking, viewport }) {
 
   // What every rule reads, worked out once per call.
   function rulesFor(screen, options) {
-    const { settings, noSnap = false, from = null, exclude = [], extraPoints = [], lines = false, stayOnGuide = false } = options;
+    const { settings, noSnap = false, from = null, exclude = [], extraPoints = [], lines = false, stayOnGuide = false, preferObjectId = null } = options;
     const reach = settings.snapDistance;
     const candidates = noSnap ? [] : targetPoints(exclude, extraPoints, from);
-    return { screen, options, settings, noSnap, from, exclude, lines, stayOnGuide, reach, candidates, near: null };
+    return { screen, options, settings, noSnap, from, exclude, lines, stayOnGuide, preferObjectId, reach, candidates, near: null };
   }
 
   // Every point that can pull or line up: the scene's points and the extra
@@ -97,7 +99,8 @@ export function createSnapping({ picking, viewport }) {
       else noteNear(rules, point.position, pixels, reach, SNAP_KINDS.point);
     }
     if (!best) return null;
-    return result({ position: best.point.position, snap: SNAP_KINDS.point, point: best.point.tag });
+    const point = preferredAt(rules.candidates, best.point, rules.preferObjectId);
+    return result({ position: point.position, snap: SNAP_KINDS.point, point: point.tag });
   }
 
   // --- the guide ------------------------------------------------------------------
@@ -210,15 +213,24 @@ export function createSnapping({ picking, viewport }) {
   // it there, so the new line joins it.
   function withPointAt(found, options) {
     if (found.point) return found;
-    const { exclude = [] } = options;
-    const atPoint = picking
+    const { exclude = [], preferObjectId = null } = options;
+    const atSpot = picking
       .worldPoints()
-      .find((point) => distance(point.position, found.position) < POINT_JOIN_DISTANCE && !exclude.some((tag) => tag.objectId === point.tag.objectId && tag.id === point.tag.id));
-    if (!atPoint || (options.from && distance(atPoint.position, options.from) < POINT_JOIN_DISTANCE)) return found;
+      .filter((point) => distance(point.position, found.position) < POINT_JOIN_DISTANCE && !exclude.some((tag) => tag.objectId === point.tag.objectId && tag.id === point.tag.id));
+    if (!atSpot.length || (options.from && distance(atSpot[0].position, options.from) < POINT_JOIN_DISTANCE)) return found;
+    const atPoint = preferredAt(atSpot, atSpot[0], preferObjectId);
     return { ...found, snap: SNAP_KINDS.point, point: atPoint.tag };
   }
 
   return { snap };
+}
+
+// Among the points at the chosen point's spot, a point of `preferObjectId`
+// wins, so a line that starts where two objects meet joins the open one.
+function preferredAt(points, chosen, preferObjectId) {
+  if (preferObjectId === null || chosen.tag?.objectId === preferObjectId) return chosen;
+  const preferred = points.find((point) => point.tag?.objectId === preferObjectId && distance(point.position, chosen.position) < POINT_JOIN_DISTANCE);
+  return preferred ?? chosen;
 }
 
 function result({ position, snap = null, point = null, edge = null, alignedWith = null, near = null }) {

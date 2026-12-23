@@ -35,7 +35,12 @@ describe('command table', () => {
     expect(findCommand(press('c'))).toBeNull();
   });
 
-  it('cannot be changed', () => {
+  it('has J for Join, and no key for the other object rows', () => {
+    expect(findCommand(press('j')).name).toBe('join');
+    expect(['separate', 'done', 'newObject', 'makeNewObject'].map((name) => command(name).key)).toEqual([null, null, null, null]);
+  });
+
+    it('cannot be changed', () => {
     expect(Object.isFrozen(COMMANDS)).toBe(true);
     expect(Object.isFrozen(COMMANDS[0])).toBe(true);
   });

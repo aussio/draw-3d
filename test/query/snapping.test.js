@@ -1,6 +1,8 @@
 // Snapping: one rule set for both ends of a line, in world space, and
 // snapping onto a stroke's drawn curve.
 import { describe, expect, it } from 'vitest';
+import { insertSceneData } from '../../src/doc/edits.js';
+import { readShapeFile } from '../doc/shapeChecks.js';
 import { distance, queryParts, settingsWith } from './viewHelpers.js';
 
 const BOX_OBJECT = 'o2';
@@ -113,5 +115,22 @@ describe('snapping onto a line', () => {
   it('leaves lines alone unless asked', () => {
     const found = snapping.snap(viewport.toScreen(CURVE_MIDDLE), { settings, guide: LEVEL_ONE });
     expect(found.snap).toBeNull();
+  });
+});
+
+describe('snapping: two objects with a point at one spot', () => {
+  const parts = queryParts('box.json', CAMERA, BOX_MIDDLE);
+  const { objectIds } = parts.doc.edit('Add a second box', (scene) => insertSceneData(scene, { model: readShapeFile('box.json').model }));
+  const secondBox = objectIds[0];
+  const nearPoint = nudged(parts.viewport.toScreen(GROUND_POINT_POSITION));
+
+  it('gives the point of the preferred object, such as the open one', () => {
+    const found = parts.snapping.snap(nearPoint, { guide: GROUND, settings: settingsWith(), preferObjectId: secondBox });
+    expect(found.point).toEqual({ objectId: secondBox, kind: 'point', id: GROUND_POINT });
+  });
+
+  it('gives the point of either object without a preference', () => {
+    const found = parts.snapping.snap(nearPoint, { guide: GROUND, settings: settingsWith() });
+    expect([BOX_OBJECT, secondBox]).toContain(found.point.objectId);
   });
 });

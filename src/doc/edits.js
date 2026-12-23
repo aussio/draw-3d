@@ -512,15 +512,18 @@ function closestWithin(points, position) {
 // Moves each loose piece of an object into an object of its own. The piece
 // with the lowest point id stays. Each other piece gets a new shape that
 // keeps its point, line and face ids, and a new object with the same name,
-// transform and extras. Returns { objectIds }, the old object first, and
-// `moved`, a map from each moved id to { objectId, id }.
-export function separate(scene, { objectId }) {
+// transform and extras. With `edgeId`, only the piece that holds that line
+// moves, and only when the object has another piece ("Make new object").
+// Returns { objectIds }, the old object first, and `moved`, a map from each
+// moved id to { objectId, id }.
+export function separate(scene, { objectId, edgeId = null }) {
   checkOwnShapes(scene, [objectId]);
   const shape = scene.shapeOfObject(objectId);
+  if (edgeId !== null) shape.edge(edgeId);
   const object = scene.object(objectId);
   const objectIds = [objectId];
   const moved = new Map();
-  for (const piece of shape.connectedPieces().slice(1)) {
+  for (const piece of piecesToMove(shape.connectedPieces(), edgeId)) {
     const data = takePiece(shape, piece);
     const pieceShape = scene.addShape({ name: shape.name, extras: shape.toData().extras, ...data });
     const pieceObjectId = scene.addObject({ name: object.name, shape: pieceShape.id, transform: object.transform, extras: structuredClone(object.extras) });
@@ -528,6 +531,12 @@ export function separate(scene, { objectId }) {
     for (const id of [...piece.pointIds, ...piece.edgeIds, ...piece.faceIds]) moved.set(id, { objectId: pieceObjectId, id });
   }
   return { objectIds, moved };
+}
+
+function piecesToMove(pieces, edgeId) {
+  if (edgeId === null) return pieces.slice(1);
+  if (pieces.length < 2) return [];
+  return pieces.filter((piece) => piece.edgeIds.includes(edgeId));
 }
 
 // Removes a piece from the shape and returns its items as plain shape data.

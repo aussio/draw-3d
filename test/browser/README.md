@@ -5,13 +5,13 @@
 For the shape that `?scene=` opened, the check runs these steps in order:
 
 1. The point, line, face and cut line counts match the file.
-2. Draw a line on the ground with a pen drag, through `lineCube.drag`.
+2. Draw a line on the ground with a pen drag, through `lineCube.drag`. No object is open, so the line makes a new object and opens it.
 3. Undo it, then redo it.
 4. Scrub across the line with Erase. The counts go back to the file's counts. Undo the erase in one step.
 5. Save the scene to text, open that text again, and compare the counts. Saving the opened text must give the same text.
 6. Open the library save frame. The frame holds every object, and the counts and the scene text do not change.
 7. Save a tile and find it in the list. It has a picture, and its counts match the drawn scene.
-8. Add the tile. The counts double.
+8. Add the tile with an object open. The counts double. The tile comes in as its own objects, so the open object stays open and gains nothing.
 9. Undo the tile in one step, then delete the tile.
 
 Cut is in the list as a skipped step until its tool comes back.
@@ -37,4 +37,4 @@ Add one row to `STEPS` in `check.js`: `{ name, run(check) }`. `run` throws on a 
 
 ## window.lineCube
 
-`src/debug.js` builds it. It holds `doc`, `session`, `fileActions`, `libraryPanel`, `viewport`, `picking`, `snapping` and `ready`, a promise that settles after `?scene=` loads. It also has `tool()`, `counts()`, `sceneText()`, `openText(text, name)`, `run(commandName)`, `drag(screenPoints, keys)` and `toScreen(worldPoint)`.
+`src/debug.js` builds it. It holds `doc`, `session`, `fileActions`, `objectActions`, `libraryPanel`, `viewport`, `picking`, `snapping` and `ready`, a promise that settles after `?scene=` loads. It also has `tool()`, `counts()`, `sceneText()`, `openText(text, name)`, `run(commandName)`, `drag(screenPoints, keys)` and `toScreen(worldPoint)`.

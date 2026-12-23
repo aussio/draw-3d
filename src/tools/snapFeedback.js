@@ -1,6 +1,16 @@
 // The feedback that every tool with a line drag shows: the marker where the
 // end snapped, and the status text with the direction, length and snap. Draw
 // and Move share it, so the two read the same on screen.
+//
+// A tool whose line joins points of only one object passes `joins`:
+//   { objectId, objectName(objectId) }
+//   objectId    the object whose points the line joins, or null when it
+//               joins none, as when no object is open
+//   objectName  the name to show for a point of any other object
+// A snap to a point of that object reads "point" in orange: the ends join.
+// A snap to a point of another object reads "point · Table" in grey: the
+// line only lines up with it. Without `joins`, every point joins.
+import { objectName } from '../doc/scene.js';
 
 // Lengths in the status line show this many decimals, as in the old app.
 const LENGTH_DECIMALS = 2;
@@ -15,15 +25,36 @@ const SNAP_TEXTS = Object.freeze({
   line: 'on a line',
 });
 const NO_SNAP_TEXT = 'no snapping';
+// The label and status for a point of an object the line does not join.
+const LINE_UP_JOINER = ' · ';
+const LINE_UP_TEXT_START = 'lined up with a point of';
+// The marker tone that the overlay draws in grey.
+const LINE_UP_TONE = 'lineUp';
+
+// The `joins` for a line that joins only points of one object of the scene
+// (null for none).
+export function joinsOnly(scene, objectId) {
+  return { objectId, objectName: (otherId) => (scene.hasObject(otherId) ? objectName(scene.object(otherId)) : otherId) };
+}
 
 // A marker where the line starts or ends, and the dashed ring of a target
 // that is close but not in reach yet. `snapped` is a snap result.
-export function snapMarkers(snapped) {
+export function snapMarkers(snapped, joins = null) {
   const markers = [];
   if (snapped.near) markers.push({ position: snapped.near.position, kind: 'near', radius: snapped.near.radius });
-  if (snapped.snap) markers.push({ position: snapped.position, kind: 'snapped', label: SNAP_LABELS[snapped.snap] });
+  const owner = lineUpOwner(snapped, joins);
+  if (owner !== null) markers.push({ position: snapped.position, kind: 'snapped', label: `${SNAP_LABELS.point}${LINE_UP_JOINER}${owner}`, tone: LINE_UP_TONE });
+  else if (snapped.snap) markers.push({ position: snapped.position, kind: 'snapped', label: SNAP_LABELS[snapped.snap] });
   else markers.push({ position: snapped.position, kind: 'free' });
   return markers;
+}
+
+// The name of the object whose point the snap only lines up with, or null
+// when the snap is not to such a point.
+function lineUpOwner(snapped, joins) {
+  if (!joins || snapped.snap !== 'point' || !snapped.point) return null;
+  if (snapped.point.objectId === joins.objectId) return null;
+  return joins.objectName(snapped.point.objectId);
 }
 
 // Whether the drag goes straight to a point, which only auto direction allows.
@@ -33,10 +64,13 @@ export function goesToPoint(end, lineDirection) {
 
 // "<verb> along X · 1.00 long · on the grid", for a drag from `start` to the
 // snapped `end` of a line drag.
-export function dragStatus(verb, start, end, lineDirection) {
+// `joins` is the same as for snapMarkers.
+export function dragStatus(verb, start, end, lineDirection, joins = null) {
   const direction = goesToPoint(end, lineDirection) ? 'to a point' : end.axis ? `along ${end.axis.toUpperCase()}` : 'freely';
   const length = distance(start.position, end.position).toFixed(LENGTH_DECIMALS);
-  return `${verb} ${direction} · ${length} long · ${SNAP_TEXTS[end.snap] ?? NO_SNAP_TEXT}`;
+  const owner = lineUpOwner(end, joins);
+  const snapText = owner !== null ? `${LINE_UP_TEXT_START} ${owner}` : (SNAP_TEXTS[end.snap] ?? NO_SNAP_TEXT);
+  return `${verb} ${direction} · ${length} long · ${snapText}`;
 }
 
 function distance(first, second) {

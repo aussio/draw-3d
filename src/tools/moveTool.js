@@ -4,7 +4,7 @@
 // on another point of the same object to join the two.
 import { joinPoints, movePoints } from '../doc/edits.js';
 import { createLineDrag } from './lineDrag.js';
-import { dragStatus, snapMarkers } from './snapFeedback.js';
+import { dragStatus, joinsOnly, snapMarkers } from './snapFeedback.js';
 
 const MOVE_LABEL = 'Move point';
 const STATUS_VERB = 'Moved';
@@ -81,15 +81,18 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
     return { ...EMPTY_FEEDBACK, markers: [{ position: shown.position, kind: 'snapped' }] };
   }
 
+  // A moved point joins only points of its own object, so a point of
+  // another object gets the grey "point · Table" label.
   function dragFeedback(lineDrag) {
     const { start, end } = lineDrag;
+    const joins = joinsOnly(document.scene, drag.tag.objectId);
     const lines = end.alignedWith ? [{ points: [end.alignedWith, end.position], style: 'guide' }] : [];
     return {
       lines,
       plane: settings.showDrawingPlane ? lineDrag.plane() : null,
-      markers: snapMarkers(end),
+      markers: snapMarkers(end, joins),
       highlight: [],
-      status: dragStatus(STATUS_VERB, start, end, settings.lineDirection),
+      status: dragStatus(STATUS_VERB, start, end, settings.lineDirection, joins),
       cursor: 'default',
     };
   }

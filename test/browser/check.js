@@ -84,8 +84,11 @@ export function countsInFile(file) {
 
 // --- steps ----------------------------------------------------------------------
 
+// No object is open after a file opens, so the line makes a new object and
+// opens it.
 function drawLine(check) {
   const { lineCube } = check;
+  const objectsBefore = lineCube.doc.scene.objects().map((object) => object.id);
   const start = lineCube.toScreen(LINE_START);
   const end = lineCube.toScreen(LINE_END);
   if (!start || !end) throw new Error('the line spot is off screen');
@@ -97,6 +100,8 @@ function drawLine(check) {
   const before = check.fileCounts;
   check.drawnCounts = { ...before, points: before.points + 2, lines: before.lines + 1 };
   expectCounts(check, check.drawnCounts);
+  const openId = lineCube.session.openObjectId;
+  if (openId === null || objectsBefore.includes(openId)) throw new Error(`the open object is ${openId}, expected the new line's object`);
   return feedback.status;
 }
 
@@ -172,10 +177,20 @@ async function saveTile(check) {
 }
 
 // Adding the tile copies every object beside the scene, and no cut lines.
+// The tile comes in as its own closed objects: with an object open, that
+// object stays open and gains nothing.
 async function addTile(check) {
-  const message = await check.lineCube.libraryPanel.addTile(check.tile.id);
+  const { lineCube } = check;
+  const openId = lineCube.doc.scene.objects()[0].id;
+  lineCube.session.setOpenObject(openId);
+  const openPoints = lineCube.doc.scene.shapeOfObject(openId).points().length;
+  const message = await lineCube.libraryPanel.addTile(check.tile.id);
   const drawn = check.drawnCounts;
   expectCounts(check, { points: drawn.points * 2, lines: drawn.lines * 2, faces: drawn.faces * 2, cutLines: drawn.cutLines });
+  const stillOpen = lineCube.session.openObjectId;
+  lineCube.session.setOpenObject(null);
+  if (stillOpen !== openId) throw new Error(`the open object is ${stillOpen} after adding the tile, expected ${openId}`);
+  if (lineCube.doc.scene.shapeOfObject(openId).points().length !== openPoints) throw new Error('the tile joined the open object');
   return message;
 }
 

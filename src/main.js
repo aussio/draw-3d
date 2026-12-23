@@ -3,6 +3,7 @@
 // another on its own.
 import { createDocument } from './app/document.js';
 import { createFileActions } from './app/fileActions.js';
+import { createObjectActions } from './app/objectActions.js';
 import { createSession } from './app/session.js';
 import { createFileIO, readFile } from './storage/fileIO.js';
 import { createLibraryDB } from './storage/libraryDB.js';
@@ -22,6 +23,7 @@ import { createOverlay } from './view/overlay.js';
 import { createPointer, isTextField } from './input/pointer.js';
 import { command, findCommand, settingValueAfter } from './ui/commands.js';
 import { createLibraryPanel, createTileList } from './ui/libraryPanel.js';
+import { createObjectBar } from './ui/objectBar.js';
 import { createPanel } from './ui/panel.js';
 import { createStatus, sceneCounts } from './ui/status.js';
 import { createTooltips } from './ui/tooltips.js';
@@ -55,6 +57,7 @@ const fileIO = createFileIO({ page });
 // The library opens its database on first use.
 const library = createLibraryDB();
 const fileActions = createFileActions({ document: doc, session, fileIO, library });
+const objectActions = createObjectActions({ document: doc, session });
 const meshCache = createMeshCache({ shapeVersion: doc.shapeVersion });
 
 // --- what is on screen ----------------------------------------------------------
@@ -133,6 +136,7 @@ const libraryPanel = createLibraryPanel({
   onCommand: run,
   showMessage: status.showMessage,
 });
+const objectBar = createObjectBar({ page, parent: page.body, document: doc, session, viewport, onCommand: run });
 
 function changeSetting(name, value) {
   try {
@@ -173,7 +177,19 @@ const ACTIONS = {
   saveTile: () => libraryPanel.saveTile(),
   closeSaveFrame: () => fileActions.cancelSaveFrame(),
   escape: () => (session.saveFrame ? fileActions.cancelSaveFrame() : pointer.escape()),
+  // The object actions. Join, Separate and Make new object are edits, so
+  // the line or drag the pen is making stops first.
+  done: () => status.showMessage(objectActions.done()),
+  newObject: () => status.showMessage(objectActions.newObject()),
+  join: () => objectEdit(objectActions.join),
+  separate: () => objectEdit(objectActions.separate),
+  makeNewObject: () => objectEdit(objectActions.makeNewObject),
 };
+
+function objectEdit(action) {
+  pointer.cancel();
+  status.showMessage(action());
+}
 
 function run(name) {
   const row = command(name);
@@ -218,26 +234,31 @@ view.addEventListener('keydown', (keyEvent) => {
 
 doc.onChanged(() => {
   sceneView.rebuild();
+  objectBar.sync();
   status.setCounts(sceneCounts(doc.scene, doc.cuts()));
   if (doc.status.message) status.showMessage(doc.status.message);
   pointer.replay();
 });
 
-// Show faces, the selection and the save frame decide what the 3D scene
-// shows, so a change to any of them rebuilds it. While the frame is up, the
+// Show faces, the selection, the open object and the save frame decide what
+// the 3D scene shows, so a change to any of them rebuilds it. While the frame is up, the
 // grid and the axis lines hide and a plain drag turns the view.
 let shownFaces = session.settings.showFaces;
 let shownSelection = session.selection;
 let shownFrame = session.saveFrame;
+let shownOpenObject = session.openObjectId;
 session.onChanged(() => {
   panel.sync();
   libraryPanel.sync();
+  objectBar.sync();
   stage.setGridSize(session.settings.gridSize);
   const frameChanged = session.saveFrame !== shownFrame;
-  if (session.settings.showFaces !== shownFaces || session.selection !== shownSelection || frameChanged) {
+  const openChanged = session.openObjectId !== shownOpenObject;
+  if (session.settings.showFaces !== shownFaces || session.selection !== shownSelection || frameChanged || openChanged) {
     shownFaces = session.settings.showFaces;
     shownSelection = session.selection;
     shownFrame = session.saveFrame;
+    shownOpenObject = session.openObjectId;
     sceneView.rebuild();
   }
   if (frameChanged) {
@@ -252,6 +273,7 @@ session.onChanged(() => {
 stage.onFrame(() => {
   const feedback = currentTool().feedback();
   sceneView.frame(pointer.hoverScreen);
+  objectBar.frame();
   overlay.draw(feedback, { gridSize: session.settings.gridSize, hideMarkers: pointer.orbiting });
   status.setLiveText(feedback.status ?? '');
   status.render();
@@ -289,6 +311,7 @@ view.addEventListener('drop', async (dragEvent) => {
 // --- start-up -------------------------------------------------------------------
 
 panel.sync();
+objectBar.sync();
 sceneView.rebuild();
 status.setCounts(sceneCounts(doc.scene, doc.cuts()));
 
@@ -305,4 +328,4 @@ async function openStartScene() {
   }
 }
 
-createDebug({ view, doc, session, fileActions, libraryPanel, viewport, picking, snapping, currentTool, run, openText, ready: openStartScene() });
+createDebug({ view, doc, session, fileActions, objectActions, libraryPanel, viewport, picking, snapping, currentTool, run, openText, ready: openStartScene() });
