@@ -1,0 +1,26 @@
+{
+  "format": "line-cube-scene",
+  "version": 3,
+  "model": {
+    "shapes": [
+      {
+        "id": "s1",
+        "points": [
+          [1, 0, 0, 0],
+          [2, 1, 0, 0],
+          [3, 1, 1, 0],
+          [4, 0, 1, 0]
+        ],
+        "edges": [
+          {"id": 5, "a": 1, "b": 2, "segments": 16, "curve": {"type": "stroke", "n": [0, 0, 1], "points": [[0.25, 0.04], [0.5, -0.03], [0.75, 0.02]]}},
+          {"id": 6, "a": 2, "b": 3, "segments": 16, "smooth": true, "curve": {"type": "stroke", "n": [0, 0, 1], "points": [[0.2, 0.05], [0.45, 0.4], [0.46, -0.3], [0.47, 0.35], [0.8, 0.05]]}},
+          {"id": 7, "a": 3, "b": 4, "segments": 16, "curve": {"type": "stroke", "n": [0, 1, 0], "points": [[0.5, 0.1]]}},
+          {"id": 8, "a": 4, "b": 1}
+        ]
+      }
+    ],
+    "objects": [
+      {"id": "o2", "name": "Strokes", "shape": "s1"}
+    ]
+  }
+}

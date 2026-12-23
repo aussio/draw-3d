@@ -1,0 +1,23 @@
+# Test shapes
+
+Version 3 scene files for tests, and later for checks in the browser. Code in `buildShapes.js` builds each one, and `writeShapes.js` saves them with `writeScene`. Do not edit the `.json` files by hand.
+
+| File | What it is |
+|---|---|
+| `box.json` | A 1 m cube with 6 four-sided faces. |
+| `donut.json` | A 2 by 2 by 1 m block with a 1 m square tunnel from front to back. The front and back faces each have the tunnel as a hole, and 4 walls line the tunnel. |
+| `faceWithHole.json` | One flat 2 m square face that fronts +Z, with a 1 m square hole. |
+| `strokes.json` | Four lines around a square with no face: three strokes and one straight line. The second stroke doubles back in a sharp zigzag, and it is smooth. |
+| `cutLines.json` | The box, plus a view with a camera, two cut lines (one straight, one drawn) and two settings. |
+
+The box and the donut are closed: their faces point outward, outlines run counterclockwise and holes clockwise from the front, and faces that share a line use it in opposite directions. `test/format/testShapes.test.js` checks this.
+
+## Rebuild them
+
+After a change to `buildShapes.js` or to the writer, run this from the repo folder:
+
+```
+node test/shapes/writeShapes.js
+```
+
+Then commit the changed `.json` files. A test fails if a saved file no longer matches its builder.
