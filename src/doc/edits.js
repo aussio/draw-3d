@@ -1,0 +1,581 @@
+// Every change to the scene, as a function (scene, args). Each edit returns
+// only what its caller needs. Edits never read settings: values such as
+// `segments` and `detail` come in as arguments. Positions are in object space.
+import { Vector3 } from 'three';
+import { curves, strokeNormal } from '../core/curves.js';
+import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
+import { POINT_DECIMALS, POINT_JOIN_DISTANCE, roundToDecimals } from '../core/tolerances.js';
+import {
+  facePlane,
+  facesForNewEdge,
+  fillFacesAround,
+  isOnPlane,
+  isSimpleLoop,
+  loopKey,
+  loopPath,
+  orientClosedSurfaces,
+  reversedLoop,
+} from './faceFinding.js';
+import { idNumber } from './scene.js';
+import { faceFields } from './shape.js';
+
+const STRAIGHT_CURVE = Object.freeze({ type: 'line' });
+const DEFAULT_SEGMENTS = 1;
+const DEFAULT_DETAIL = 1;
+const NO_OFFSET = Object.freeze([0, 0, 0]);
+
+// Box from three lines starts at a point with exactly this many lines.
+const BOX_LINE_COUNT = 3;
+// Three unit directions whose triple product is below this are too flat to
+// make a box. The old app used the same value.
+const BOX_FLATNESS_LIMIT = 0.2;
+
+// The file allows `segments` and `detail` from 1 up to their limit.
+const LOWEST_COUNT = 1;
+
+// ---------------------------------------------------------------------------
+// Draw line.
+
+// Draws one line. `start` and `end` are each { pointId } or { position }. A
+// position reuses a point closer than POINT_JOIN_DISTANCE. With no objectId,
+// the line goes into a new object with a new shape. A line over a line that
+// already joins the same two points gives that line the new curve and keeps
+// its id and faces. Returns { objectId, edgeId }, or null for a line with no
+// length, which changes nothing.
+export function drawLine(scene, args) {
+  const { objectId = null, start, end, curve = STRAIGHT_CURVE, segments = DEFAULT_SEGMENTS, smooth = false, detail = DEFAULT_DETAIL } = args;
+  checkCount('segments', segments, SEGMENTS_LIMIT);
+  checkCount('detail', detail, DETAIL_LIMIT);
+  if (!curves[curve.type]) throw new Error(`curve type ${curve.type} does not exist`);
+  const shape = objectId === null ? null : scene.shapeOfObject(objectId);
+  const startEnd = resolveEnd(shape, start);
+  const endEnd = resolveEnd(shape, end);
+  if (isZeroLength(startEnd, endEnd)) return null;
+  const target = objectId === null ? newObject(scene) : { objectId, shape };
+  const a = startEnd.pointId ?? target.shape.addPoint(startEnd.position);
+  const b = endEnd.pointId ?? target.shape.addPoint(endEnd.position);
+  const drawnCurve = workingCurve(curves[curve.type].round(curve), target.shape.pointPosition(a), target.shape.pointPosition(b));
+  const existing = target.shape.edgesBetween(a, b);
+  if (existing.length) {
+    const edgeId = existing[0];
+    const runsBackward = target.shape.edge(edgeId).a !== a;
+    target.shape.updateEdge(edgeId, { curve: runsBackward ? curves[drawnCurve.type].reversed(drawnCurve) : drawnCurve, segments });
+    return { objectId: target.objectId, edgeId };
+  }
+  const edgeId = target.shape.addEdge({ a, b, curve: drawnCurve, segments, smooth });
+  facesForNewEdge(target.shape, edgeId, { detail });
+  return { objectId: target.objectId, edgeId };
+}
+
+// Where one end of a new line goes: an existing point, or a new position.
+function resolveEnd(shape, end) {
+  if (end.pointId !== undefined) {
+    if (!shape) throw new Error('a line in a new object must start and end at positions, not points');
+    shape.point(end.pointId);
+    return { pointId: end.pointId, position: shape.pointPosition(end.pointId) };
+  }
+  const position = roundPosition(end.position);
+  const near = shape ? closestWithin(shape.points(), position) : null;
+  return near === null ? { pointId: null, position } : { pointId: near, position: shape.pointPosition(near) };
+}
+
+function isZeroLength(first, second) {
+  if (first.pointId !== null && first.pointId === second.pointId) return true;
+  return distance(first.position, second.position) < POINT_JOIN_DISTANCE;
+}
+
+// A new object for the first line: its shape takes an id first, then the object.
+function newObject(scene) {
+  const shape = scene.addShape();
+  const objectId = scene.addObject({ shape: shape.id });
+  return { objectId, shape };
+}
+
+// ---------------------------------------------------------------------------
+// Erase.
+
+// Erases lines and points. A line between two faces on one plane joins the
+// faces into one; any other face that uses an erased line goes with it.
+// Erasing a point erases its lines and their faces with no join. Points that
+// an erase leaves with no lines go too. An object left empty is removed,
+// with its shape if no other object uses it. Erasing never splits an object;
+// see `separate`.
+export function erase(scene, { objectId, pointIds = [], edgeIds = [] }) {
+  const shape = scene.shapeOfObject(objectId);
+  pointIds.forEach((pointId) => shape.point(pointId));
+  edgeIds.forEach((edgeId) => shape.edge(edgeId));
+  const leftAlone = new Set();
+  for (const edgeId of edgeIds) {
+    if (shape.hasEdge(edgeId)) eraseEdge(shape, edgeId, leftAlone);
+  }
+  for (const pointId of pointIds) {
+    if (shape.hasPoint(pointId)) erasePoint(shape, pointId, leftAlone);
+  }
+  for (const pointId of [...leftAlone].sort(byNumber)) {
+    if (shape.hasPoint(pointId) && !shape.edgesAt(pointId).length) shape.removePoint(pointId);
+  }
+  if (shape.isEmpty()) removeEmptyObject(scene, objectId, shape.id);
+}
+
+// Removes one line. `leftAlone` collects its end points, which may now have no lines.
+function eraseEdge(shape, edgeId, leftAlone) {
+  const edge = shape.edge(edgeId);
+  const faceIds = shape.facesUsingEdge(edgeId);
+  const merged = faceIds.length === 2 ? mergedLoops(shape, edgeId, faceIds) : null;
+  if (merged) {
+    // The merged face keeps the lower id and its fields.
+    shape.removeFace(faceIds[1]);
+    shape.updateFace(faceIds[0], { loops: merged });
+  } else {
+    faceIds.forEach((faceId) => shape.removeFace(faceId));
+  }
+  shape.removeEdge(edgeId);
+  leftAlone.add(edge.a);
+  leftAlone.add(edge.b);
+}
+
+function erasePoint(shape, pointId, leftAlone) {
+  for (const edgeId of shape.edgesAt(pointId)) {
+    const edge = shape.edge(edgeId);
+    shape.facesUsingEdge(edgeId).forEach((faceId) => shape.removeFace(faceId));
+    shape.removeEdge(edgeId);
+    leftAlone.add(edge.a === pointId ? edge.b : edge.a);
+  }
+  shape.removePoint(pointId);
+}
+
+// The loops of the face that two faces make without the line between them,
+// or null when they must not join. They join only when each uses the line
+// once in its outline, every point of both lies on the plane of the lower-id
+// face, and the joined outline is a simple loop.
+function mergedLoops(shape, edgeId, [lowerId, higherId]) {
+  const lower = shape.face(lowerId);
+  let higherLoops = shape.face(higherId).loops;
+  if (!usesOnceInOutline(lower.loops, edgeId) || !usesOnceInOutline(higherLoops, edgeId)) return null;
+  const plane = facePlane(shape, lowerId);
+  if (!plane) return null;
+  const allPoints = [...lower.loops, ...higherLoops].flatMap((loop) => loopPath(shape, loop));
+  if (!isOnPlane(allPoints, plane)) return null;
+  const lowerEntry = lower.loops[0].find((entry) => Math.abs(entry) === edgeId);
+  // Faces that front opposite ways use the line in the same direction. The
+  // higher one turns to match the lower one, whose front the merged face keeps.
+  if (higherLoops[0].includes(lowerEntry)) higherLoops = higherLoops.map(reversedLoop);
+  const lowerRun = rotateToEnd(lower.loops[0], lowerEntry);
+  const higherRun = rotateToEnd(higherLoops[0], -lowerEntry);
+  const outline = [...lowerRun.slice(0, -1), ...higherRun.slice(0, -1)];
+  if (!isSimpleLoop(shape, outline)) return null;
+  return [outline, ...lower.loops.slice(1), ...higherLoops.slice(1)];
+}
+
+function usesOnceInOutline(loops, edgeId) {
+  const uses = loops.flat().filter((entry) => Math.abs(entry) === edgeId);
+  return uses.length === 1 && loops[0].includes(uses[0]);
+}
+
+// The loop started just after `entry`, so `entry` comes last.
+function rotateToEnd(loop, entry) {
+  const index = loop.indexOf(entry);
+  return [...loop.slice(index + 1), ...loop.slice(0, index + 1)];
+}
+
+function removeEmptyObject(scene, objectId, shapeId) {
+  scene.removeObject(objectId);
+  if (!scene.objectsUsingShape(shapeId).length) scene.removeShape(shapeId);
+}
+
+// ---------------------------------------------------------------------------
+// Join points.
+
+// Joins point `from` into point `into`. Lines and faces that used `from` use
+// `into` instead. A line between the two goes, a line that now doubles
+// another goes in favor of the one already at `into`, and a face left with
+// too few corners, or with the same outline as an older face, goes. New
+// loops through `into` then become faces, with `detail` for 4-sided ones.
+export function joinPoints(scene, { objectId, from, into, detail = DEFAULT_DETAIL }) {
+  checkCount('detail', detail, DETAIL_LIMIT);
+  joinPointsInShape(scene.shapeOfObject(objectId), from, into, detail);
+}
+
+// Returns what replaced each removed id: `from` maps to `into`, a doubled
+// line to the line it doubled, and a removed line or face to null.
+function joinPointsInShape(shape, from, into, detail) {
+  shape.point(from);
+  shape.point(into);
+  const replaced = new Map();
+  if (from === into) return replaced;
+  replaced.set(from, into);
+  const facesBefore = [...new Set(shape.edgesAt(from).flatMap((edgeId) => shape.facesUsingEdge(edgeId)))].sort(byNumber);
+  const doubled = new Map();
+  for (const edgeId of shape.edgesAt(from)) {
+    const edge = shape.edge(edgeId);
+    const other = edge.a === from ? edge.b : edge.a;
+    if (other === into) replaced.set(edgeId, null);
+    else {
+      const twin = shape.edgesBetween(into, other)[0];
+      if (twin !== undefined) {
+        doubled.set(edgeId, twin);
+        replaced.set(edgeId, twin);
+      } else moveEnd(shape, edgeId, from, into);
+    }
+  }
+  const keptFaces = facesBefore.filter((faceId) => rewireFace(shape, faceId, { from, into, replaced, doubled }));
+  for (const edgeId of [...replaced.keys()].filter((id) => shape.hasEdge(id))) shape.removeEdge(edgeId);
+  shape.removePoint(from);
+  const survivors = keptFaces.filter((faceId) => !removeIfOlderTwin(shape, faceId, replaced));
+  const added = shape.edgesAt(into).flatMap((edgeId) => fillFacesAround(shape, edgeId, { detail }));
+  orientClosedSurfaces(shape, [...survivors, ...added]);
+  return replaced;
+}
+
+// Moves one end of a line from one point to another. A curve that no longer
+// fits its new ends becomes straight.
+function moveEnd(shape, edgeId, from, into) {
+  const edge = shape.edge(edgeId);
+  const ends = edge.a === from ? { a: into } : { b: into };
+  shape.updateEdge(edgeId, ends);
+  straightenIfBroken(shape, edgeId);
+}
+
+// Rewrites a face's loops after a join, or removes the face when a loop no
+// longer bounds an area. Returns whether the face stays.
+function rewireFace(shape, faceId, { from, into, replaced, doubled }) {
+  const atInto = (pointId) => (pointId === from ? into : pointId);
+  const rewire = (entry) => {
+    const edgeId = Math.abs(entry);
+    if (replaced.get(edgeId) === null) return [];
+    if (!doubled.has(edgeId)) return [entry];
+    const twin = doubled.get(edgeId);
+    const start = atInto(shape.entryEnds(entry).start);
+    return [shape.edge(twin).a === start ? twin : -twin];
+  };
+  const loops = shape.face(faceId).loops.map((loop) => loop.flatMap(rewire));
+  if (!loops.every((loop) => isSimpleLoop(shape, loop) && connects(shape, loop))) {
+    shape.removeFace(faceId);
+    replaced.set(faceId, null);
+    return false;
+  }
+  shape.updateFace(faceId, { loops });
+  return true;
+}
+
+function connects(shape, loop) {
+  return loop.every((entry, index) => shape.entryEnds(entry).end === shape.entryEnds(loop[(index + 1) % loop.length]).start);
+}
+
+// A face whose outline now matches an older face's outline goes, so the
+// older face wins. Returns whether it went.
+function removeIfOlderTwin(shape, faceId, replaced) {
+  const key = loopKey(shape.face(faceId).loops[0]);
+  const older = shape.faces().some((face) => face.id < faceId && loopKey(face.loops[0]) === key);
+  if (!older) return false;
+  shape.removeFace(faceId);
+  replaced.set(faceId, null);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Move points.
+
+// Moves points to new positions, each rounded to the file's 6 decimals. A
+// stroke that no longer fits its moved ends becomes straight. `moves` is a
+// list of { pointId, position }.
+export function movePoints(scene, { objectId, moves }) {
+  const shape = scene.shapeOfObject(objectId);
+  moves.forEach(({ pointId }) => shape.point(pointId));
+  for (const { pointId, position } of moves) shape.movePoint(pointId, position);
+  const edgeIds = new Set(moves.flatMap(({ pointId }) => shape.edgesAt(pointId)));
+  [...edgeIds].sort(byNumber).forEach((edgeId) => straightenIfBroken(shape, edgeId));
+}
+
+// ---------------------------------------------------------------------------
+// Split line.
+
+// Splits a line in two at t (0 < t < 1) along its curve. The first half
+// keeps the line's id and the second half gets a new one. Both keep the
+// curve's shape, `segments`, `smooth` and extras, and faces that used the
+// line use both halves. Returns { pointId } for the new point.
+export function splitLine(scene, { objectId, edgeId, t }) {
+  if (!(t > 0 && t < 1)) throw new Error(`a line splits at a t above 0 and below 1, not at ${t}`);
+  const shape = scene.shapeOfObject(objectId);
+  const edge = shape.edge(edgeId);
+  const a = shape.pointPosition(edge.a);
+  const b = shape.pointPosition(edge.b);
+  const table = curves[edge.curve.type];
+  const pointId = shape.addPoint(table.pointAt(edge.curve, a, b, t));
+  const middle = shape.pointPosition(pointId);
+  const firstCurve = workingCurve(table.piece(edge.curve, a, b, 0, t), a, middle);
+  const secondCurve = workingCurve(table.piece(edge.curve, a, b, t, 1), middle, b);
+  shape.updateEdge(edgeId, { b: pointId, curve: firstCurve });
+  const secondId = shape.addEdge({ a: pointId, b: edge.b, curve: secondCurve, segments: edge.segments, smooth: edge.smooth, extras: edge.extras });
+  const halves = (entry) => {
+    if (entry === edgeId) return [edgeId, secondId];
+    if (entry === -edgeId) return [-secondId, -edgeId];
+    return [entry];
+  };
+  for (const faceId of shape.facesUsingEdge(edgeId)) {
+    shape.updateFace(faceId, { loops: shape.face(faceId).loops.map((loop) => loop.flatMap(halves)) });
+  }
+  return { pointId };
+}
+
+// ---------------------------------------------------------------------------
+// Box from three lines.
+
+// If the point is the corner of three lines that each end at a point with no
+// other line, and the lines point in three clearly different directions,
+// adds the other 9 lines of the box and its faces. Each new line copies the
+// drawn line it runs alongside, wobble included. Returns whether it made a box.
+export function boxFromThreeLines(scene, { objectId, pointId, detail = DEFAULT_DETAIL }) {
+  checkCount('detail', detail, DETAIL_LIMIT);
+  const shape = scene.shapeOfObject(objectId);
+  const edgeIds = shape.edgesAt(pointId);
+  if (edgeIds.length !== BOX_LINE_COUNT) return false;
+  const ends = edgeIds.map((edgeId) => otherEnd(shape.edge(edgeId), pointId));
+  if (ends.some((end) => shape.edgesAt(end).length !== 1)) return false;
+  const corner = new Vector3(...shape.pointPosition(pointId));
+  const directions = ends.map((end) => new Vector3(...shape.pointPosition(end)).sub(corner).normalize());
+  if (Math.abs(directions[0].dot(new Vector3().crossVectors(directions[1], directions[2]))) < BOX_FLATNESS_LIMIT) return false;
+  // Each drawn line as it runs away from the corner.
+  const styles = new Map(edgeIds.map((edgeId, index) => [ends[index], styleFrom(shape.edge(edgeId), pointId)]));
+  const [a, b, c] = ends;
+  const [atA, atB, atC] = ends.map((end) => new Vector3(...shape.pointPosition(end)).sub(corner));
+  const cornerAt = (...offsets) => shape.addPoint(offsets.reduce((sum, offset) => sum.add(offset), corner.clone()).toArray());
+  const ab = cornerAt(atA, atB);
+  const ac = cornerAt(atA, atC);
+  const bc = cornerAt(atB, atC);
+  const abc = cornerAt(atA, atB, atC);
+  const copies = [[a, ab, b], [b, ab, a], [a, ac, c], [c, ac, a], [b, bc, c], [c, bc, b], [ab, abc, c], [ac, abc, b], [bc, abc, a]];
+  const added = copies.map(([start, end, like]) => {
+    const style = styles.get(like);
+    const curve = workingCurve(style.curve, shape.pointPosition(start), shape.pointPosition(end));
+    return shape.addEdge({ a: start, b: end, curve, segments: style.segments, smooth: style.smooth });
+  });
+  // Faces wait until every line exists, so each face finds all four sides.
+  added.forEach((edgeId) => facesForNewEdge(shape, edgeId, { detail }));
+  return true;
+}
+
+function styleFrom(edge, pointId) {
+  const curve = edge.a === pointId ? edge.curve : curves[edge.curve.type].reversed(edge.curve);
+  return { curve, segments: edge.segments, smooth: edge.smooth };
+}
+
+// ---------------------------------------------------------------------------
+// Insert scene data.
+
+// Adds the objects and shapes of plain model data, such as a library tile or
+// a dropped file. An incoming id whose number the scene has already handed
+// out gets a new one; other ids stay. Point, line and face ids stay, because
+// they are local to their shape. `offset` moves every incoming object.
+// Returns { objectIds } in the order the data lists the objects.
+export function insertSceneData(scene, { model, offset = NO_OFFSET }) {
+  const shapes = model.shapes ?? [];
+  const objects = model.objects ?? [];
+  const renamed = newIdsForClashes(scene, [...shapes, ...objects].map((item) => item.id));
+  // Materials are not supported yet, so there are none to merge. When they
+  // land, an incoming material that matches one in the scene maps to it here.
+  for (const shape of shapes) scene.addShape({ ...structuredClone(shape), id: renamed.get(shape.id) });
+  const objectIds = objects.map((object) => {
+    const transform = { ...object.transform, translation: addOffset(object.transform?.translation ?? NO_OFFSET, offset) };
+    const shape = object.shape === undefined || object.shape === null ? null : renamed.get(object.shape);
+    return scene.addObject({ ...structuredClone(object), id: renamed.get(object.id), shape, transform });
+  });
+  return { objectIds };
+}
+
+// The id each incoming id gets. An id clashes when its number is below the
+// scene's nextId, because ids are never used again, even after an erase.
+// Kept ids raise the counter first; clashing ids then take new numbers in the
+// order of their old numbers, so the same insert always gives the same ids.
+function newIdsForClashes(scene, ids) {
+  const clashes = (id) => idNumber(id) < scene.nextId;
+  const kept = ids.filter((id) => !clashes(id));
+  let next = Math.max(scene.nextId, ...kept.map((id) => idNumber(id) + 1));
+  const renamed = new Map(kept.map((id) => [id, id]));
+  const clashing = ids.filter(clashes).sort((first, second) => idNumber(first) - idNumber(second));
+  for (const id of clashing) renamed.set(id, `${id[0]}${next++}`);
+  return renamed;
+}
+
+function addOffset(translation, offset) {
+  return translation.map((value, axis) => roundToDecimals(value + offset[axis], POINT_DECIMALS));
+}
+
+// ---------------------------------------------------------------------------
+// Join objects.
+
+// Joins objects into the first one listed. Each other object's points, lines
+// and faces move into its shape, through world space, with new ids. Points
+// that land within POINT_JOIN_DISTANCE of an older point join it. The other
+// objects and their shapes go. Returns { objectId, moved }: for each old
+// object, a map from its old ids to { objectId, id }, or to null for an item
+// that a weld removed.
+export function joinObjects(scene, { objectIds, detail = DEFAULT_DETAIL }) {
+  checkCount('detail', detail, DETAIL_LIMIT);
+  const [objectId, ...others] = [...new Set(objectIds)];
+  checkOwnShapes(scene, [objectId, ...others]);
+  const shape = scene.shapeOfObject(objectId);
+  const firstNewId = shape.nextId;
+  const copied = new Map();
+  for (const otherId of others) {
+    copied.set(otherId, copyInto(scene, otherId, objectId));
+    const otherShapeId = scene.object(otherId).shape;
+    scene.removeObject(otherId);
+    scene.removeShape(otherShapeId);
+  }
+  const replaced = weldNewPoints(shape, firstNewId, detail);
+  const moved = new Map();
+  for (const [otherId, ids] of copied) {
+    const follow = (id) => {
+      while (replaced.has(id)) {
+        id = replaced.get(id);
+        if (id === null) return null;
+      }
+      return { objectId, id };
+    };
+    moved.set(otherId, new Map([...ids].map(([oldId, newId]) => [oldId, follow(newId)])));
+  }
+  return { objectId, moved };
+}
+
+// Join and Separate move items between shapes, which is only safe when each
+// object has a shape of its own.
+function checkOwnShapes(scene, objectIds) {
+  for (const objectId of objectIds) {
+    const shapeId = scene.shapeOfObject(objectId).id;
+    const users = scene.objectsUsingShape(shapeId);
+    if (users.length > 1) throw new Error(`object ${objectId} shares shape ${shapeId} with ${users.filter((id) => id !== objectId).join(', ')}`);
+  }
+}
+
+// Copies every item of one object's shape into another's, in id order.
+// Returns a map from old ids to new ids.
+function copyInto(scene, fromObjectId, intoObjectId) {
+  const source = scene.shapeOfObject(fromObjectId);
+  const target = scene.shapeOfObject(intoObjectId);
+  const fromSpace = scene.space(fromObjectId);
+  const intoSpace = scene.space(intoObjectId);
+  const position = (point) => intoSpace.toObject(fromSpace.toWorld(point));
+  const direction = (vector) => intoSpace.directionToObject(fromSpace.directionToWorld(vector));
+  const ids = new Map();
+  for (const point of source.points()) ids.set(point.id, target.addPoint(position(point.position)));
+  for (const edge of source.edges()) {
+    const { id, a, b, curve, ...fields } = edge;
+    ids.set(id, target.addEdge({ ...structuredClone(fields), a: ids.get(a), b: ids.get(b), curve: turnedCurve(curve, direction) }));
+  }
+  for (const face of source.faces()) {
+    const loops = face.loops.map((loop) => loop.map((entry) => Math.sign(entry) * ids.get(Math.abs(entry))));
+    ids.set(face.id, target.addFace({ ...faceFields(face), loops }));
+  }
+  return ids;
+}
+
+// A stroke's normal is a direction, so it turns with the object. Its points
+// are fractions of the line's length, which every object keeps.
+function turnedCurve(curve, direction) {
+  if (!curve.n) return structuredClone(curve);
+  return { ...structuredClone(curve), n: strokeNormal(direction(curve.n)) };
+}
+
+// Joins each point with an id from `firstNewId` up into the closest older
+// point within POINT_JOIN_DISTANCE. Returns what replaced each removed id.
+function weldNewPoints(shape, firstNewId, detail) {
+  const replaced = new Map();
+  const newPoints = shape.points().filter((point) => point.id >= firstNewId);
+  for (const point of newPoints) {
+    if (!shape.hasPoint(point.id)) continue;
+    const older = shape.points().filter((other) => other.id < point.id);
+    const into = closestWithin(older, point.position);
+    if (into !== null) joinPointsInShape(shape, point.id, into, detail).forEach((value, key) => replaced.set(key, value));
+  }
+  return replaced;
+}
+
+// The id of the closest point within POINT_JOIN_DISTANCE, or null. On a tie
+// the first point in the list wins.
+function closestWithin(points, position) {
+  let best = null;
+  let bestDistance = POINT_JOIN_DISTANCE;
+  for (const point of points) {
+    const gap = distance(point.position, position);
+    if (gap < bestDistance) {
+      best = point.id;
+      bestDistance = gap;
+    }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Separate.
+
+// Moves each loose piece of an object into an object of its own. The piece
+// with the lowest point id stays. Each other piece gets a new shape that
+// keeps its point, line and face ids, and a new object with the same name,
+// transform and extras. Returns { objectIds }, the old object first, and
+// `moved`, a map from each moved id to { objectId, id }.
+export function separate(scene, { objectId }) {
+  checkOwnShapes(scene, [objectId]);
+  const shape = scene.shapeOfObject(objectId);
+  const object = scene.object(objectId);
+  const objectIds = [objectId];
+  const moved = new Map();
+  for (const piece of shape.connectedPieces().slice(1)) {
+    const data = takePiece(shape, piece);
+    const pieceShape = scene.addShape({ name: shape.name, extras: shape.toData().extras, ...data });
+    const pieceObjectId = scene.addObject({ name: object.name, shape: pieceShape.id, transform: object.transform, extras: structuredClone(object.extras) });
+    objectIds.push(pieceObjectId);
+    for (const id of [...piece.pointIds, ...piece.edgeIds, ...piece.faceIds]) moved.set(id, { objectId: pieceObjectId, id });
+  }
+  return { objectIds, moved };
+}
+
+// Removes a piece from the shape and returns its items as plain shape data.
+function takePiece(shape, piece) {
+  const data = {
+    points: piece.pointIds.map((id) => structuredClone(shape.point(id))),
+    edges: piece.edgeIds.map((id) => structuredClone(shape.edge(id))),
+    faces: piece.faceIds.map((id) => structuredClone(shape.face(id))),
+  };
+  piece.faceIds.forEach((id) => shape.removeFace(id));
+  piece.edgeIds.forEach((id) => shape.removeEdge(id));
+  piece.pointIds.forEach((id) => shape.removePoint(id));
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Shared helpers.
+
+// The curve, or a straight line when the curve breaks a rule for these ends
+// (for example, a stroke whose ends have come together).
+function workingCurve(curve, a, b) {
+  return curves[curve.type].check(curve, a, b) ? STRAIGHT_CURVE : curve;
+}
+
+function straightenIfBroken(shape, edgeId) {
+  const edge = shape.edge(edgeId);
+  const curve = workingCurve(edge.curve, shape.pointPosition(edge.a), shape.pointPosition(edge.b));
+  if (curve !== edge.curve) shape.updateEdge(edgeId, { curve });
+}
+
+function otherEnd(edge, pointId) {
+  return edge.a === pointId ? edge.b : edge.a;
+}
+
+function checkCount(name, value, limit) {
+  if (!Number.isInteger(value) || value < LOWEST_COUNT || value > limit) {
+    throw new Error(`${name} must be a whole number from ${LOWEST_COUNT} to ${limit}, not ${value}`);
+  }
+}
+
+function roundPosition(position) {
+  return position.map((value) => roundToDecimals(value, POINT_DECIMALS));
+}
+
+function distance(first, second) {
+  return Math.hypot(first[0] - second[0], first[1] - second[1], first[2] - second[2]);
+}
+
+function byNumber(first, second) {
+  return first - second;
+}
