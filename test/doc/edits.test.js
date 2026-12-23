@@ -403,4 +403,23 @@ describe('separate', () => {
     const scene = sceneFromFile('faceWithHole.json');
     expect(separate(scene, { objectId: BOX_OBJECT })).toEqual({ objectIds: [BOX_OBJECT], moved: new Map() });
   });
+
+  it('with a line, moves only the piece that holds it', () => {
+    const scene = createScene();
+    const objectId = drawPath(scene, SQUARE);
+    drawPath(scene, shifted(SQUARE, [3, 0, 0]), { objectId });
+    const { edgeId } = drawLine(scene, { objectId, start: at([0, 3, 0]), end: at([1, 3, 0]) });
+    const { objectIds, moved } = separate(scene, { objectId, edgeId });
+    expect(objectIds).toHaveLength(2);
+    expect(scene.shapeOfObject(objectIds[1]).edges().map((edge) => edge.id)).toEqual([edgeId]);
+    expect(moved.get(edgeId)).toEqual({ objectId: objectIds[1], id: edgeId });
+    expect(scene.shapeOfObject(objectId).connectedPieces()).toHaveLength(2);
+  });
+
+  it('with a line in an object of one piece, moves nothing', () => {
+    const scene = createScene();
+    const objectId = drawPath(scene, SQUARE);
+    const [edge] = scene.shapeOfObject(objectId).edges();
+    expect(separate(scene, { objectId, edgeId: edge.id })).toEqual({ objectIds: [objectId], moved: new Map() });
+  });
 });

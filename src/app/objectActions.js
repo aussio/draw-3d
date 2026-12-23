@@ -1,0 +1,141 @@
+// The object actions: open and close the object that new lines go into, and
+// Join, Separate and "Make new object". They join the document and the
+// session. Each action returns the message for the status line. Join,
+// Separate and Make new object are one undo step each, and the selection
+// follows its points to their new ids.
+import { joinObjects, separate } from '../doc/edits.js';
+import { objectName } from '../doc/scene.js';
+
+const JOIN_LABEL = 'Join objects';
+const SEPARATE_LABEL = 'Separate';
+const MAKE_NEW_OBJECT_LABEL = 'Make new object';
+
+const NOTHING_OPEN = 'No object is open.';
+const NEXT_LINE_NEW = 'The next line starts a new object.';
+const JOIN_NEEDS_TWO = 'Select parts of two or more objects to join them.';
+const SEPARATE_NEEDS_ONE = 'Open an object, or select one, to separate its loose pieces.';
+const SEPARATE_ONE_AT_A_TIME = 'Select one object at a time to separate it.';
+const NO_LOOSE_LINE = 'There is no new line to move into its own object.';
+
+// needs:
+//   document  from app/document.js
+//   session   from app/session.js: the open object, the selection, the
+//             loose line, and the face detail setting for Join
+export function createObjectActions({ document, session }) {
+  function nameOf(objectId) {
+    return objectName(document.scene.object(objectId));
+  }
+
+  // --- opening and closing ----------------------------------------------------
+
+  function openObject(objectId) {
+    session.setOpenObject(objectId);
+    return `Drawing in ${nameOf(objectId)}.`;
+  }
+
+  // "Done": closes the open object.
+  function done() {
+    const objectId = session.openObjectId;
+    if (objectId === null) return NOTHING_OPEN;
+    const name = nameOf(objectId);
+    session.setOpenObject(null);
+    return `Done with ${name}. ${NEXT_LINE_NEW}`;
+  }
+
+  // "New object": closes the open object, so the next line makes a new one.
+  function newObject() {
+    if (session.openObjectId !== null) session.setOpenObject(null);
+    return NEXT_LINE_NEW;
+  }
+
+  // --- Join ---------------------------------------------------------------------
+
+  // Joins the objects that hold the selection into one. The open object, if
+  // it is one of them, keeps its id and stays open; otherwise the first of
+  // them in the scene does.
+  function join() {
+    const objectIds = joinOrder(selectedObjectIds());
+    if (objectIds.length < 2) return JOIN_NEEDS_TWO;
+    const before = session.selection;
+    const joined = document.edit(JOIN_LABEL, (scene) => joinObjects(scene, { objectIds, detail: session.settings.patchDetail }));
+    if (!joined) return document.status.message;
+    session.setSelection(followTags(before, (tag) => (tag.objectId === joined.objectId ? tag : joined.moved.get(tag.objectId)?.get(tag.id))));
+    return `Joined ${objectIds.length} objects into ${nameOf(joined.objectId)}.`;
+  }
+
+  function selectedObjectIds() {
+    return [...new Set(session.selection.map((tag) => tag.objectId))];
+  }
+
+  function joinOrder(objectIds) {
+    const inScene = document.scene
+      .objects()
+      .map((object) => object.id)
+      .filter((objectId) => objectIds.includes(objectId));
+    const open = session.openObjectId;
+    return inScene.includes(open) ? [open, ...inScene.filter((objectId) => objectId !== open)] : inScene;
+  }
+
+  // --- Separate -----------------------------------------------------------------
+
+  // Splits the loose pieces of the open object, or else of the one object
+  // that holds the selection, into objects of their own.
+  function separatePieces() {
+    const target = separateTarget();
+    if (target.message) return target.message;
+    const { objectId } = target;
+    const name = nameOf(objectId);
+    if (document.scene.shapeOfObject(objectId).connectedPieces().length < 2) return `${name} is one piece, so there is nothing to separate.`;
+    const before = session.selection;
+    const separated = document.edit(SEPARATE_LABEL, (scene) => separate(scene, { objectId }));
+    if (!separated) return document.status.message;
+    session.setSelection(followTags(before, (tag) => (tag.objectId === objectId ? (separated.moved.get(tag.id) ?? tag) : tag)));
+    return `Separated ${name} into ${separated.objectIds.length} objects.`;
+  }
+
+  function separateTarget() {
+    if (session.openObjectId !== null) return { objectId: session.openObjectId };
+    const objectIds = selectedObjectIds();
+    if (!objectIds.length) return { message: SEPARATE_NEEDS_ONE };
+    if (objectIds.length > 1) return { message: SEPARATE_ONE_AT_A_TIME };
+    return { objectId: objectIds[0] };
+  }
+
+  // --- Make new object ----------------------------------------------------------
+
+  // Moves the loose line, which touched nothing in the open object, into an
+  // object of its own, and opens that object so the next lines go with it.
+  // The new object starts with no name, since it is not the old object.
+  function makeNewObject() {
+    const line = session.looseLine;
+    if (!line) return NO_LOOSE_LINE;
+    const before = session.selection;
+    const separated = document.edit(MAKE_NEW_OBJECT_LABEL, (scene) => {
+      const split = separate(scene, { objectId: line.objectId, edgeId: line.edgeId });
+      for (const newId of split.objectIds.slice(1)) scene.updateObject(newId, { name: '' });
+      return split;
+    });
+    if (!separated) return document.status.message;
+    const newObjectId = separated.objectIds[1];
+    if (newObjectId === undefined) return NO_LOOSE_LINE;
+    session.setSelection(followTags(before, (tag) => (tag.objectId === line.objectId ? (separated.moved.get(tag.id) ?? tag) : tag)));
+    session.setOpenObject(newObjectId);
+    return `Moved the line into ${nameOf(newObjectId)}.`;
+  }
+
+  return { openObject, done, newObject, join, separate: separatePieces, makeNewObject };
+}
+
+// The selection after an edit that gave items new ids. `follow(tag)` gives
+// the item's new { objectId, id }, or null for an item the edit removed.
+// Two tags that now name one item become one.
+function followTags(tags, follow) {
+  const followed = new Map();
+  for (const tag of tags) {
+    const moved = follow(tag);
+    if (!moved) continue;
+    const next = { objectId: moved.objectId, kind: tag.kind, id: moved.id };
+    followed.set(`${next.objectId}/${next.kind}/${next.id}`, next);
+  }
+  return [...followed.values()];
+}

@@ -2,7 +2,7 @@
 // and the world-to-object conversion.
 import { describe, expect, it } from 'vitest';
 import { writeScene } from '../../src/format/sceneFormat.js';
-import { createScene } from '../../src/doc/scene.js';
+import { createScene, objectName } from '../../src/doc/scene.js';
 import { insertSceneData } from '../../src/doc/edits.js';
 import { readShapeFile, sceneFromFile, shapeFileText } from './shapeChecks.js';
 
@@ -73,5 +73,15 @@ describe('scene data', () => {
     space.toObject(world).forEach((value, axis) => expect(value).toBeCloseTo([1, 0, 0][axis], POSITION_DIGITS));
     const direction = space.directionToWorld([0, 1, 0]);
     [-1, 0, 0].forEach((value, axis) => expect(direction[axis]).toBeCloseTo(value, POSITION_DIGITS));
+  });
+});
+
+describe('objectName', () => {
+  it('gives the name, or "Object" and the id number for an object with none', () => {
+    const scene = createScene();
+    const named = scene.addObject({ name: 'Table' });
+    const unnamed = scene.addObject({});
+    expect(objectName(scene.object(named))).toBe('Table');
+    expect(objectName(scene.object(unnamed))).toBe(`Object ${unnamed.slice(1)}`);
   });
 });

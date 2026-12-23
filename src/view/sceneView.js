@@ -1,7 +1,25 @@
 // The scene view: turns the scene into Three.js objects. Lines come from the
 // same samples the faces use, faces from the mesh cache, and points are small
-// balls that grow near the pen. The selection draws in its own color.
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, Vector3 } from 'three';
+// balls that grow near the pen. The selection draws in its own color. The
+// open object sits inside a dotted box, and the other objects fade.
+import {
+  Box3,
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  EdgesGeometry,
+  Group,
+  LineDashedMaterial,
+  LineSegments,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  Quaternion,
+  SphereGeometry,
+  Vector3,
+} from 'three';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -28,12 +46,18 @@ const POINT_NEAR_PIXELS = 120;
 const POINT_FAR_SCALE = 0.4;
 const POINT_EASING = 0.25;
 
+// The dotted box around the open object stands this far out from it, in
+// meters, with dashes and gaps of these lengths.
+const OPEN_BOX_MARGIN = 0.08;
+const OPEN_BOX_DASH = 0.06;
+const OPEN_BOX_GAP = 0.04;
+
 // needs:
 //   stage      from view/stage.js
 //   palette    from view/palette.js
 //   document   from app/document.js
-//   session    from app/session.js, for show faces, the selection and the
-//              save frame
+//   session    from app/session.js, for show faces, the selection, the open
+//              object and the save frame
 //   meshCache  from mesh/meshCache.js
 //   viewport   from query/viewport.js
 export function createSceneView({ stage, palette, document, session, meshCache, viewport }) {
@@ -44,20 +68,57 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
   const pointGeometry = new SphereGeometry(POINT_RADIUS, POINT_WIDTH_SEGMENTS, POINT_HEIGHT_SEGMENTS);
   const pointMaterial = new MeshStandardMaterial({ color: new Color(palette.line) });
   const selectedPointMaterial = new MeshStandardMaterial({ color: new Color(palette.selected) });
+  // While an object is open, the other objects draw in these.
+  const fadedLineMaterial = new LineMaterial({ color: new Color(palette.fadedLine), linewidth: LINE_WIDTH });
+  const fadedFaceMaterial = createFaceMaterial(palette.fadedFace);
+  const fadedPointMaterial = new MeshStandardMaterial({ color: new Color(palette.fadedLine) });
+  const openBoxMaterial = new LineDashedMaterial({ color: new Color(palette.openBox), dashSize: OPEN_BOX_DASH, gapSize: OPEN_BOX_GAP });
   const root = new Group();
   stage.scene.add(root);
   // Each point ball with its world position and its current size.
   let pointBalls = [];
 
   // Builds every object again. It runs after each document change and
-  // after show faces, the selection or the save frame changes.
+  // after show faces, the selection, the open object or the save frame
+  // changes.
   function rebuild() {
     clear();
     const scene = document.scene;
     meshCache.dropMissing(scene.shapes().map((shape) => shape.id));
     for (const object of scene.objects()) {
-      if (object.shape !== null && isShown(object.id)) root.add(objectGroup(object, scene.shape(object.shape)));
+      if (object.shape === null || !isShown(object.id)) continue;
+      const group = objectGroup(object, scene.shape(object.shape));
+      root.add(group);
+      if (object.id === shownOpenObject()) addOpenBox(group, scene.shape(object.shape));
     }
+  }
+
+  // The open object, or null. The save frame hides it, so the view looks
+  // like the tile's picture.
+  function shownOpenObject() {
+    return session.saveFrame ? null : session.openObjectId;
+  }
+
+  // While an object is open, every other object fades.
+  function isFaded(objectId) {
+    const openId = shownOpenObject();
+    return openId !== null && objectId !== openId;
+  }
+
+  // The dotted box around the open object's lines and points, in world
+  // space.
+  function addOpenBox(group, shape) {
+    const bounds = new Box3();
+    const add = (position) => bounds.expandByPoint(new Vector3(...position).applyMatrix4(group.matrixWorld));
+    for (const samples of sampleLines(shape).values()) samples.forEach(add);
+    for (const point of shape.points()) add(shape.pointPosition(point.id));
+    if (bounds.isEmpty()) return;
+    bounds.expandByScalar(OPEN_BOX_MARGIN);
+    const size = bounds.getSize(new Vector3());
+    const box = new LineSegments(new EdgesGeometry(new BoxGeometry(size.x, size.y, size.z)), openBoxMaterial);
+    bounds.getCenter(box.position);
+    box.computeLineDistances();
+    root.add(box);
   }
 
   // While the library save frame is up, only the objects the tile will hold
@@ -85,11 +146,12 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
     group.applyMatrix4(new Matrix4().compose(new Vector3(...translation), new Quaternion(...rotation), new Vector3(...scale)));
     group.updateMatrixWorld();
     const selected = selectedIds(object.id);
-    for (const [edgeId, samples] of sampleLines(shape)) group.add(lineObject(samples, selected.edge.has(edgeId)));
+    const faded = isFaded(object.id);
+    for (const [edgeId, samples] of sampleLines(shape)) group.add(lineObject(samples, selected.edge.has(edgeId), faded));
     if (session.settings.showFaces) {
-      for (const [faceId, mesh] of meshCache.shapeMeshes(shape)) group.add(faceObject(mesh, selected.face.has(faceId)));
+      for (const [faceId, mesh] of meshCache.shapeMeshes(shape)) group.add(faceObject(mesh, selected.face.has(faceId), faded));
     }
-    for (const point of shape.points()) group.add(pointBall(group, shape.pointPosition(point.id), selected.point.has(point.id)));
+    for (const point of shape.points()) group.add(pointBall(group, shape.pointPosition(point.id), selected.point.has(point.id), faded));
     return group;
   }
 
@@ -103,22 +165,23 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
     return ids;
   }
 
-  function lineObject(samples, selected) {
+  // A selected item draws in the selected color, even when it fades.
+  function lineObject(samples, selected, faded) {
     const geometry = new LineGeometry();
     geometry.setPositions(samples.flat());
-    return new Line2(geometry, selected ? selectedLineMaterial : lineMaterial);
+    return new Line2(geometry, selected ? selectedLineMaterial : faded ? fadedLineMaterial : lineMaterial);
   }
 
-  function faceObject({ positions, indices }, selected) {
+  function faceObject({ positions, indices }, selected, faded) {
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    return new Mesh(geometry, selected ? selectedFaceMaterial : faceMaterial);
+    return new Mesh(geometry, selected ? selectedFaceMaterial : faded ? fadedFaceMaterial : faceMaterial);
   }
 
-  function pointBall(group, position, selected) {
-    const ball = new Mesh(pointGeometry, selected ? selectedPointMaterial : pointMaterial);
+  function pointBall(group, position, selected, faded) {
+    const ball = new Mesh(pointGeometry, selected ? selectedPointMaterial : faded ? fadedPointMaterial : pointMaterial);
     ball.position.fromArray(position);
     pointBalls.push({ ball, world: ball.position.clone().applyMatrix4(group.matrixWorld).toArray(), size: null });
     return ball;
@@ -130,6 +193,7 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
     const { width, height } = stage.size;
     lineMaterial.resolution.set(width, height);
     selectedLineMaterial.resolution.set(width, height);
+    fadedLineMaterial.resolution.set(width, height);
     for (const entry of pointBalls) {
       const target = pointSize(entry.world, hoverScreen);
       entry.size = entry.size === null ? target : entry.size + (target - entry.size) * POINT_EASING;

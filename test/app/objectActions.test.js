@@ -1,0 +1,193 @@
+// The object actions: Done and New object, Join, Separate and Make new
+// object. Each edit is one undo step, and the selection follows its items to
+// their new ids.
+import { describe, expect, it } from 'vitest';
+import { createDocument } from '../../src/app/document.js';
+import { createObjectActions } from '../../src/app/objectActions.js';
+import { createSession } from '../../src/app/session.js';
+import { drawLine, insertSceneData } from '../../src/doc/edits.js';
+import { createPrefs } from '../../src/storage/prefs.js';
+import { sceneCounts } from '../../src/ui/status.js';
+import { readShapeFile } from '../doc/shapeChecks.js';
+import { memoryStorage } from './fakes.js';
+
+const BOX_OBJECT = 'o2';
+// The second box sits this far along X, so no point of it meets the first.
+const SECOND_BOX_OFFSET = [3, 0, 0];
+const BOX_POINT = 6;
+const BOX_COUNTS = { points: 8, lines: 12, faces: 6 };
+// A line in the box's object, well away from the box, so it touches nothing.
+const LOOSE_START = [0, 3, 0];
+const LOOSE_END = [1, 3, 0];
+
+// The box, and with `twoBoxes` a second box beside it.
+function setUp({ twoBoxes = false } = {}) {
+  const document = createDocument({ model: readShapeFile('box.json').model });
+  const session = createSession({ prefs: createPrefs({ openStorage: () => memoryStorage() }), document });
+  const actions = createObjectActions({ document, session });
+  let secondBox = null;
+  if (twoBoxes) {
+    const { objectIds } = document.edit('Add box', (scene) => insertSceneData(scene, { model: readShapeFile('box.json').model, offset: SECOND_BOX_OFFSET }));
+    secondBox = objectIds[0];
+  }
+  return { document, session, actions, secondBox };
+}
+
+function counts(document) {
+  const { points, lines, faces } = sceneCounts(document.scene, document.cuts());
+  return { points, lines, faces };
+}
+
+function pointTag(objectId, id = BOX_POINT) {
+  return { objectId, kind: 'point', id };
+}
+
+// Draws a line in the box that touches nothing else in it, as the Draw tool
+// would, and returns it.
+function drawLooseLine({ document, session }) {
+  session.setOpenObject(BOX_OBJECT);
+  const drawn = document.edit('Draw line', (scene) => drawLine(scene, { objectId: BOX_OBJECT, start: { position: LOOSE_START }, end: { position: LOOSE_END } }));
+  session.setLooseLine(drawn);
+  return drawn;
+}
+
+describe('Done and New object', () => {
+  it('both close the open object', () => {
+    const { session, actions } = setUp();
+    session.setOpenObject(BOX_OBJECT);
+    expect(actions.done()).toBe('Done with Box. The next line starts a new object.');
+    expect(session.openObjectId).toBeNull();
+    session.setOpenObject(BOX_OBJECT);
+    expect(actions.newObject()).toBe('The next line starts a new object.');
+    expect(session.openObjectId).toBeNull();
+  });
+
+  it('Done says so when nothing is open', () => {
+    expect(setUp().actions.done()).toBe('No object is open.');
+  });
+});
+
+describe('Join', () => {
+  it('joins the objects that hold the selection in one undo step, and undo splits them again', () => {
+    const { document, session, actions, secondBox } = setUp({ twoBoxes: true });
+    session.setSelection([pointTag(BOX_OBJECT), pointTag(secondBox)]);
+    const twoObjects = document.toData();
+    expect(actions.join()).toBe('Joined 2 objects into Box.');
+    expect(document.scene.objects().map((object) => object.id)).toEqual([BOX_OBJECT]);
+    expect(counts(document)).toEqual({ points: BOX_COUNTS.points * 2, lines: BOX_COUNTS.lines * 2, faces: BOX_COUNTS.faces * 2 });
+    expect(document.status.message).toBe('Join objects');
+    document.undo();
+    expect(document.toData()).toEqual(twoObjects);
+  });
+
+  it('moves the selection to the new ids', () => {
+    const { document, session, actions, secondBox } = setUp({ twoBoxes: true });
+    session.setSelection([pointTag(BOX_OBJECT), pointTag(secondBox)]);
+    actions.join();
+    const shape = document.scene.shapeOfObject(BOX_OBJECT);
+    expect(session.selection).toHaveLength(2);
+    expect(session.selection.every((tag) => tag.objectId === BOX_OBJECT && shape.hasPoint(tag.id))).toBe(true);
+    const [kept, moved] = session.selection.map((tag) => shape.pointPosition(tag.id));
+    expect(kept).toEqual([1, 0, 1]);
+    expect(moved).toEqual([1 + SECOND_BOX_OFFSET[0], 0, 1]);
+  });
+
+  it('keeps the open object as the one that stays', () => {
+    const { document, session, actions, secondBox } = setUp({ twoBoxes: true });
+    session.setOpenObject(secondBox);
+    session.setSelection([pointTag(BOX_OBJECT), pointTag(secondBox)]);
+    actions.join();
+    expect(document.scene.objects().map((object) => object.id)).toEqual([secondBox]);
+    expect(session.openObjectId).toBe(secondBox);
+  });
+
+  it('needs parts of two objects, and makes no undo step otherwise', () => {
+    const { document, session, actions } = setUp();
+    session.setSelection([pointTag(BOX_OBJECT)]);
+    expect(actions.join()).toBe('Select parts of two or more objects to join them.');
+    expect(document.canUndo).toBe(false);
+  });
+});
+
+describe('Separate', () => {
+  it('splits the open object into its loose pieces in one undo step, and undo puts them back', () => {
+    const { document, session, actions, secondBox } = setUp({ twoBoxes: true });
+    session.setSelection([pointTag(BOX_OBJECT), pointTag(secondBox)]);
+    actions.join();
+    session.setOpenObject(BOX_OBJECT);
+    const joined = document.toData();
+    expect(actions.separate()).toBe('Separated Box into 2 objects.');
+    expect(document.scene.objects()).toHaveLength(2);
+    expect(document.status.message).toBe('Separate');
+    expect(session.openObjectId).toBe(BOX_OBJECT);
+    document.undo();
+    expect(document.toData()).toEqual(joined);
+  });
+
+  it('moves the selection with the pieces', () => {
+    const { document, session, actions, secondBox } = setUp({ twoBoxes: true });
+    session.setSelection([pointTag(BOX_OBJECT), pointTag(secondBox)]);
+    actions.join();
+    const before = session.selection.map((tag) => document.scene.shapeOfObject(tag.objectId).pointPosition(tag.id));
+    actions.separate();
+    const [first, second] = document.scene.objects().map((object) => object.id);
+    expect(session.selection.map((tag) => tag.objectId)).toEqual([first, second]);
+    expect(session.selection.map((tag) => document.scene.shapeOfObject(tag.objectId).pointPosition(tag.id))).toEqual(before);
+  });
+
+  it('works on the one selected object when nothing is open', () => {
+    const { document, session, actions } = setUp();
+    drawLooseLine({ document, session });
+    session.setOpenObject(null);
+    session.setSelection([pointTag(BOX_OBJECT)]);
+    expect(actions.separate()).toBe('Separated Box into 2 objects.');
+  });
+
+  it('says so for an object of one piece, and makes no undo step', () => {
+    const { document, session, actions } = setUp();
+    session.setOpenObject(BOX_OBJECT);
+    expect(actions.separate()).toBe('Box is one piece, so there is nothing to separate.');
+    expect(document.canUndo).toBe(false);
+  });
+
+  it('needs an open or a selected object', () => {
+    expect(setUp().actions.separate()).toBe('Open an object, or select one, to separate its loose pieces.');
+  });
+});
+
+describe('Make new object', () => {
+  it('moves the loose line into its own object in one undo step, and undo takes it back', () => {
+    const { document, session, actions } = setUp();
+    const drawn = drawLooseLine({ document, session });
+    const withLine = document.toData();
+    const message = actions.makeNewObject();
+    const objectIds = document.scene.objects().map((object) => object.id);
+    expect(objectIds).toHaveLength(2);
+    const newObjectId = objectIds[1];
+    expect(message).toBe(`Moved the line into Object ${newObjectId.slice(1)}.`);
+    expect(document.scene.object(newObjectId).name).toBe('');
+    expect(document.scene.shapeOfObject(newObjectId).edges().map((edge) => edge.id)).toEqual([drawn.edgeId]);
+    expect(counts(document)).toEqual({ points: BOX_COUNTS.points + 2, lines: BOX_COUNTS.lines + 1, faces: BOX_COUNTS.faces });
+    expect(session.openObjectId).toBe(newObjectId);
+    expect(session.looseLine).toBeNull();
+    expect(document.status.message).toBe('Make new object');
+    document.undo();
+    expect(document.toData()).toEqual(withLine);
+    expect(document.scene.shapeOfObject(BOX_OBJECT).hasEdge(drawn.edgeId)).toBe(true);
+    expect(session.openObjectId).toBeNull();
+  });
+
+  it('moves the selection with the line', () => {
+    const { document, session, actions } = setUp();
+    const drawn = drawLooseLine({ document, session });
+    session.setSelection([{ objectId: BOX_OBJECT, kind: 'edge', id: drawn.edgeId }, pointTag(BOX_OBJECT)]);
+    actions.makeNewObject();
+    expect(session.selection).toEqual([{ objectId: session.openObjectId, kind: 'edge', id: drawn.edgeId }, pointTag(BOX_OBJECT)]);
+  });
+
+  it('does nothing without a loose line', () => {
+    const { document, actions } = setUp();
+    expect(actions.makeNewObject()).toBe('There is no new line to move into its own object.');
+    expect(document.canUndo).toBe(false);
+  });
+});

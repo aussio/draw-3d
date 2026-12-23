@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { drawLine } from '../../src/doc/edits.js';
 import { createEraseTool } from '../../src/tools/eraseTool.js';
 import { createSelectTool } from '../../src/tools/selectTool.js';
+import { toolEvent } from '../../src/input/pointer.js';
 import { tapAt, toolSetup } from './toolSetup.js';
 
 // The middle of the box's front face, z = 1, which faces the camera.
@@ -14,6 +15,9 @@ const CAMERA = Object.freeze([3, 4, 5]);
 // How far behind the front face, along the pen's ray, the hidden line sits.
 const BEHIND_SHARE = 0.5;
 const HIDDEN_LINE_HALF_LENGTH = 0.2;
+// Two taps this far apart in time count as a double-tap, and these do not.
+const QUICK_MILLISECONDS = 150;
+const SLOW_MILLISECONDS = 1000;
 
 function kindsOf(selection) {
   const kinds = { point: 0, edge: 0, face: 0 };
@@ -82,5 +86,44 @@ describe('select tool', () => {
     const shape = setup.doc.scene.shapeOfObject('o2');
     expect(kindsOf(setup.session.selection)).toEqual({ point: 7, edge: 9, face: 3 });
     expect(setup.session.selection.every((tag) => (tag.kind === 'point' ? shape.hasPoint(tag.id) : tag.kind === 'edge' ? shape.hasEdge(tag.id) : shape.hasFace(tag.id)))).toBe(true);
+  });
+});
+
+// A tap at a world position at `time` milliseconds.
+function tapAtTime(setup, position, time) {
+  const screen = setup.viewport.toScreen(position);
+  setup.tool.down(toolEvent({ screen, pressed: true, settings: setup.session.settings, time }));
+  setup.tool.up(toolEvent({ screen, pressed: false, settings: setup.session.settings, time }));
+}
+
+describe('select tool: the open object', () => {
+  it('opens an object on a double-tap and keeps the selection', () => {
+    const setup = toolSetup('box.json', createSelectTool);
+    tapAtTime(setup, [1, 1, 1], 0);
+    expect(setup.session.openObjectId).toBeNull();
+    tapAtTime(setup, [1, 1, 1], QUICK_MILLISECONDS);
+    expect(setup.session.openObjectId).toBe('o2');
+    expect(kindsOf(setup.session.selection)).toEqual({ point: 8, edge: 12, face: 6 });
+  });
+
+  it('does not open on two slow taps', () => {
+    const setup = toolSetup('box.json', createSelectTool);
+    tapAtTime(setup, [1, 1, 1], 0);
+    tapAtTime(setup, [1, 1, 1], SLOW_MILLISECONDS);
+    expect(setup.session.openObjectId).toBeNull();
+  });
+
+  it('closes the open object on a tap on empty space', () => {
+    const setup = toolSetup('box.json', createSelectTool);
+    setup.session.setOpenObject('o2');
+    tapAtTime(setup, [3, 0, 3], 0);
+    expect(setup.session.openObjectId).toBeNull();
+  });
+
+  it('keeps the object open on a single tap on it', () => {
+    const setup = toolSetup('box.json', createSelectTool);
+    setup.session.setOpenObject('o2');
+    tapAtTime(setup, [1, 1, 1], 0);
+    expect(setup.session.openObjectId).toBe('o2');
   });
 });

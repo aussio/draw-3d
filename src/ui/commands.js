@@ -8,7 +8,8 @@
 //   key      'd', 'escape', 'mod+z' or 'shift+mod+z'. 'mod' is ⌘ on a Mac and
 //            Ctrl elsewhere. null for a row with no key.
 //   group    the panel section the button sits in, or null for a key only.
-//            The library panel builds the 'saveFrame' buttons.
+//            The library panel builds the 'saveFrame' buttons, and the
+//            object bar builds the 'objectBar' and 'looseLine' buttons.
 //   whileTyping  true when the key still runs while the user types in a
 //            text box, such as the library's name box. Other keys type.
 //   setting  the setting the row changes. With `value`, the row sets that
@@ -35,7 +36,8 @@ export const COMMANDS = deepFreeze([
     group: 'tool',
     setting: 'tool',
     value: 'select',
-    tooltip: 'Tap a point, line or face to select the whole shape. Tap empty space or press Esc to select nothing.',
+    tooltip:
+      'Tap a point, line or face to select the whole shape. Double-tap an object to open it, so new lines go into it. Tap empty space to select nothing and close the open object. Esc selects nothing.',
   },
   {
     name: 'moveTool',
@@ -150,6 +152,43 @@ export const COMMANDS = deepFreeze([
     group: 'shape',
     setting: 'boxFromThreeLines',
     tooltip: 'Draw three lines out of one corner and the rest of the box finishes itself. The new lines copy the wobble of the three you drew.',
+  },
+
+  // --- objects ---
+  {
+    name: 'join',
+    label: 'Join',
+    key: 'j',
+    group: 'objects',
+    tooltip: 'Join the objects that hold the selection into one object. Points that sit on top of each other become one point.',
+  },
+  {
+    name: 'separate',
+    label: 'Separate',
+    key: null,
+    group: 'objects',
+    tooltip: 'Split the open object, or the selected object, into one object for each piece that does not touch the rest.',
+  },
+  {
+    name: 'done',
+    label: 'Done',
+    key: null,
+    group: 'objectBar',
+    tooltip: 'Close the open object. Its points stop joining new lines.',
+  },
+  {
+    name: 'newObject',
+    label: 'New object',
+    key: null,
+    group: 'objectBar',
+    tooltip: 'Close the open object. The next line you draw starts a new object.',
+  },
+  {
+    name: 'makeNewObject',
+    label: 'Make new object',
+    key: null,
+    group: 'looseLine',
+    tooltip: 'This line touches nothing else in the object. Move it into an object of its own. Undo puts it back.',
   },
 
   // --- view ---

@@ -125,6 +125,7 @@ The only code that changes a shape. It never reads settings. A value such as `se
 - `session.js`. Holds the live settings, the camera as plain `{ position, target }`, the selection, the open object and the library save frame. It loads the settings from the saved preferences and lays a file's settings over them for this session only. Only a change that the user makes in the panel goes back to the preferences. After an orbit stops, the stage writes the camera into the session. After Open, the stage reads it back. Every change sends `changed`.
 - The selection holds `{ objectId, kind, id }` tags, the same tag shape that picking returns.
 - `fileActions.js`. Save writes `doc.toData()` plus the session's camera and settings as `view`. A library tile writes `scene.extract([objectId])` with no `view`. Open replaces the document. Dropping a file and adding a tile both run the insert scene data edit. The library save frame sets the session's save frame to the tile's object ids. The scene view then hides everything else, and nothing replaces the document.
+- `objectActions.js`. Done and New object close the open object. Join, Separate and "Make new object" are one undo step each, and they move the selection to the new ids through the maps that the edits return.
 
 ### query/, tools/, input/, view/, ui/: what the user touches
 
@@ -134,7 +135,7 @@ The only code that changes a shape. It never reads settings. A value such as `se
 - `tools/`. `drawTool`, `selectTool`, `moveTool`, `eraseTool` and `cutTool`, each following the tool interface below. `lineDrag.js` is "a fixed start and a snapped end" with axis lock and the drawing plane. Draw, Cut and Move share it, and each passes its own options, such as which points to leave out.
 - `input/pointer.js`. Pointer events to tool calls. It decides between drawing, panning and orbiting, and reads the pointer type for later pen and touch rules. It keeps the last pointer event. If the modifier keys, the settings or the camera change, it calls the tool's `move` again with that event. A drag then follows the change.
 - `view/`. `stage.js` holds the renderer, camera, controls and resize, and fills in the viewport. `palette.js` holds every color, read from CSS variables. `sceneView.js` turns the scene into Three.js objects. `overlay.js` draws the active tool's feedback. `cutPreview.js` draws the cut plans. `drawPlaneMaterial.js` is the drawing plane's look.
-- `ui/`. `commands.js`, `panel.js`, `status.js`, `tooltips.js`, `libraryPanel.js` and later `objectBar.js`. `commands.js` is a table of plain data: each command has a name, a key and a tooltip. `main.js` attaches the actions by name. Keys, buttons and tooltips all read the table.
+- `ui/`. `commands.js`, `panel.js`, `status.js`, `tooltips.js`, `libraryPanel.js` and `objectBar.js`. `commands.js` is a table of plain data: each command has a name, a key and a tooltip. `main.js` attaches the actions by name. Keys, buttons and tooltips all read the table.
 
 `main.js` creates every part and passes each one what it needs. `debug.js` builds `window.lineCube`.
 

@@ -19,10 +19,12 @@ const DRAG_SPOTS = 10;
 // screen, so a hand-drawn line has wobble to keep.
 const WOBBLE_SHARE = 0.1;
 
-function drawSetup(fileName, settingChanges = {}) {
+// `openObject` is the object that is open before the tool starts, or null.
+function drawSetup(fileName, settingChanges = {}, openObject = null) {
   const parts = queryParts(fileName, CAMERA, TARGET);
   const session = createSession({ prefs: createPrefs({ openStorage: () => memoryStorage() }), document: parts.doc });
   for (const [name, value] of Object.entries({ handWobble: 0, ...settingChanges })) session.setSetting(name, value);
+  if (openObject) session.setOpenObject(openObject);
   const tool = createDrawTool({ document: parts.doc, session, viewport: parts.viewport, picking: parts.picking, snapping: parts.snapping });
   return { ...parts, session, tool };
 }
@@ -57,7 +59,7 @@ function lastEdge(doc, objectId = BOX_OBJECT) {
 
 describe('draw tool: feedback', () => {
   it('shows only a marker while the pen hovers', () => {
-    const setup = drawSetup('box.json');
+    const setup = drawSetup('box.json', {}, BOX_OBJECT);
     setup.tool.move(event(setup, setup.viewport.toScreen([1, 0, 1]), false));
     const feedback = setup.tool.feedback();
     expect(feedback.lines).toEqual([]);
@@ -102,7 +104,7 @@ describe('draw tool: the edit', () => {
   });
 
   it('joins the point it starts on', () => {
-    const setup = drawSetup('box.json', { lineDirection: 'x' });
+    const setup = drawSetup('box.json', { lineDirection: 'x' }, BOX_OBJECT);
     drag(setup, [1, 0, 1], [2, 0, 1]);
     const edge = lastEdge(setup.doc);
     expect(edge.a).toBe(GROUND_POINT);
@@ -116,7 +118,7 @@ describe('draw tool: the edit', () => {
   });
 
   it('keeps a straight line straight with hand wobble at 0', () => {
-    const setup = drawSetup('box.json', { lineDirection: 'x' });
+    const setup = drawSetup('box.json', { lineDirection: 'x' }, BOX_OBJECT);
     drag(setup, [2, 0, 0], [3, 0, 0], { wobble: WOBBLE_SHARE });
     const edge = lastEdge(setup.doc);
     expect(edge.curve).toEqual({ type: 'line' });
@@ -124,7 +126,7 @@ describe('draw tool: the edit', () => {
   });
 
   it('keeps the wobble as a stroke, with the stroke settings', () => {
-    const setup = drawSetup('box.json', { lineDirection: 'x', handWobble: 1, strokeSegments: 24, maximumStrokePoints: 5 });
+    const setup = drawSetup('box.json', { lineDirection: 'x', handWobble: 1, strokeSegments: 24, maximumStrokePoints: 5 }, BOX_OBJECT);
     drag(setup, [2, 0, 0], [3, 0, 0], { wobble: WOBBLE_SHARE });
     const edge = lastEdge(setup.doc);
     expect(edge.curve.type).toBe('stroke');
@@ -149,5 +151,83 @@ describe('draw tool: the edit', () => {
     // One undo takes back the third line and the rest of the box with it.
     setup.doc.undo();
     expect(sceneCounts(setup.doc.scene, setup.doc.cuts())).toMatchObject({ points: 3, lines: 2, faces: 0 });
+  });
+});
+
+describe('draw tool: the open object', () => {
+  it('makes a new object for a line when nothing is open, and opens it, in one undo step', () => {
+    const setup = drawSetup('box.json', { lineDirection: 'x' });
+    drag(setup, [2, 0, 0], [3, 0, 0]);
+    const objectIds = setup.doc.scene.objects().map((object) => object.id);
+    expect(objectIds).toHaveLength(2);
+    expect(setup.session.openObjectId).toBe(objectIds[1]);
+    setup.doc.undo();
+    expect(setup.doc.canUndo).toBe(false);
+    expect(setup.session.openObjectId).toBeNull();
+  });
+
+  it('puts every new line into the open object', () => {
+    const setup = drawSetup('box.json', { lineDirection: 'x' });
+    drag(setup, [2, 0, 0], [3, 0, 0]);
+    const openId = setup.session.openObjectId;
+    setup.session.setSetting('lineDirection', 'z');
+    drag(setup, [3, 0, 0], [3, 0, 1]);
+    expect(setup.doc.scene.objects()).toHaveLength(2);
+    expect(setup.doc.scene.shapeOfObject(openId).edges()).toHaveLength(2);
+    expect(setup.doc.scene.shapeOfObject(openId).points()).toHaveLength(3);
+  });
+
+  it('only lines up with a point of a closed object, and does not join it', () => {
+    const setup = drawSetup('box.json');
+    const feedback = drag(setup, [2, 0, 1], [1, 0, 1]);
+    expect(feedback.markers.at(-1)).toEqual({ position: [1, 0, 1], kind: 'snapped', label: 'point · Box', tone: 'lineUp' });
+    expect(feedback.status).toBe('Line to a point · 1.00 long · lined up with a point of Box');
+    const box = setup.doc.scene.shapeOfObject(BOX_OBJECT);
+    expect(box.points()).toHaveLength(8);
+    expect(box.edges()).toHaveLength(12);
+    const newObject = setup.doc.scene.shapeOfObject(setup.session.openObjectId);
+    expect(newObject.points().map((point) => newObject.pointPosition(point.id))).toEqual([
+      [2, 0, 1],
+      [1, 0, 1],
+    ]);
+  });
+
+  it('joins a point of the open object, and lines up with one of another object', () => {
+    const setup = drawSetup('box.json', { lineDirection: 'x' });
+    drag(setup, [2, 0, 0], [3, 0, 0]);
+    setup.tool.move(event(setup, setup.viewport.toScreen([3, 0, 0]), false));
+    expect(setup.tool.feedback().markers).toEqual([{ position: [3, 0, 0], kind: 'snapped', label: 'point' }]);
+    setup.tool.move(event(setup, setup.viewport.toScreen([1, 0, 1]), false));
+    expect(setup.tool.feedback().markers).toEqual([{ position: [1, 0, 1], kind: 'snapped', label: 'point · Box', tone: 'lineUp' }]);
+  });
+});
+
+describe('draw tool: the "Make new object" button', () => {
+  it('shows for a line that touches nothing in the open object', () => {
+    const setup = drawSetup('box.json', { lineDirection: 'x' }, BOX_OBJECT);
+    drag(setup, [2, 0, 0], [3, 0, 0]);
+    expect(setup.session.looseLine).toEqual({ objectId: BOX_OBJECT, edgeId: lastEdge(setup.doc).id });
+  });
+
+  it('does not show for a line that joins the open object, or for the first line of a new object', () => {
+    const joined = drawSetup('box.json', { lineDirection: 'x' }, BOX_OBJECT);
+    drag(joined, [1, 0, 1], [2, 0, 1]);
+    expect(joined.session.looseLine).toBeNull();
+    const first = drawSetup('box.json', { lineDirection: 'x' });
+    drag(first, [2, 0, 0], [3, 0, 0]);
+    expect(first.session.looseLine).toBeNull();
+  });
+
+  it('goes away on the next edit and when the tool stops, but not on cancel', () => {
+    const setup = drawSetup('box.json', { lineDirection: 'x' }, BOX_OBJECT);
+    drag(setup, [2, 0, 0], [3, 0, 0]);
+    setup.tool.cancel();
+    expect(setup.session.looseLine).not.toBeNull();
+    setup.tool.stop();
+    expect(setup.session.looseLine).toBeNull();
+    drag(setup, [2, 0, 2], [3, 0, 2]);
+    expect(setup.session.looseLine).not.toBeNull();
+    setup.doc.undo();
+    expect(setup.session.looseLine).toBeNull();
   });
 });

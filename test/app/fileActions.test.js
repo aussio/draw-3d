@@ -173,3 +173,44 @@ describe('library tiles', () => {
     expect(library.tiles.size).toBe(0);
   });
 });
+
+describe('tiles and dropped files come in closed', () => {
+  it('a dropped file adds its own objects, opens nothing and leaves the open object alone', () => {
+    const { document, session, actions } = setUp();
+    actions.openText(shapeFileText('box.json'), 'box.json');
+    session.setOpenObject('o2');
+    const openShape = document.scene.shapeOfObject('o2').toData();
+    actions.insertText(shapeFileText('box.json'), 'box.json', OFFSET);
+    expect(document.scene.objects()).toHaveLength(2);
+    expect(session.openObjectId).toBe('o2');
+    expect(document.scene.shapeOfObject('o2').toData()).toEqual(openShape);
+  });
+
+  it('a tile with nothing open stays closed', async () => {
+    const { session, library, actions } = setUp();
+    const { id } = await library.save({ name: 'Box', thumb: THUMB, savedAt: SAVE_TIME.toISOString(), file: shapeFileText('box.json') });
+    await actions.addTile(id, OFFSET);
+    expect(session.openObjectId).toBeNull();
+  });
+
+  it('a tile with an object open adds its own object and leaves the open one alone', async () => {
+    const { document, session, library, actions } = setUp();
+    actions.openText(shapeFileText('box.json'), 'box.json');
+    session.setOpenObject('o2');
+    const openShape = document.scene.shapeOfObject('o2').toData();
+    const { id } = await library.save({ name: 'Box', thumb: THUMB, savedAt: SAVE_TIME.toISOString(), file: shapeFileText('box.json') });
+    await actions.addTile(id, OFFSET);
+    expect(document.scene.objects()).toHaveLength(2);
+    expect(session.openObjectId).toBe('o2');
+    expect(document.scene.shapeOfObject('o2').toData()).toEqual(openShape);
+  });
+
+  it('an unnamed object from a tile takes the tile name', async () => {
+    const { document, library, actions } = setUp();
+    const { model } = readScene(shapeFileText('box.json'));
+    const file = writeScene({ model: { ...model, objects: model.objects.map((object) => ({ ...object, name: '' })) }, view: null });
+    const { id } = await library.save({ name: 'Table', thumb: THUMB, savedAt: SAVE_TIME.toISOString(), file });
+    await actions.addTile(id, OFFSET);
+    expect(document.scene.objects().map((object) => object.name)).toEqual(['Table']);
+  });
+});
