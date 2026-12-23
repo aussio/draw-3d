@@ -1,0 +1,144 @@
+// Flat geometry: the plane of a loop, 2D positions on that plane, areas,
+// inside tests, crossings and triangles. Points are plain [x, y, z] or [x, y].
+import { ShapeUtils, Vector2, Vector3 } from 'three';
+import { NEAR_ZERO } from './tolerances.js';
+
+// planeFrame picks the world up axis as its helper direction. When the normal
+// is this close to straight up, the cross product gets too short to trust, so
+// the helper switches to the X axis.
+const UP_AXIS_LIMIT = 0.9;
+const UP_AXIS = [0, 1, 0];
+const SIDE_AXIS = [1, 0, 0];
+const ORIGIN = [0, 0, 0];
+
+// The average facing direction of a loop, which also works for a bent loop.
+// Returns null when the loop has no area, so it has no direction.
+export function newellNormal(points) {
+  const sum = new Vector3();
+  for (let index = 0; index < points.length; index++) {
+    const [ax, ay, az] = points[index];
+    const [bx, by, bz] = points[(index + 1) % points.length];
+    sum.x += (ay - by) * (az + bz);
+    sum.y += (az - bz) * (ax + bx);
+    sum.z += (ax - bx) * (ay + by);
+  }
+  if (sum.length() < NEAR_ZERO) return null;
+  return sum.normalize().toArray();
+}
+
+// Two unit directions u and v on the plane with this normal, with
+// u × v = normal. If `direction` is given and not along the normal, u follows
+// it, so a line's plane frame lines up with the line.
+export function planeFrame(normal, origin = ORIGIN, direction = null) {
+  const unitNormal = new Vector3(...normal).normalize();
+  const u = direction ? alongPlane(unitNormal, direction) : null;
+  const firstAxis = u ?? fallbackAxis(unitNormal);
+  const secondAxis = new Vector3().crossVectors(unitNormal, firstAxis);
+  return {
+    origin: [...origin],
+    normal: unitNormal.toArray(),
+    u: firstAxis.toArray(),
+    v: secondAxis.toArray(),
+  };
+}
+
+// The 2D position of a point on a plane frame. Points off the plane drop
+// straight onto it.
+export function toFlat(point, frame) {
+  const offset = new Vector3(...point).sub(new Vector3(...frame.origin));
+  return [offset.dot(new Vector3(...frame.u)), offset.dot(new Vector3(...frame.v))];
+}
+
+// The area of a flat loop. Positive when the loop runs counterclockwise.
+export function signedArea(points) {
+  let twiceArea = 0;
+  for (let index = 0; index < points.length; index++) {
+    const [ax, ay] = points[index];
+    const [bx, by] = points[(index + 1) % points.length];
+    twiceArea += ax * by - bx * ay;
+  }
+  return twiceArea / 2;
+}
+
+// Whether a flat point lies inside an outline and outside all of its holes.
+// It counts loop crossings on a ray, so the loops can run either way.
+export function pointInLoops(point, loops) {
+  const [x, y] = point;
+  let inside = false;
+  for (const loop of loops) {
+    for (let index = 0; index < loop.length; index++) {
+      const [ax, ay] = loop[index];
+      const [bx, by] = loop[(index + 1) % loop.length];
+      if (ay > y === by > y) continue;
+      const crossingX = ax + ((y - ay) / (by - ay)) * (bx - ax);
+      if (crossingX > x) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+// Where the flat segment from `start` to `end` meets each side of a flat
+// loop, sorted along the segment. `t` is the fraction along the segment and
+// `sideT` the fraction along side `sideIndex`, which runs from loop[sideIndex]
+// to the next point. A side that runs parallel to the segment never counts.
+// `sideT` stops short of 1, so a hit on a loop point counts once.
+export function segmentCrossings(start, end, loop) {
+  const segment = new Vector2(...end).sub(new Vector2(...start));
+  const crossings = [];
+  for (let sideIndex = 0; sideIndex < loop.length; sideIndex++) {
+    const sideStart = new Vector2(...loop[sideIndex]);
+    const side = new Vector2(...loop[(sideIndex + 1) % loop.length]).sub(sideStart);
+    const denominator = segment.cross(side);
+    if (Math.abs(denominator) < NEAR_ZERO) continue;
+    const between = sideStart.clone().sub(new Vector2(...start));
+    const t = between.cross(side) / denominator;
+    const sideT = between.cross(segment) / denominator;
+    if (t >= 0 && t <= 1 && sideT >= 0 && sideT < 1) crossings.push({ t, sideIndex, sideT });
+  }
+  return crossings.sort((first, second) => first.t - second.t);
+}
+
+// The closest spot to `point` on the segment from `start` to `end`. `t` is
+// the fraction along the segment. Flat [x, y] points work too, and then the
+// closest point comes back with z = 0.
+export function closestOnSegment(point, start, end) {
+  const startVector = new Vector3(...start);
+  const segment = new Vector3(...end).sub(startVector);
+  const lengthSquared = segment.lengthSq();
+  const along = lengthSquared < NEAR_ZERO ? 0 : new Vector3(...point).sub(startVector).dot(segment) / lengthSquared;
+  const t = Math.min(1, Math.max(0, along));
+  const closest = startVector.addScaledVector(segment, t);
+  return { t, point: closest.toArray(), distance: closest.distanceTo(new Vector3(...point)) };
+}
+
+// Triangles that fill a flat outline with holes. The loops must not repeat
+// their first point at the end. Each triangle is three indexes into the
+// outline points followed by each hole's points, and runs counterclockwise.
+export function triangulateFlat(outline, holes = []) {
+  const allPoints = [outline, ...holes].flat();
+  const triangles = ShapeUtils.triangulateShape(
+    outline.map((point) => new Vector2(...point)),
+    holes.map((hole) => hole.map((point) => new Vector2(...point))),
+  );
+  return triangles.map((triangle) => counterclockwise(triangle, allPoints));
+}
+
+function counterclockwise(triangle, points) {
+  const [first, second, third] = triangle;
+  const area = signedArea([points[first], points[second], points[third]]);
+  return area < 0 ? [first, third, second] : [first, second, third];
+}
+
+// `direction` with its part along the normal taken out, or null when nothing
+// is left.
+function alongPlane(unitNormal, direction) {
+  const vector = new Vector3(...direction);
+  vector.addScaledVector(unitNormal, -vector.dot(unitNormal));
+  if (vector.length() < NEAR_ZERO) return null;
+  return vector.normalize();
+}
+
+function fallbackAxis(unitNormal) {
+  const helper = Math.abs(unitNormal.y) < UP_AXIS_LIMIT ? UP_AXIS : SIDE_AXIS;
+  return new Vector3().crossVectors(new Vector3(...helper), unitNormal).normalize();
+}
