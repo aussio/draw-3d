@@ -40,7 +40,7 @@ const LABEL_BASELINE = 12;
 const FULL_TURN = Math.PI * 2;
 
 // Feedback line styles drawn as 3D lines, by palette color.
-const LINE_STYLE_COLORS = Object.freeze({ x: 'axisX', y: 'axisY', z: 'axisZ', free: 'free', point: 'snap' });
+const LINE_STYLE_COLORS = Object.freeze({ x: 'axisX', y: 'axisY', z: 'axisZ', free: 'free', point: 'snap', cut: 'cut' });
 const AXIS_COLORS = Object.freeze({ x: 'axisX', y: 'axisY', z: 'axisZ' });
 
 // needs:

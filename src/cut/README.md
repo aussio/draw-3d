@@ -1,0 +1,24 @@
+# cut/
+
+The Cut tool's math. It finds the cut that the cut lines make and applies it to the scene. Manifold, the solid math library, does the solid work. Nothing here touches the DOM or uses Three.js scene objects, so every file runs in Node tests.
+
+Imports from: `mesh/`, `doc/` and `core/`, and math types from Three.js. The layer rules also allow `format/` and `storage/`. Files in `cut/` may import each other. The loaded Manifold library comes in as a need: `src/main.js` loads it in the browser, and the tests load it in Node.
+
+| File | Job |
+|---|---|
+| `plan.js` | `planCut({ manifold, scene, objectId, piece, cutLines })` finds the cut for one connected piece of an object. It returns null when the cut lines make no cut, `{ problem }` when they cannot cut this piece, or `{ plan }`. A plan holds the removed piece as world triangles (`removedTriangles`), the solid that stays (`result`) and the cut lines it uses (`cutLineIndexes`). |
+| `apply.js` | `cutEdit(plan, { strokeSegments })` returns the edit function for `doc.edit`. It turns the solid that stays back into points, lines and faces, and removes the cut lines it used. Also `pieceSolid`, which builds a closed Manifold solid from a piece. |
+| `cutPlans.js` | `createCutPlans({ doc, loadManifold })` keeps the plans for the document's cut lines. `current()` returns `{ plans, problem, loading }` at once. `find()` waits for Manifold first. A piece keeps its plan while its shape version, its object's place and the cut lines near it stay the same. |
+
+## How a cut works
+
+1. Cut lines on one face that close off an area make an outline. The outline cuts straight through the shape, along the face's normal.
+2. A cut line on another side of the piece is a knife. It trims the cut with a flat plane through the line.
+3. Manifold subtracts the cutter from the piece's solid. The part that goes is the removed piece; the view draws it pink.
+4. Applying the plan writes the solid that stays back into the shape. Faces the cut does not touch keep their ids and face fields. A face that the cut splits gives each piece a copy of its fields. New faces on the cut walls get the default fields.
+5. A line that stays where it was keeps its curve. A new line along a cut line takes that cut line's curve. New points round to 6 decimals, as every new point does.
+
+## Limits
+
+- On bent faces, such as faces whose lines are strokes, the cutter reaches out past the face's edges by up to two times the face's bend. That keeps thin slivers out of the result. Next to a wall that rises from the cut face, the cut can then take a thin strip off that wall.
+- A shape that two objects use changes for both objects.

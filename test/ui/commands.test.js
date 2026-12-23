@@ -28,10 +28,11 @@ describe('command table', () => {
     }
   });
 
-  it('has no buttons or keys for the tools that come back later', () => {
+  it('has the old key C for Cut, and no buttons or keys for the tools that come back later', () => {
     const toolValues = COMMANDS.filter((row) => row.setting === 'tool').map((row) => row.value);
-    expect(toolValues).toEqual(['draw']);
-    for (const key of ['s', 'v', 'c', 'e']) expect(findCommand(press(key)), key).toBeNull();
+    expect(toolValues).toEqual(['draw', 'cut']);
+    expect(findCommand(press('c')).name).toBe('cutTool');
+    for (const key of ['s', 'v', 'e']) expect(findCommand(press(key)), key).toBeNull();
   });
 
   it('cannot be changed', () => {

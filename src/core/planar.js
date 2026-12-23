@@ -114,19 +114,18 @@ export function closestOnSegment(point, start, end) {
 // Triangles that fill a flat outline with holes. The loops must not repeat
 // their first point at the end. Each triangle is three indexes into the
 // outline points followed by each hole's points, and runs counterclockwise.
+// The triangulation gives every triangle the same turn, so they all turn
+// together. Turning each one by its own area would flip some of the slivers
+// that points in a row make, and then two triangles would run a shared side
+// the same way, which breaks a closed solid.
 export function triangulateFlat(outline, holes = []) {
   const allPoints = [outline, ...holes].flat();
   const triangles = ShapeUtils.triangulateShape(
     outline.map((point) => new Vector2(...point)),
     holes.map((hole) => hole.map((point) => new Vector2(...point))),
   );
-  return triangles.map((triangle) => counterclockwise(triangle, allPoints));
-}
-
-function counterclockwise(triangle, points) {
-  const [first, second, third] = triangle;
-  const area = signedArea([points[first], points[second], points[third]]);
-  return area < 0 ? [first, third, second] : [first, second, third];
+  const total = triangles.reduce((sum, triangle) => sum + signedArea(triangle.map((index) => allPoints[index])), 0);
+  return total < 0 ? triangles.map(([first, second, third]) => [first, third, second]) : triangles.map((triangle) => [...triangle]);
 }
 
 // `direction` with its part along the normal taken out, or null when nothing

@@ -1,7 +1,8 @@
 // The browser check: runs in the app page through window.lineCube, on the
 // scene that ?scene=<file> opened. It checks the counts against the file,
-// draws a line, undoes and redoes it, saves and opens the saved text again,
-// then saves a library tile, adds it and undoes it. Each step is one row in
+// draws a line, undoes and redoes it, cuts a hole through a box of its own,
+// saves and opens the saved text again, then saves a library tile, adds it
+// and undoes it. Each step is one row in
 // STEPS, so a later step adds a row. See README.md in this folder for how to
 // run it. The library steps write to the page's own library, so run the
 // check in a page with its own browser storage.
@@ -13,6 +14,23 @@ const LINE_END = Object.freeze([3, 0, -2]);
 // The drag passes through this many pen spots, so it looks like a real drag.
 const DRAG_SPOTS = 12;
 
+// The cut step adds box.json at this offset, clear of every test shape and
+// of the line above, then draws a square of cut lines on its top face.
+const CUT_BOX_FILE = '/test/shapes/box.json';
+const CUT_BOX_OFFSET = Object.freeze([2, 0, -1.5]);
+const CUT_SQUARE = Object.freeze([
+  [2.25, 1, -1.25],
+  [2.75, 1, -1.25],
+  [2.75, 1, -0.75],
+  [2.25, 1, -0.75],
+]);
+const CUT_SQUARE_MIDDLE = Object.freeze([2.5, 1, -1]);
+// The cut makes a square tunnel: 8 more points, 12 more lines, 4 more faces.
+const TUNNEL_GROWTH = Object.freeze({ points: 8, lines: 12, faces: 4 });
+// Shift keeps the cut line ends where the pen is, so no grid or line pulls
+// them off the square.
+const NO_SNAP = Object.freeze({ shift: true });
+
 // The steps in order. Each `run(check)` throws on a failure and may return a
 // short note. A step with `skip` gives the reason it does not run yet.
 export const STEPS = Object.freeze([
@@ -21,7 +39,7 @@ export const STEPS = Object.freeze([
   { name: 'undo the line', run: (check) => undoOrRedo(check, 'undo', check.fileCounts) },
   { name: 'redo the line', run: (check) => undoOrRedo(check, 'redo', check.drawnCounts) },
   { name: 'erase the line', skip: 'the Erase tool comes back in step 8' },
-  { name: 'cut through a face', skip: 'the Cut tool comes back in step 9' },
+  { name: 'cut through a face', run: cutThroughFace },
   { name: 'save and open again', run: saveAndOpen },
   { name: 'open the save frame', run: openSaveFrame },
   { name: 'save a tile and list it', run: saveTile },
@@ -93,6 +111,52 @@ function drawLine(check) {
   check.drawnCounts = { ...before, points: before.points + 2, lines: before.lines + 1 };
   expectCounts(check, check.drawnCounts);
   return feedback.status;
+}
+
+// Adds a box beside the scene, draws a square of cut lines on its top face
+// with the Cut tool, taps the pink cut plan and checks the tunnel. Undo then
+// takes back the cut, the cut lines and the box, so later steps see the
+// drawn scene again.
+async function cutThroughFace(check) {
+  const { lineCube } = check;
+  const before = lineCube.counts();
+  const boxText = await (await fetch(CUT_BOX_FILE)).text();
+  lineCube.fileActions.insertText(boxText, 'box.json', CUT_BOX_OFFSET);
+  const withBox = lineCube.counts();
+  lineCube.run('cutTool');
+  try {
+    CUT_SQUARE.forEach((corner, index) => lineCube.drag(dragSpots(lineCube, corner, CUT_SQUARE[(index + 1) % CUT_SQUARE.length]), NO_SNAP));
+    expectCounts(check, { ...withBox, cutLines: before.cutLines + CUT_SQUARE.length });
+    const { plans, problem } = await lineCube.cutPlans.find();
+    if (!plans.length) throw new Error(`the cut lines give no cut plan: ${problem}`);
+    const middle = lineCube.toScreen(CUT_SQUARE_MIDDLE);
+    lineCube.drag([middle, middle]);
+  } finally {
+    lineCube.run('drawTool');
+  }
+  const cutCounts = {
+    points: withBox.points + TUNNEL_GROWTH.points,
+    lines: withBox.lines + TUNNEL_GROWTH.lines,
+    faces: withBox.faces + TUNNEL_GROWTH.faces,
+    cutLines: before.cutLines,
+  };
+  expectCounts(check, cutCounts);
+  const message = lineCube.doc.status.message;
+  // One undo each for the cut, the four cut lines and the added box.
+  for (let step = 0; step < CUT_SQUARE.length + 2; step++) lineCube.run('undo');
+  expectCounts(check, before);
+  return `${message} ${JSON.stringify(cutCounts)}`;
+}
+
+// The pen spots of a drag from one world point to another, on screen.
+function dragSpots(lineCube, from, to) {
+  const start = lineCube.toScreen(from);
+  const end = lineCube.toScreen(to);
+  if (!start || !end) throw new Error(`the drag from ${from} to ${to} is off screen`);
+  return Array.from({ length: DRAG_SPOTS + 1 }, (_, index) => {
+    const share = index / DRAG_SPOTS;
+    return [start[0] + (end[0] - start[0]) * share, start[1] + (end[1] - start[1]) * share];
+  });
 }
 
 function undoOrRedo(check, name, expected) {

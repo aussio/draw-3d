@@ -2,12 +2,13 @@
 
 The tools: what happens while the pen is down. A tool gets plain events, asks query/ where things are, changes the document through `edit` or `begin`, `update` and `commit`, and returns its feedback as plain data. A tool never touches Three.js objects or the DOM, so every tool runs in Node tests.
 
-Imports from: `query/`, `doc/` and `core/`, and math types from Three.js. Files in `tools/` may import each other. The document, the session, the viewport, picking and snapping come in as needs.
+Imports from: `query/`, `cut/`, `doc/` and `core/`, and math types from Three.js. Files in `tools/` may import each other. The document, the session, the viewport, picking and snapping come in as needs.
 
 | File | Job |
 |---|---|
 | `lineDrag.js` | A line from a fixed start to a snapped end: the axis lock, auto direction, the drawing plane and the pen path for a stroke. Draw uses it, and Cut and Move will too. |
 | `drawTool.js` | The Draw tool. Press on the ground or a point, drag, and let go to add the line in one undo step. |
+| `cutTool.js` | The Cut tool. A drag that starts on a face, a line or the end of a cut line adds a cut line in world space. A tap on a pink cut plan applies it with `cutEdit`. `clear` removes every cut line. It also gets `cutPlans` from `cut/cutPlans.js`, and its feedback `highlight` holds the cut plan under the pen. |
 
 ## The tool interface
 
@@ -20,7 +21,7 @@ Imports from: `query/`, `doc/` and `core/`, and math types from Three.js. Files 
 - `start` and `stop` run when the tool becomes active or stops being active. Both are optional.
 - An event is `{ screen, samples, pressed, keys: { shift, alt, meta, control }, settings }` from `input/pointer.js`. `settings` is the frozen session settings at that moment.
 - `cancel` drops the drag and never edits. Escape, pointercancel, a tool switch, Open, undo and redo call it. `clear` runs for Escape when no drag is going.
-- `feedback()` returns `{ lines, plane, markers, highlight, status, cursor }` in world space. `lines` is a list of `{ points, style }`, where style is `x`, `y`, `z`, `free`, `point`, `ink` or `guide`. `plane` is the drawing plane from `lineDrag.plane()` or null. `markers` is a list of `{ position, kind, label?, radius? }`, where kind is `snapped`, `free` or `near`. `status` is the live text for the status line.
+- `feedback()` returns `{ lines, plane, markers, highlight, status, cursor }` in world space. `lines` is a list of `{ points, style }`, where style is `x`, `y`, `z`, `free`, `point`, `cut`, `ink` or `guide`. `plane` is the drawing plane from `lineDrag.plane()` or null. `markers` is a list of `{ position, kind, label?, radius? }`, where kind is `snapped`, `free` or `near`. `status` is the live text for the status line.
 
 ## How to add
 

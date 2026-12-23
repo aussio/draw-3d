@@ -10,11 +10,12 @@ Imports from: `query/`, `mesh/` and Three.js. Files in `view/` may import each o
 | `palette.js` | `readPalette(root)` reads every color from the CSS variables, and throws if one is missing. |
 | `sceneView.js` | One group per object: lines from `sampleLines`, faces from the mesh cache when Show faces is on, and points that grow near the pen. While the session has a save frame, it draws only the objects in that frame. |
 | `overlay.js` | The tool's feedback. Live lines, the guide and the drawing plane go in the 3D scene. The pen ink and the snap markers go on the flat `#ink` canvas. |
+| `cutPreview.js` | The pink cut lines with a dot at each end, and for each cut plan the see-through piece the cut would remove, a faint copy over everything and its outline. `frame(highlight)` draws the plan under the pen brighter. It hides during the save frame. |
 | `drawPlaneMaterial.js` | The drawing plane's shader: a grid that fades with distance, and the rail of a locked axis. |
 
 ## How it fits together
 
-`src/main.js` makes the stage first, then the scene view and the overlay. The stage runs the frame loop and calls each `onFrame` listener before it draws. Each frame, `main.js` asks the tool for its feedback and hands it to `overlay.draw(feedback, { gridSize, hideMarkers })`. The scene view rebuilds after every document change, after Show faces changes, and when the save frame opens or closes.
+`src/main.js` makes the stage first, then the scene view and the overlay. The stage runs the frame loop and calls each `onFrame` listener before it draws. Each frame, `main.js` asks the tool for its feedback and hands it to `overlay.draw(feedback, { gridSize, hideMarkers })`. The scene view rebuilds after every document change, after Show faces changes, and when the save frame opens or closes. The cut preview rebuilds after every document change, when the save frame opens or closes, and once Manifold has loaded.
 
 ## How to add
 

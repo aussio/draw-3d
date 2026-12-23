@@ -1,6 +1,8 @@
 // The app's start: makes every part, hands each one what it needs, and joins
 // them with the few notices that pass between them. No part reaches for
 // another on its own.
+import Module from 'manifold-3d';
+import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
 import { createDocument } from './app/document.js';
 import { createFileActions } from './app/fileActions.js';
 import { createSession } from './app/session.js';
@@ -8,14 +10,17 @@ import { createFileIO, readFile } from './storage/fileIO.js';
 import { createLibraryDB } from './storage/libraryDB.js';
 import { createPrefs } from './storage/prefs.js';
 import { createMeshCache } from './mesh/meshCache.js';
+import { createCutPlans } from './cut/cutPlans.js';
 import { createViewport } from './query/viewport.js';
 import { createPicking } from './query/picking.js';
 import { createSnapping } from './query/snapping.js';
 import { createDrawTool } from './tools/drawTool.js';
+import { createCutTool } from './tools/cutTool.js';
 import { readPalette } from './view/palette.js';
 import { createStage } from './view/stage.js';
 import { createSceneView } from './view/sceneView.js';
 import { createOverlay } from './view/overlay.js';
+import { createCutPreview } from './view/cutPreview.js';
 import { createPointer, isTextField } from './input/pointer.js';
 import { command, findCommand, settingValueAfter } from './ui/commands.js';
 import { createLibraryPanel, createTileList } from './ui/libraryPanel.js';
@@ -53,6 +58,15 @@ const fileIO = createFileIO({ page });
 const library = createLibraryDB();
 const fileActions = createFileActions({ document: doc, session, fileIO, library });
 const meshCache = createMeshCache({ shapeVersion: doc.shapeVersion });
+const cutPlans = createCutPlans({ doc, loadManifold });
+
+// Manifold, the solid math library Cut uses, loads its WebAssembly file
+// from the address the build gives it.
+async function loadManifold() {
+  const wasm = await Module({ locateFile: () => manifoldWasmUrl });
+  wasm.setup();
+  return wasm;
+}
 
 // --- what is on screen ----------------------------------------------------------
 
@@ -78,13 +92,16 @@ const inkCanvas = page.createElement('canvas');
 inkCanvas.id = 'ink';
 appElement.append(inkCanvas);
 const overlay = createOverlay({ stage, palette, viewport, canvas: inkCanvas, view });
+const cutPreview = createCutPreview({ stage, palette, document: doc, session, cutPlans });
 
 // --- tools and input ------------------------------------------------------------
 
-// Select, Move, Erase and Cut come back in later steps. Until then any
-// other tool setting falls back to Draw. Every tool gets the same context.
+// Select, Move and Erase come back in a later step. Until then any other
+// tool setting falls back to Draw. Every tool gets the same context; Cut
+// also gets the cut plans.
 const toolContext = { document: doc, session, viewport, picking, snapping };
 const tools = { draw: createDrawTool(toolContext) };
+tools.cut = createCutTool({ ...toolContext, cutPlans });
 let activeTool = null;
 
 function currentTool() {
@@ -210,6 +227,7 @@ view.addEventListener('keydown', (keyEvent) => {
 
 doc.onChanged(() => {
   sceneView.rebuild();
+  cutPreview.rebuild();
   status.setCounts(sceneCounts(doc.scene, doc.cuts()));
   if (doc.status.message) status.showMessage(doc.status.message);
   pointer.replay();
@@ -231,6 +249,7 @@ session.onChanged(() => {
     sceneView.rebuild();
   }
   if (frameChanged) {
+    cutPreview.rebuild();
     stage.setHelpersVisible(session.saveFrame === null);
     updateOrbit();
   }
@@ -242,6 +261,7 @@ session.onChanged(() => {
 stage.onFrame(() => {
   const feedback = currentTool().feedback();
   sceneView.frame(pointer.hoverScreen);
+  cutPreview.frame(feedback.highlight ?? []);
   overlay.draw(feedback, { gridSize: session.settings.gridSize, hideMarkers: pointer.orbiting });
   status.setLiveText(feedback.status ?? '');
   status.render();
@@ -280,7 +300,13 @@ view.addEventListener('drop', async (dragEvent) => {
 
 panel.sync();
 sceneView.rebuild();
+cutPreview.rebuild();
 status.setCounts(sceneCounts(doc.scene, doc.cuts()));
+// The cut plans wait for Manifold, so the preview draws again once it loads.
+cutPlans.ready.then(() => {
+  cutPreview.rebuild();
+  pointer.replay();
+});
 
 // ?scene=<path>.json opens that file at start-up, as Open file does.
 async function openStartScene() {
@@ -295,4 +321,4 @@ async function openStartScene() {
   }
 }
 
-createDebug({ view, doc, session, fileActions, libraryPanel, viewport, picking, snapping, currentTool, run, openText, ready: openStartScene() });
+createDebug({ view, doc, session, fileActions, libraryPanel, viewport, picking, snapping, cutPlans, currentTool, run, openText, ready: openStartScene() });
