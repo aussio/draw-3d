@@ -12,6 +12,9 @@ import { createViewport } from './query/viewport.js';
 import { createPicking } from './query/picking.js';
 import { createSnapping } from './query/snapping.js';
 import { createDrawTool } from './tools/drawTool.js';
+import { createSelectTool } from './tools/selectTool.js';
+import { createMoveTool } from './tools/moveTool.js';
+import { createEraseTool } from './tools/eraseTool.js';
 import { readPalette } from './view/palette.js';
 import { createStage } from './view/stage.js';
 import { createSceneView } from './view/sceneView.js';
@@ -81,10 +84,15 @@ const overlay = createOverlay({ stage, palette, viewport, canvas: inkCanvas, vie
 
 // --- tools and input ------------------------------------------------------------
 
-// Select, Move, Erase and Cut come back in later steps. Until then any
-// other tool setting falls back to Draw. Every tool gets the same context.
+// Cut comes back in a later step. Until then its tool setting falls back
+// to Draw. Every tool gets the same context.
 const toolContext = { document: doc, session, viewport, picking, snapping };
-const tools = { draw: createDrawTool(toolContext) };
+const tools = {
+  draw: createDrawTool(toolContext),
+  select: createSelectTool(toolContext),
+  move: createMoveTool(toolContext),
+  erase: createEraseTool(toolContext),
+};
 let activeTool = null;
 
 function currentTool() {
@@ -215,18 +223,20 @@ doc.onChanged(() => {
   pointer.replay();
 });
 
-// Show faces and the save frame decide what the 3D scene shows, so a
-// change to either rebuilds it. While the frame is up, the grid and the
-// axis lines hide and a plain drag turns the view.
+// Show faces, the selection and the save frame decide what the 3D scene
+// shows, so a change to any of them rebuilds it. While the frame is up, the
+// grid and the axis lines hide and a plain drag turns the view.
 let shownFaces = session.settings.showFaces;
+let shownSelection = session.selection;
 let shownFrame = session.saveFrame;
 session.onChanged(() => {
   panel.sync();
   libraryPanel.sync();
   stage.setGridSize(session.settings.gridSize);
   const frameChanged = session.saveFrame !== shownFrame;
-  if (session.settings.showFaces !== shownFaces || frameChanged) {
+  if (session.settings.showFaces !== shownFaces || session.selection !== shownSelection || frameChanged) {
     shownFaces = session.settings.showFaces;
+    shownSelection = session.selection;
     shownFrame = session.saveFrame;
     sceneView.rebuild();
   }

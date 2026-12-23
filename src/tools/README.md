@@ -6,8 +6,12 @@ Imports from: `query/`, `doc/` and `core/`, and math types from Three.js. Files 
 
 | File | Job |
 |---|---|
-| `lineDrag.js` | A line from a fixed start to a snapped end: the axis lock, auto direction, the drawing plane and the pen path for a stroke. Draw uses it, and Cut and Move will too. |
+| `lineDrag.js` | A line from a fixed start to a snapped end: the axis lock, auto direction, the drawing plane and the pen path for a stroke. Draw and Move use it, and Cut will too. |
+| `snapFeedback.js` | The feedback that Draw and Move share: the marker for each snap, the status text for a drag, and whether the end lands on a point. |
 | `drawTool.js` | The Draw tool. Press on the ground or a point, drag, and let go to add the line in one undo step. |
+| `selectTool.js` | The Select tool. Tap a point, line or face to select the whole connected piece it belongs to. Tap empty space, or press Escape, to select nothing. The selection lives in the session as tags. |
+| `moveTool.js` | The Move tool. Press on a point and drag it. Lines and faces that use the point bend with it. Let go on another point of the same object to join the two points. One drag is one undo step, and Escape puts the point back. |
+| `eraseTool.js` | The Erase tool. Tap or scrub over points and lines to erase them. One scrub is one undo step. |
 
 ## The tool interface
 

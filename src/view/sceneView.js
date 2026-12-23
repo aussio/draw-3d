@@ -1,6 +1,6 @@
 // The scene view: turns the scene into Three.js objects. Lines come from the
 // same samples the faces use, faces from the mesh cache, and points are small
-// balls that grow near the pen.
+// balls that grow near the pen. The selection draws in its own color.
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, Vector3 } from 'three';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
@@ -8,8 +8,10 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { sampleLines } from '../mesh/meshing.js';
 import { screenDistance } from '../query/viewport.js';
 
-// Line width in screen pixels.
+// Line width in screen pixels. Selected lines are a little wider, as in the
+// old app.
 const LINE_WIDTH = 3;
+const SELECTED_LINE_WIDTH = 4;
 const FACE_ROUGHNESS = 0.85;
 // Faces sit a little behind their lines, so the lines stay sharp.
 const FACE_POLYGON_OFFSET = 1;
@@ -30,28 +32,25 @@ const POINT_EASING = 0.25;
 //   stage      from view/stage.js
 //   palette    from view/palette.js
 //   document   from app/document.js
-//   session    from app/session.js, for show faces and the save frame
+//   session    from app/session.js, for show faces, the selection and the
+//              save frame
 //   meshCache  from mesh/meshCache.js
 //   viewport   from query/viewport.js
 export function createSceneView({ stage, palette, document, session, meshCache, viewport }) {
   const lineMaterial = new LineMaterial({ color: new Color(palette.line), linewidth: LINE_WIDTH });
-  const faceMaterial = new MeshStandardMaterial({
-    color: new Color(palette.face),
-    roughness: FACE_ROUGHNESS,
-    side: DoubleSide,
-    polygonOffset: true,
-    polygonOffsetFactor: FACE_POLYGON_OFFSET,
-    polygonOffsetUnits: FACE_POLYGON_OFFSET,
-  });
+  const selectedLineMaterial = new LineMaterial({ color: new Color(palette.selected), linewidth: SELECTED_LINE_WIDTH });
+  const faceMaterial = createFaceMaterial(palette.face);
+  const selectedFaceMaterial = createFaceMaterial(palette.selectedFace);
   const pointGeometry = new SphereGeometry(POINT_RADIUS, POINT_WIDTH_SEGMENTS, POINT_HEIGHT_SEGMENTS);
   const pointMaterial = new MeshStandardMaterial({ color: new Color(palette.line) });
+  const selectedPointMaterial = new MeshStandardMaterial({ color: new Color(palette.selected) });
   const root = new Group();
   stage.scene.add(root);
   // Each point ball with its world position and its current size.
   let pointBalls = [];
 
   // Builds every object again. It runs after each document change and
-  // after show faces or the save frame changes.
+  // after show faces, the selection or the save frame changes.
   function rebuild() {
     clear();
     const scene = document.scene;
@@ -85,30 +84,41 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
     const { translation, rotation, scale } = object.transform;
     group.applyMatrix4(new Matrix4().compose(new Vector3(...translation), new Quaternion(...rotation), new Vector3(...scale)));
     group.updateMatrixWorld();
-    for (const samples of sampleLines(shape).values()) group.add(lineObject(samples));
+    const selected = selectedIds(object.id);
+    for (const [edgeId, samples] of sampleLines(shape)) group.add(lineObject(samples, selected.edge.has(edgeId)));
     if (session.settings.showFaces) {
-      for (const mesh of meshCache.shapeMeshes(shape).values()) group.add(faceObject(mesh));
+      for (const [faceId, mesh] of meshCache.shapeMeshes(shape)) group.add(faceObject(mesh, selected.face.has(faceId)));
     }
-    for (const point of shape.points()) group.add(pointBall(group, shape.pointPosition(point.id)));
+    for (const point of shape.points()) group.add(pointBall(group, shape.pointPosition(point.id), selected.point.has(point.id)));
     return group;
   }
 
-  function lineObject(samples) {
-    const geometry = new LineGeometry();
-    geometry.setPositions(samples.flat());
-    return new Line2(geometry, lineMaterial);
+  // The ids of one object's selected points, lines and faces, by tag kind.
+  // While the save frame is up, nothing shows as selected, so the view
+  // looks like the tile's picture.
+  function selectedIds(objectId) {
+    const ids = { point: new Set(), edge: new Set(), face: new Set() };
+    if (session.saveFrame) return ids;
+    for (const tag of session.selection) if (tag.objectId === objectId) ids[tag.kind].add(tag.id);
+    return ids;
   }
 
-  function faceObject({ positions, indices }) {
+  function lineObject(samples, selected) {
+    const geometry = new LineGeometry();
+    geometry.setPositions(samples.flat());
+    return new Line2(geometry, selected ? selectedLineMaterial : lineMaterial);
+  }
+
+  function faceObject({ positions, indices }, selected) {
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    return new Mesh(geometry, faceMaterial);
+    return new Mesh(geometry, selected ? selectedFaceMaterial : faceMaterial);
   }
 
-  function pointBall(group, position) {
-    const ball = new Mesh(pointGeometry, pointMaterial);
+  function pointBall(group, position, selected) {
+    const ball = new Mesh(pointGeometry, selected ? selectedPointMaterial : pointMaterial);
     ball.position.fromArray(position);
     pointBalls.push({ ball, world: ball.position.clone().applyMatrix4(group.matrixWorld).toArray(), size: null });
     return ball;
@@ -119,6 +129,7 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
   function frame(hoverScreen) {
     const { width, height } = stage.size;
     lineMaterial.resolution.set(width, height);
+    selectedLineMaterial.resolution.set(width, height);
     for (const entry of pointBalls) {
       const target = pointSize(entry.world, hoverScreen);
       entry.size = entry.size === null ? target : entry.size + (target - entry.size) * POINT_EASING;
@@ -135,4 +146,15 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
   }
 
   return { rebuild, frame };
+}
+
+function createFaceMaterial(color) {
+  return new MeshStandardMaterial({
+    color: new Color(color),
+    roughness: FACE_ROUGHNESS,
+    side: DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: FACE_POLYGON_OFFSET,
+    polygonOffsetUnits: FACE_POLYGON_OFFSET,
+  });
 }

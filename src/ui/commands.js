@@ -15,7 +15,7 @@
 //            value; pressing it again goes back to `backTo` if the row has
 //            one. Without `value`, the row turns a true or false setting
 //            over.
-// The rows for Select, Move, Cut and Erase come with their steps.
+// The row for Cut comes with its step.
 
 export const COMMANDS = deepFreeze([
   // --- tools ---
@@ -27,6 +27,33 @@ export const COMMANDS = deepFreeze([
     setting: 'tool',
     value: 'draw',
     tooltip: 'Drag to draw a line. Start on the grid or on a point. End on a point to join the two lines.',
+  },
+  {
+    name: 'selectTool',
+    label: 'Select',
+    key: 's',
+    group: 'tool',
+    setting: 'tool',
+    value: 'select',
+    tooltip: 'Tap a point, line or face to select the whole shape. Tap empty space or press Esc to select nothing.',
+  },
+  {
+    name: 'moveTool',
+    label: 'Move',
+    key: 'v',
+    group: 'tool',
+    setting: 'tool',
+    value: 'move',
+    tooltip: 'Drag a point to move it. Lines and faces that use the point bend with it. Drop it on another point to join the two points.',
+  },
+  {
+    name: 'eraseTool',
+    label: 'Erase',
+    key: 'e',
+    group: 'tool',
+    setting: 'tool',
+    value: 'erase',
+    tooltip: 'Tap or scrub over lines and points to erase them.',
   },
 
   // --- line direction ---
@@ -182,7 +209,7 @@ export const COMMANDS = deepFreeze([
     key: 'escape',
     group: null,
     whileTyping: true,
-    tooltip: 'Stop the line you are drawing, or close the save frame.',
+    tooltip: 'Stop the line or the drag you are making, select nothing, or close the save frame.',
   },
 ]);
 
