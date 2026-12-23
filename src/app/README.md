@@ -1,0 +1,38 @@
+# app/
+
+The document, the session and the file actions. This is where state lives. Tools and the UI change the drawing only through the document, and change settings, the camera and the selection only through the session. "Three kinds of state" in [docs/architecture.md](../../docs/architecture.md) says which state goes where.
+
+Imports from: `cut/`, `format/`, `mesh/`, `storage/`, `doc/` and `core/`. Files in `app/` may import each other. Browser stores come in as needs, so every file here runs in Node tests.
+
+| File | Job |
+|---|---|
+| `document.js` | The scene and the cut lines, with undo, shape versions and the `changed` notice. |
+| `session.js` | Live settings, the camera, the selection, the open object and the library save frame. Undo leaves them alone. |
+| `fileActions.js` | Save, Open, adding a dropped file, and saving or adding a library tile. |
+
+## The document
+
+`createDocument({ model, cuts })` takes the same plain data that `doc.toData()` gives: the `model` part of plain scene data and the cut lines as `{ a, b, curve }` in world space. Both may be left out.
+
+- `doc.edit(label, fn)` runs one change. `fn(scene, cuts)` gets the scene and the live list of cut lines, which it may change in place. It returns what `fn` returns.
+- For a drag, call `doc.begin(label)`, then `doc.update(fn)` on each move, then `doc.commit()` or `doc.cancel()`. Each `update` runs on the current state, so changes add up. `cancel` puts the state from `begin` back and never fails.
+- `commit` compares the state before and after, shape by shape. If nothing changed, it records no step. Otherwise it records one step, and the label becomes `doc.status.message`.
+- If `fn` throws, the state from `begin` comes back and no step is recorded. The error does not reach the caller: it goes to `doc.status` as `{ message, error }`, and `changed` is sent. Later `update` calls in the same drag do nothing, so a tool does not need to check.
+- `doc.undo()` and `doc.redo()` cancel any open drag first. `doc.replace(label, { model, cuts })` replaces everything as one undo step, for Open.
+- `doc.shapeVersion(shapeId)` rises each time that shape changes, also during a drag, after undo and after Open. It starts at 0 and is never saved. A cache keeps a result while the version stays the same.
+- `doc.onChanged(listener)` calls the listener with no arguments after every change, once per `edit`. It returns a function that stops the calls.
+- `doc.scene` is for reading. Change it only through `edit` or `update`.
+
+## The session
+
+`createSession({ prefs, document })` loads the settings from the preferences and checks them. `setSetting(name, value)` is for a change the user makes in the panel, and is the only call that writes the preferences. `applyFileView(view)`, after Open, lays the file's good settings over the preferences for this session only, sets the camera and clears the selection, the open object and the save frame. When the document changes, the session drops tags and object ids that no longer exist. Every change sends `changed` through `session.onChanged(listener)`.
+
+## The file actions
+
+`createFileActions({ document, session, fileIO, library, now })` takes the storage parts as needs, so tests pass fakes. Each action returns the message for the status line. Save writes `doc.toData()` with the session's camera and every live setting as the view. A tile holds `scene.extract(objectIds)` with no view.
+
+## How to add
+
+- **A piece of state.** Ask the two questions in "Three kinds of state". If Undo brings it back, it belongs in the document's plain data. If not, add it to the session with a getter and a setter that sends `changed`, and drop missing ids in `dropMissingIds` if it names items.
+- **A kind of selection tag.** Add one row to `TAG_KINDS` in `session.js` that tells whether the item still exists.
+- **A file action.** Add one function to `fileActions.js` that reads or writes through `format/` and changes the document through `edit` or `replace`. Return the status message.

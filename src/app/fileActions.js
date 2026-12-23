@@ -1,0 +1,118 @@
+// The file actions: Save and Open a scene file, add a dropped file, and save
+// or add a library tile. They join the document, the session and storage.
+// Each action returns the message for the status line.
+import { insertSceneData } from '../doc/edits.js';
+import { readScene, writeScene } from '../format/sceneFormat.js';
+
+// Saved files are named like line-cube-2026-12-23-1405.json, as in the old app.
+const FILE_NAME_START = 'line-cube';
+const FILE_NAME_END = '.json';
+const DATE_PART_DIGITS = 2;
+
+// needs:
+//   document  from app/document.js
+//   session   from app/session.js
+//   fileIO    { download(fileName, text), pickFile() } from storage/fileIO.js
+//   library   { save(tile), get(id) } from storage/libraryDB.js
+//   now       the current date, so tests can fix it
+export function createFileActions({ document, session, fileIO, library, now = () => new Date() }) {
+  // --- scene files ------------------------------------------------------------
+
+  // The text of a scene file: the document, plus the session's camera and
+  // settings as the view.
+  function sceneText() {
+    const { model, cuts } = document.toData();
+    return writeScene({ model, view: { camera: session.camera, cuts, settings: session.settings } });
+  }
+
+  function save() {
+    const fileName = sceneFileName(now());
+    fileIO.download(fileName, sceneText());
+    return `Saved ${fileName} to your Downloads folder.`;
+  }
+
+  // Replaces the document with the file, as one undo step, and applies the
+  // file's camera and settings to the session.
+  function openText(text, name) {
+    const data = readSceneText(text);
+    if (!data.scene) return `Could not open ${name}: ${data.problem}`;
+    const { model, view } = data.scene;
+    const opened = document.replace(`Open ${name}`, { model, cuts: view?.cuts ?? [] });
+    if (!opened) return `Could not open ${name}: ${document.status.message}`;
+    session.applyFileView(view);
+    return `Opened ${name}.`;
+  }
+
+  // Lets the user pick a file and opens it. Resolves to the status message, or
+  // to null if the user picked nothing.
+  async function open() {
+    const picked = await fileIO.pickFile();
+    return picked ? openText(picked.text, picked.name) : null;
+  }
+
+  // Adds the objects of a file to the scene, as one undo step. Dropping a
+  // file and adding a tile both come here. The file's view is ignored.
+  // `offset` moves every new object, in meters.
+  function insertText(text, name, offset) {
+    const data = readSceneText(text);
+    if (!data.scene) return `Could not add ${name}: ${data.problem}`;
+    const added = document.edit(`Add ${name}`, (scene) => insertSceneData(scene, { model: data.scene.model, offset }));
+    if (!added) return `Could not add ${name}: ${document.status.message}`;
+    return `Added ${name}.`;
+  }
+
+  // --- library tiles ----------------------------------------------------------
+
+  // The text of a tile: only these objects and their shapes, with no view.
+  function tileText(objectIds) {
+    return writeScene({ model: document.scene.extract(objectIds), view: null });
+  }
+
+  // Puts up the library save frame around these objects, every object when
+  // none are given. The scene view hides the rest; the document stays whole.
+  function startSaveFrame(objectIds = document.scene.objects().map((object) => object.id)) {
+    session.setSaveFrame(objectIds);
+  }
+
+  function cancelSaveFrame() {
+    session.setSaveFrame(null);
+  }
+
+  // Saves the objects in the save frame as a tile, then closes the frame.
+  // `thumb` is the picture, taken by the camera helper.
+  async function saveTile({ name, thumb }) {
+    const frame = session.saveFrame;
+    if (!frame || !frame.objectIds.length) return 'There is nothing in the frame to save.';
+    const file = tileText(frame.objectIds);
+    try {
+      await library.save({ name, thumb, savedAt: now().toISOString(), file });
+    } catch (error) {
+      return `Could not save ${name} to the library: ${error.message}`;
+    }
+    session.setSaveFrame(null);
+    return `Saved ${name} to the library.`;
+  }
+
+  async function addTile(tileId, offset) {
+    const tile = await library.get(tileId);
+    if (!tile) return 'That tile is no longer in the library.';
+    return insertText(tile.file, tile.name, offset);
+  }
+
+  return { sceneText, save, openText, open, insertText, tileText, startSaveFrame, cancelSaveFrame, saveTile, addTile };
+}
+
+// { scene } from the text, or { problem } with the reader's message.
+function readSceneText(text) {
+  try {
+    return { scene: readScene(text) };
+  } catch (error) {
+    return { problem: error.message };
+  }
+}
+
+function sceneFileName(date) {
+  const pad = (value) => String(value).padStart(DATE_PART_DIGITS, '0');
+  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${FILE_NAME_START}-${day}-${pad(date.getHours())}${pad(date.getMinutes())}${FILE_NAME_END}`;
+}
