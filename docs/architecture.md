@@ -1,0 +1,268 @@
+# Rearchitecture plan
+
+Status: draft 4. Three design reviews, one checklist review and three architecture reviews shaped it. The user approved it, and the work follows the steps in "Order of work".
+
+## Why now
+
+The version 3 file format changes three ideas. A face becomes a loop of lines, not a loop of points. A line becomes a curve of any type, not a straight line plus wobble. A drawing becomes objects that place shapes. Almost every module reads those three ideas directly. The app is one day old, with no users and no saved work, so we rebuild it on clear layers now, before more features land. Each layer then owns one idea, and a change to that idea touches one place.
+
+The format is in [format-v3.md](format-v3.md). This plan covers the code.
+
+## Decisions
+
+- Version 3 is the only format. Old files and old library tiles are not read. The library database moves to a new version that drops the old tiles.
+- The new layers are built fresh, with tests. Nothing bridges old code to new code. While the rebuild runs, main can be missing a tool for a few steps.
+- Speed work waits. Clean, small functions keep it easy to add later.
+- iPad and Sidecar input wait.
+- I handle git: one branch per step, merged to main after its checks pass, then pushed.
+- The rule for numbers lives in `AGENTS.md`.
+
+## Goals
+
+1. Readable like a well-organized application. A new reader finds where a thing lives, and where a new thing goes, from the folder names and the table in "Where things go".
+2. Clear layers. Each layer has one job and uses only the layers under it.
+3. Plain abstractions. A tool is a plain object with a few handlers. A curve type is an entry in a table. Edits are functions. No class trees, no event framework, no plug-in system.
+4. One copy of each piece of logic. Today the code has ray picking three times and distance to a segment five times. It has the undo pattern six times and the wobble math in eight places.
+5. Named constants, as `AGENTS.md` says.
+6. Good names. One word for one idea, in the code and on screen. The glossary below is the source.
+
+## Three kinds of state
+
+Every piece of state answers two questions: does Undo bring it back, and does Save write it? The answers pick its owner.
+
+| State | Undo | Save | Owner |
+|---|---|---|---|
+| The model and the cut lines | yes | yes | `app/document.js` |
+| Settings and the camera | no | yes, in the file's `view` | `app/session.js` |
+| Selection, the open object, the library save frame | no | no | `app/session.js` |
+| Hover, the live line, the drag start | no | no | the tool itself |
+
+If a new piece of state appears, ask the two questions and put it with that owner. Nothing else holds a copy.
+
+## How one change moves through the app
+
+1. `input/pointer.js` turns a pointer event into a tool call. The call gets a plain event: screen position, the pressed state, the modifier keys and a frozen copy of the settings.
+2. The tool reads through `query/` and changes state only through the document or the session.
+3. The document compares the state before and after. It records one undo step, raises the version of each changed shape and sends `changed`. The session sends `changed` after its own changes.
+4. On `changed`, the session drops ids that no longer exist from the selection and the open object. The view redraws the scene and the tool's feedback. The status line shows the message. Caches reuse each result while its shape version stays the same.
+
+`changed` carries no list of ids. Anything that needs to know what changed compares shape versions. This one rule replaces separate change lists from edits, from undo and from the cut preview.
+
+## Layers
+
+A layer never imports from a layer above it. Layers on the same row do not import each other. A test reads every import and fails on a wrong one.
+
+```
+main.js, debug.js
+   ↓
+ui/   view/   input/
+   ↓
+tools/
+   ↓
+query/        (picking and snapping)
+   ↓
+app/          (document, session, file actions)
+   ↓
+cut/          (cut plans and applying a cut)
+   ↓
+format/   mesh/   storage/
+   ↓
+doc/          (shapes, objects, edits)
+   ↓
+core/         (numbers, curves, flat geometry, settings schema)
+```
+
+`core/`, `doc/`, `format/`, `mesh/` and `cut/` never use the DOM or Three.js scene objects. Three.js math classes are allowed everywhere.
+
+If a lower layer needs something that a higher layer owns, `main.js` passes it in as a plain object or function. Three things work this way:
+
+- The viewport, which `view/stage.js` fills in for picking, snapping and the tools.
+- The camera helper, with `setPreset`, `setOrbitEnabled` and `takePicture(objectIds)`, for the panel buttons, input and the library.
+- The Manifold loader, for `cut/`, so tests in Node can load it.
+
+### core/: pure math and plain data
+
+- `tolerances.js`. Every shared geometry tolerance, with the order rule `ROUND_STEP < POINT_JOIN_DISTANCE < ON_SURFACE_TOLERANCE` checked by a test.
+- `curves.js`. One table entry per curve type (`line` and `stroke` now, `arc` and `circle` later). Every function takes the curve and the two end positions, and knows nothing about ids. Each entry starts with `pointAt(t)`, `sample(segments)`, `piece(t0, t1)`, `reversed`, `closestT(point)`, `fromWorldPoints(points, a, b)`, `check`, `round` and `closedAllowed`. A new function joins the table at the moment a real caller needs it, and not before. For a stroke, t is the fraction along the straight line from `a` to `b`. `sample` returns points with their t values, so a hit on the drawn line maps back to the curve.
+- `strokeFit.js`. Turns world-space pen points into a stroke curve. The tool projects the pen samples onto the drawing plane first, because that needs the camera. Stroke fit converts them to `[t, side]` and drops repeats. Next it simplifies to a tolerance, a fraction of the line length. If the point count is over the maximum, it raises the tolerance until the count fits. Last, it forces t to rise inside (0, 1) and rounds. There is no smoothing, so deliberate zigzags stay.
+- `planar.js`. `newellNormal`, `planeFrame`, `signedArea`, `pointInLoops`, `segmentCrossings`, `closestOnSegment`, `triangulateFlat`.
+- `settings.js`. The settings table: each setting has a name, default, type and range, plus one check function. The panel, the saved preferences and the file reader all read this table. New settings: stroke tolerance, maximum stroke points, stroke segments (default 16) and patch detail (default 16).
+
+### doc/: the drawing as data
+
+The only code that changes a shape. It never reads settings. A value such as `segments` comes in as an argument.
+
+- `shape.js`. Points, lines and faces of one shape. One id counter per shape covers all three, so a line id used by mistake as a point id fails loudly. Lookup maps (lines at each point, faces using each line) keep queries from scanning the whole shape. Queries: `edgesAt`, `edgesBetween` (a list), `facesUsingEdge`, `loopPoints`, `connectedPieces`. `connectedPieces` follows faces as well as lines, so a face joins its holes to its outline.
+- `scene.js`. Objects and shapes, plus `toData()`, `fromData()` and `extract(objectIds)`, which give and take the plain data that the format writes. Each object has one shape and no parent for now. `scene.js` also owns world-to-object conversion. Edits take object-space input, and tools convert through this one helper.
+- `faceFinding.js`. Finds new faces around a new line, and splits a face by a line. It accepts loops of any length, checks that a line really runs across a face, and makes new faces on a closed shape point outward.
+- `edits.js`. Every edit as a function `(scene, args)`. An edit returns only what its caller needs, such as the id of a new line. The edits: draw line, erase, join points, move points, split line, box from three lines, insert scene data, join objects and separate. Insert scene data gives new ids to clashing ids, merges identical materials and applies a placement offset. Adding a library tile and dropping a file both use it. The erase merge checks that the two faces share a plane.
+
+### format/, mesh/, storage/: services on the data
+
+- `format/sceneFormat.js`. `readScene(text)`, `writeScene(data)` and `checkScene(data)` on plain scene data. One field table per item kind gives each key, its place in the key order, its default and its check. The reader, the writer and the dropping of defaults all walk those tables. The writer follows the spec's printer rules, so the same scene always gives the same bytes. The first version reads and writes only the fields that some tool makes. Until their feature lands, the reader refuses materials, images, texture fields and parents with "not supported yet".
+- `mesh/meshing.js`. Face to plain arrays: positions, indices and, later, texture coordinates. It samples each line once with its `segments`, so two faces next to each other always meet. The screen, picking, Cut and the later glTF export use it.
+- `mesh/meshCache.js`. Face triangles for each shape, kept while the shape version stays the same.
+- `storage/`. `fileIO.js` (download and file picker), `libraryDB.js` (IndexedDB) and `prefs.js` (localStorage, wrapped so a blocked store never stops start-up).
+
+### cut/: the Cut tool's math
+
+- `plan.js` finds the cut for one cut line.
+- `apply.js` turns a shape into a Manifold solid and back. It rounds new points at creation and returns edits for `doc/`. Face fields carry through Manifold's face ids.
+- `cutPlans.js` keeps the plan and the removed-piece triangles for each cut line. It reuses a plan while the cut line and the versions of the shapes it crosses stay the same. The Cut tool, picking, the preview drawing and the status line all read the same plans. The first answer waits for Manifold to load.
+
+### app/: the document and the session
+
+- `document.js`. Holds the scene, the cut lines and the undo history. `doc.toData()` returns `{ model, cuts }`. Undo, Save, the library, the test page and `debug.js` all use only that.
+- Undo is a before-and-after hook around each tool action:
+  - `doc.begin(label)` saves `doc.toData()`.
+  - `doc.update(fn)` runs the edit on the current state. Erase scrubs add up, and Move sets exact positions from its own saved start points.
+  - `doc.commit()` compares the before and after data shape by shape. If nothing changed, it records no step. Otherwise it records one step, raises the version of each changed shape and sends `changed`. The label becomes the status message.
+  - `doc.cancel()` puts the before state back.
+  - `doc.edit(label, fn)` is `begin`, `update(fn)` and `commit` in one call, so there is one code path.
+  - If an edit throws, the document puts the before state back, records no step and shows the error in the status line.
+  - Undo, redo and Open first cancel the active tool, which closes any open `begin`. Open is one undo step.
+  - Undo keeps plain data in memory and never writes or checks file text.
+- `session.js`. Holds the live settings, the camera as plain `{ position, target }`, the selection, the open object and the library save frame. It loads the settings from the saved preferences and lays a file's settings over them for this session only. Only a change that the user makes in the panel goes back to the preferences. After an orbit stops, the stage writes the camera into the session. After Open, the stage reads it back. Every change sends `changed`.
+- The selection holds `{ objectId, kind, id }` tags, the same tag shape that picking returns.
+- `fileActions.js`. Save writes `doc.toData()` plus the session's camera and settings as `view`. A library tile writes `scene.extract([objectId])` with no `view`. Open replaces the document. Dropping a file and adding a tile both run the insert scene data edit. The library save frame sets the session's save frame to the tile's object ids. The scene view then hides everything else, and nothing replaces the document.
+
+### query/, tools/, input/, view/, ui/: what the user touches
+
+- `query/viewport.js`. The viewport object: `toScreen`, `rayAt` (a ray from a screen point), `pixelSizeAt` (the size of one pixel at a depth) and `viewDirectionAt(point)`. Picking, snapping and the tools get the camera only through it.
+- `query/picking.js`. Hit tests against the scene data and the mesh cache, not the render meshes. Hidden faces then still work for Cut and Select. Every hit is a `{ objectId, kind, id }` tag.
+- `query/snapping.js`. Snaps in world space across all objects. The start and the end of a line follow one set of rules. Snapping to a line uses the drawn curve, not the straight line. Each call takes one options object, such as `{ exclude, extraPoints, faces }`. The snapping code never knows which tool called it.
+- `tools/`. `drawTool`, `selectTool`, `moveTool`, `eraseTool` and `cutTool`, each following the tool interface below. `lineDrag.js` is "a fixed start and a snapped end" with axis lock and the drawing plane. Draw, Cut and Move share it, and each passes its own options, such as which points to leave out.
+- `input/pointer.js`. Pointer events to tool calls. It decides between drawing, panning and orbiting, and reads the pointer type for later pen and touch rules. It keeps the last pointer event. If the modifier keys, the settings or the camera change, it calls the tool's `move` again with that event. A drag then follows the change.
+- `view/`. `stage.js` holds the renderer, camera, controls and resize, and fills in the viewport. `palette.js` holds every color, read from CSS variables. `sceneView.js` turns the scene into Three.js objects. `overlay.js` draws the active tool's feedback. `cutPreview.js` draws the cut plans. `drawPlaneMaterial.js` is the drawing plane's look.
+- `ui/`. `commands.js`, `panel.js`, `status.js`, `tooltips.js`, `libraryPanel.js` and later `objectBar.js`. `commands.js` is a table of plain data: each command has a name, a key and a tooltip. `main.js` attaches the actions by name. Keys, buttons and tooltips all read the table.
+
+`main.js` creates every part and passes each one what it needs. `debug.js` builds `window.lineCube`.
+
+## The tool interface
+
+A tool is a plain object made by `createXTool(context)`. The context holds the document, the session, the viewport, picking and snapping.
+
+```
+{
+  name,
+  start(),         // optional: the tool becomes active
+  stop(),          // optional: another tool becomes active
+  down(event),
+  move(event),     // event.pressed tells a drag from a hover
+  up(event),
+  cancel(),        // drop the drag and the tool state, never edits
+  clear(),         // optional: Escape with no drag running
+  feedback(),      // plain data for the view and the status line
+}
+```
+
+- `feedback()` returns `{ lines, plane, markers, highlight, status, cursor }`, in world space. The view draws it after each call. A tool never touches Three.js objects or the DOM.
+- One rule decides between an edit and feedback. A change to the scene goes through the document, and the scene view shows it. Everything else is feedback. Draw's live line is feedback until you let go. Move and Erase change the scene live through `begin` and `update`.
+- Escape, `pointercancel`, a tool switch, Open, undo and redo call `cancel()`. If no drag runs, Escape calls `clear()` instead. Select's `clear` empties the selection. Cut's `clear` removes the cut lines as one undo step.
+
+## Where things go
+
+| To add | Do this |
+|---|---|
+| A tool | One file in `tools/` that follows the tool interface, and one row in `ui/commands.js`. |
+| A setting | One entry in `core/settings.js`. The panel, the preferences and the file read that table. |
+| A file field | One row in the field table in `format/sceneFormat.js`. Edits that make that item set the field. |
+| A curve type | One entry in `core/curves.js`. |
+| An edit | One function in `doc/edits.js`. A tool calls it through `doc.edit` or `doc.update`. |
+| A command or key | One row in `ui/commands.js`, with its action attached in `main.js`. |
+| A color | One CSS variable, read in `view/palette.js`. |
+| A shared tolerance | `core/tolerances.js`. |
+| A piece of state | Ask the two questions in "Three kinds of state". |
+
+## How the code reads
+
+- Each folder has a short `README.md`: its job, the layers it imports from and how to add the common thing in it.
+- Each file starts with one or two comment lines that give its job.
+- Each function does one job. If a function needs comments to mark its parts, split it at those comments.
+- Parts are made by `createX(needs)` functions that take what they use as arguments. Nothing keeps state at the top of a module, except constants.
+- Data between layers is plain objects and arrays, never Three.js scene objects or DOM nodes.
+- Names come from the glossary, in full words.
+- Comments give the reason, not a retelling of the code.
+- Numbers follow the rule in `AGENTS.md`.
+
+## Names
+
+On screen and in the code, these words mean one thing each.
+
+| Word | Meaning | Replaces |
+|---|---|---|
+| point | A position that lines join at. | vertex, corner |
+| line (code: `edge`) | A curve between two points. | segment |
+| curve | The type and data of a line's path. | `shape` on edges |
+| stroke | A hand-drawn curve, stored as `[t, side]` pairs. | wobble shape |
+| side | How far a stroke point sits off the straight line, as a fraction of its length. | `o` |
+| stroke normal | The normal of the plane a stroke lies in. | `n` |
+| face | A filled area bounded by loops of lines. | |
+| loop | A closed list of signed line ids. The first loop of a face is its outline, the others are holes. | ring, outline |
+| shape | The points, lines and faces that an object uses. | model (partly) |
+| object | One placed shape, with a name and a transform. | |
+| open object | The object that new lines go into. | |
+| scene | All objects and shapes. | model |
+| document | The scene and the cut lines, with undo. | |
+| session | Settings, camera, selection and other state that Undo leaves alone. | |
+| feedback | What a tool asks the view to draw, plus its status and cursor. | overlay state |
+| shape version | A number that rises each time a shape changes. Never saved. | |
+| cut line | A line drawn with Cut, before you apply the cut. | ghost, pending cut |
+| line drag | Dragging out a new line with the pen or mouse. | stroke drag |
+| show faces | The setting that fills faces. | autoFaces |
+| box from three lines | The Draw setting that finishes a box from three lines. | boxMode |
+
+Function names follow the same words. Examples: `joinPoints`, `findPointNear`, `pointPosition`, `fillFacesAround`, `strokeFromWorldPoints` and `patchMesh`. Variables get full names, not single letters such as `M`, `P`, `T`, `N` and `L`.
+
+## Test shapes
+
+`test/shapes/` holds version 3 files. Tests build the first ones in code. The set is a box, a box with a tunnel (the donut) and a face with a hole. It also has a shape with several strokes, one of which doubles back, and a scene with pending cut lines. After step 6, Save writes version 3, and the user can draw more test shapes in the app.
+
+## Order of work
+
+Each step is one branch. A helper does it in its own worktree and runs its own dev server on its own port. I review the diff and run the checks, then merge to main and push. Each step writes or updates the `README.md` of every folder it touches.
+
+Checks for every step:
+
+- `npm test` and `npm run build`.
+- From step 6 on, a browser check in my own test page. It opens each test shape with `?scene=test/shapes/<file>.json`, checks the point, line and face counts, and runs a fixed script through `window.lineCube`: draw, erase, cut, undo, save, then reload and compare the counts. The script runs the parts whose tools exist at that step.
+
+Steps:
+
+1. Core. Add Vitest and `npm test`. Add the import test for the layers. Add `core/tolerances.js`, `core/settings.js`, `core/planar.js`, `core/curves.js` and `core/strokeFit.js`, with tests. The stroke fit tests include a deliberate zigzag that must survive.
+2. Format. Add `format/sceneFormat.js` with its field tables and tests: v3 to v3 gives the same bytes, and each reader error names its exact place. Add the test shapes.
+3. Shape data. Add `doc/shape.js`, `doc/scene.js`, `doc/faceFinding.js` and `doc/edits.js`, with tests for each edit and for face finding.
+4. Document, session and storage. Add `app/document.js`, `app/session.js`, `app/fileActions.js` and `storage/`. Tests cover undo, redo, drag cancel, an edit with no change and an edit that throws. They also cover shape versions, bad settings in a file, a blocked browser store, and save then open.
+5. Meshing. Add `mesh/meshing.js` and `mesh/meshCache.js`, with a test that every line shared by two faces gives the same points in both.
+6. The switch. Build the app on the new layers: `view/`, `query/`, `input/pointer.js`, `tools/lineDrag.js`, `tools/drawTool.js` and `ui/`, without the library panel. Draw, undo, save, open and show faces work. Delete `model.js`, `geometry.js`, `snapping.js`, `selectTool.js`, `sceneFile.js`, `tooltips.js` and the old code in `main.js`. Select, Move, Erase, Cut and the library are missing until their steps.
+7. Library. Add `ui/libraryPanel.js` on `fileActions.js`, the session's save frame and `storage/libraryDB.js`. Delete `library.js`.
+8. Select, Move and Erase.
+9. Cut. First prove that Manifold loads under Vitest. Then add `cut/plan.js`, `cut/apply.js`, `cut/cutPlans.js`, `tools/cutTool.js` and `view/cutPreview.js`. Tests in Node check the volumes from the tunnel fix. Delete `cut.js`.
+10. Objects. Add the open object, the "Drawing in" bar, Done, New object, Join, Separate and "Make new object". Join and Separate return a map from old ids to new ids, so the selection follows the points. Snapping shows "point" for a join and "point · Table" for a line-up only. Library tiles come in as their own object.
+11. Finish. Delete dead code, check names against the glossary, and add an architecture section to `README.md` that points at the folder notes.
+
+Textures, glTF export and animation come after this plan. The format, the curve table and the meshing layer leave room for each of them.
+
+## Bugs the rebuild fixes
+
+- Bad settings in a file are applied and saved for good (step 4).
+- A blocked browser store stops start-up (step 4).
+- ⇧⌘S during the library save frame saves the trimmed scene (step 7).
+- Deliberate zigzags get smoothed away, and detail depends on zoom (step 6).
+- Ids depend on what happened earlier in the session (step 3).
+- A face split ignores where the line runs, and only 3 and 4 line loops become faces (step 3).
+- Erase merges faces that are bent, not flat (step 3).
+- Gaps where a 4-sided face meets another face (step 5).
+- Hidden faces break picking for Cut and Select (step 6).
+- The start and the end of a line follow different snap rules (step 6).
+- Line snapping uses the straight line, not the drawn stroke (step 6).
+- Select misses tunnel lines after a cut (step 8).
+- Cut ignores wobble, adds float32 noise, uses tolerances that do not agree, can crash on a short outline, and wipes face fields (step 9).
+
+## Risks
+
+- Nobody knows yet whether Manifold and Three.js run under Vitest in Node. Step 9 tests this first, before the Cut code. If they do not, the cut tests run in the browser.
+- Nobody knows yet whether points rounded to 6 decimals stay flat enough for Cut. The step 9 tests cover it.
+- The defaults for stroke tolerance and maximum points need to feel right. The user tries them after step 6.
+- Comparing every shape on each drag move gets slow on big scenes. The compare runs shape by shape, so a later speed fix stays inside `document.js`.
+- Main is missing tools between steps 6 and 9.
