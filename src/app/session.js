@@ -1,6 +1,6 @@
-// The session: live settings, the camera, the selection, the open object and
-// the library save frame. Undo leaves all of it alone. Only a setting the user
-// changes goes back to the saved preferences.
+// The session: live settings, the camera, the selection, the open object, the
+// loose line and the library save frame. Undo leaves all of it alone. Only a
+// setting the user changes goes back to the saved preferences.
 import { checkSettings, defaultSettings } from '../core/settings.js';
 
 // Where the camera looks from and at before anything sets it, in meters.
@@ -28,6 +28,10 @@ export function createSession({ prefs, document }) {
   let openObjectId = null;
   // null, or { objectIds } while the library save frame is up.
   let saveFrame = null;
+  // null, or { objectId, edgeId } of the last line when it touched nothing in
+  // the open object, for the "Make new object" button. The next document
+  // change, a change of the open object or a tool change drops it.
+  let looseLine = null;
   const listeners = new Set();
 
   function notify() {
@@ -65,6 +69,7 @@ export function createSession({ prefs, document }) {
     selection = Object.freeze([]);
     openObjectId = null;
     saveFrame = null;
+    looseLine = null;
     notify();
   }
 
@@ -86,8 +91,17 @@ export function createSession({ prefs, document }) {
     notify();
   }
 
+  // objectId: the object new lines go into, or null to close it. The
+  // "Make new object" button belongs to the old open object, so it goes.
   function setOpenObject(objectId) {
     openObjectId = objectId;
+    looseLine = null;
+    notify();
+  }
+
+  // line: { objectId, edgeId }, or null to hide the "Make new object" button.
+  function setLooseLine(line) {
+    looseLine = line === null ? null : Object.freeze({ objectId: line.objectId, edgeId: line.edgeId });
     notify();
   }
 
@@ -99,22 +113,24 @@ export function createSession({ prefs, document }) {
 
   // --- following the document -------------------------------------------------
 
-  // After a document change, the selection, the open object and the save
-  // frame keep only what still exists.
-  function dropMissingIds() {
+  // After a document change, the "Make new object" button goes, and the
+  // selection, the open object and the save frame keep only what still
+  // exists.
+  function followDocument() {
     const scene = document.scene;
     const keptTags = selection.filter((tag) => tagExists(scene, tag));
     const keptOpenObject = openObjectId !== null && !scene.hasObject(openObjectId) ? null : openObjectId;
     const keptFrame = saveFrame && keptFrameOf(scene, saveFrame);
-    const anyDropped = keptTags.length !== selection.length || keptOpenObject !== openObjectId || keptFrame !== saveFrame;
+    const anyDropped = keptTags.length !== selection.length || keptOpenObject !== openObjectId || keptFrame !== saveFrame || looseLine !== null;
     if (!anyDropped) return;
     selection = Object.freeze(keptTags);
     openObjectId = keptOpenObject;
     saveFrame = keptFrame;
+    looseLine = null;
     notify();
   }
 
-  document.onChanged(dropMissingIds);
+  document.onChanged(followDocument);
 
   return {
     // A frozen copy, safe to hand to a tool with each event.
@@ -133,12 +149,16 @@ export function createSession({ prefs, document }) {
     get saveFrame() {
       return saveFrame;
     },
+    get looseLine() {
+      return looseLine;
+    },
     onChanged,
     setSetting,
     applyFileView,
     setCamera,
     setSelection,
     setOpenObject,
+    setLooseLine,
     setSaveFrame,
   };
 }

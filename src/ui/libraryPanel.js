@@ -90,7 +90,7 @@ function boxesNear(first, second) {
 //   library      { list(), delete(id) } from storage/libraryDB.js
 //   fileActions  from app/fileActions.js: the save frame, saveTile, addTile
 //   document     from app/document.js, to read the scene
-//   session      from app/session.js, for the save frame
+//   session      from app/session.js, for the save frame and the selection
 export function createTileList({ library, fileActions, document, session }) {
   // Every tile, newest first, as the library last gave them.
   let tiles = [];
@@ -99,11 +99,14 @@ export function createTileList({ library, fileActions, document, session }) {
     tiles = await library.list();
   }
 
-  // Puts the save frame up around every object. Returns a message when
-  // there is nothing to save, or null.
+  // Puts the save frame up around the objects that hold the selection, as
+  // the old app saved only the selected shape, or around every object when
+  // nothing is selected. Returns a message when there is nothing to save,
+  // or null.
   function startSaveFrame() {
     if (!document.scene.objects().length) return 'There is nothing to save yet. Draw a shape first.';
-    fileActions.startSaveFrame();
+    const selectedObjectIds = [...new Set(session.selection.map((tag) => tag.objectId))];
+    fileActions.startSaveFrame(selectedObjectIds.length ? selectedObjectIds : undefined);
     return null;
   }
 

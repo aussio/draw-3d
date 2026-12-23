@@ -7,9 +7,9 @@ Imports from: `core/`. Files in `doc/` may import each other.
 | File | Job |
 |---|---|
 | `shape.js` | The points, lines and faces of one shape, the one id counter they share, and lookup maps for the queries. |
-| `scene.js` | Objects and shapes, the model-wide counter for `s` and `o` ids, plain data in and out, `extract`, and the one conversion between world space and object space. |
+| `scene.js` | Objects and shapes, the model-wide counter for `s` and `o` ids, plain data in and out, `extract`, and the one conversion between world space and object space. `objectName(object)` gives the name to show, or "Object 4" for an object with no name. |
 | `faceFinding.js` | The faces that a new line makes: it splits a face that the line runs across, or fills the loops that the line closes. It also turns faces so that they point outward. |
-| `edits.js` | Every edit as a function `(scene, args)`. |
+| `edits.js` | Every edit as a function `(scene, args)`. `separate` with an `edgeId` moves only the piece that holds that line, for "Make new object". |
 
 Items in a shape are frozen. Code outside `doc/` reads them, and changes them only through an edit. `scene.toData()` gives exactly the `model` part of plain scene data, so `writeScene({ model: scene.toData(), view })` writes a file. Edits take positions in object space. A tool converts through `scene.space(objectId)`.
 

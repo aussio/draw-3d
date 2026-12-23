@@ -11,7 +11,7 @@ Imports from: nothing in `src/` yet. The layer rules allow `tools/` and `query/`
 ## What it does
 
 - The left button of a pen or mouse draws. Touch fingers and the right button turn and zoom the view through the stage's controls, so the tool never sees them.
-- Each event is made by `toolEvent({ screen, samples, pressed, keys, settings })`. `samples` holds the coalesced pen spots since the last event, so a stroke keeps the whole path.
+- Each event is made by `toolEvent({ screen, samples, pressed, keys, settings, time })`. `time` is the browser event's time stamp, in milliseconds. `samples` holds the coalesced pen spots since the last event, so a stroke keeps the whole path.
 - A move without the button pressed ends the drag with `up`, because a button let go outside the window sends no pointerup.
 - While Space is held, the left button turns the view and the hover marker goes away.
 - `replay()` calls the tool's `move` again with the last event and the current settings. `src/main.js` calls it after a key, setting, camera or document change, so a drag follows the change.

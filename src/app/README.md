@@ -1,14 +1,15 @@
 # app/
 
-The document, the session and the file actions. This is where state lives. Tools and the UI change the drawing only through the document, and change settings, the camera and the selection only through the session. "Three kinds of state" in [docs/architecture.md](../../docs/architecture.md) says which state goes where.
+The document, the session, the file actions and the object actions. This is where state lives. Tools and the UI change the drawing only through the document, and change settings, the camera and the selection only through the session. "Three kinds of state" in [docs/architecture.md](../../docs/architecture.md) says which state goes where.
 
 Imports from: `cut/`, `format/`, `mesh/`, `storage/`, `doc/` and `core/`. Files in `app/` may import each other. Browser stores come in as needs, so every file here runs in Node tests.
 
 | File | Job |
 |---|---|
 | `document.js` | The scene and the cut lines, with undo, shape versions and the `changed` notice. |
-| `session.js` | Live settings, the camera, the selection, the open object and the library save frame. Undo leaves them alone. |
+| `session.js` | Live settings, the camera, the selection, the open object, the loose line and the library save frame. Undo leaves them alone. |
 | `fileActions.js` | Save, Open, adding a dropped file, and saving or adding a library tile. |
+| `objectActions.js` | Done, New object, Join, Separate and "Make new object". |
 
 ## The document
 
@@ -25,14 +26,26 @@ Imports from: `cut/`, `format/`, `mesh/`, `storage/`, `doc/` and `core/`. Files 
 
 ## The session
 
-`createSession({ prefs, document })` loads the settings from the preferences and checks them. `setSetting(name, value)` is for a change the user makes in the panel, and is the only call that writes the preferences. `applyFileView(view)`, after Open, lays the file's good settings over the preferences for this session only, sets the camera and clears the selection, the open object and the save frame. When the document changes, the session drops tags and object ids that no longer exist. Every change sends `changed` through `session.onChanged(listener)`.
+`createSession({ prefs, document })` loads the settings from the preferences and checks them. `setSetting(name, value)` is for a change the user makes in the panel, and is the only call that writes the preferences. `applyFileView(view)`, after Open, lays the file's good settings over the preferences for this session only, sets the camera and clears the selection, the open object and the save frame. When the document changes, the session drops tags and object ids that no longer exist, and drops the loose line. Every change sends `changed` through `session.onChanged(listener)`.
+
+The open object is the one object that new lines go into, or null. The loose line is `{ objectId, edgeId }` of the last line when it touched nothing else in the open object, or null. It drives the "Make new object" button. A new open object, a file view or any document change drops it. Opening and closing an object is not an undo step.
 
 ## The file actions
 
-`createFileActions({ document, session, fileIO, library, now })` takes the storage parts as needs, so tests pass fakes. Each action returns the message for the status line. Save writes `doc.toData()` with the session's camera and every live setting as the view. A tile holds `scene.extract(objectIds)` with no view.
+`createFileActions({ document, session, fileIO, library, now })` takes the storage parts as needs, so tests pass fakes. Each action returns the message for the status line. Save writes `doc.toData()` with the session's camera and every live setting as the view. A tile holds `scene.extract(objectIds)` with no view. A dropped file and a tile come in as their own closed objects: nothing opens, and nothing joins the open object. A tile object with no name takes the tile's name.
+
+## The object actions
+
+`createObjectActions({ document, session })` returns `{ openObject, done, newObject, join, separate, makeNewObject }`. Each returns the message for the status line.
+
+- Done and New object both close the open object, so the next line makes a new object.
+- Join joins the objects that hold the selection. The open object stays if it is one of them. Otherwise the first of them in the scene stays.
+- Separate splits the open object into its loose pieces. With nothing open, it splits the one selected object.
+- "Make new object" moves the loose line into a new object with no name, and opens that object.
+- Join, Separate and Make new object are one undo step each. Each reads the selection before the edit and moves it to the new ids through the map that the edit returns. If an action cannot run, it returns a plain message and makes no undo step.
 
 ## How to add
 
-- **A piece of state.** Ask the two questions in "Three kinds of state". If Undo brings it back, it belongs in the document's plain data. If not, add it to the session with a getter and a setter that sends `changed`, and drop missing ids in `dropMissingIds` if it names items.
+- **A piece of state.** Ask the two questions in "Three kinds of state". If Undo brings it back, it belongs in the document's plain data. If not, add it to the session with a getter and a setter that sends `changed`, and drop missing ids in `followDocument` if it names items.
 - **A kind of selection tag.** Add one row to `TAG_KINDS` in `session.js` that tells whether the item still exists.
 - **A file action.** Add one function to `fileActions.js` that reads or writes through `format/` and changes the document through `edit` or `replace`. Return the status message.

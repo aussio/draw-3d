@@ -52,11 +52,17 @@ export function createFileActions({ document, session, fileIO, library, now = ()
 
   // Adds the objects of a file to the scene, as one undo step. Dropping a
   // file and adding a tile both come here. The file's view is ignored.
-  // `offset` moves every new object, in meters.
-  function insertText(text, name, offset) {
+  // `offset` moves every new object, in meters. The new objects come in as
+  // their own closed objects: nothing opens, and nothing joins the open
+  // object. With `objectName`, new objects that have no name take it.
+  function insertText(text, name, offset, objectName = null) {
     const data = readSceneText(text);
     if (!data.scene) return `Could not add ${name}: ${data.problem}`;
-    const added = document.edit(`Add ${name}`, (scene) => insertSceneData(scene, { model: data.scene.model, offset }));
+    const added = document.edit(`Add ${name}`, (scene) => {
+      const inserted = insertSceneData(scene, { model: data.scene.model, offset });
+      if (objectName) nameObjects(scene, inserted.objectIds, objectName);
+      return inserted;
+    });
     if (!added) return `Could not add ${name}: ${document.status.message}`;
     return `Added ${name}.`;
   }
@@ -96,10 +102,18 @@ export function createFileActions({ document, session, fileIO, library, now = ()
   async function addTile(tileId, offset) {
     const tile = await library.get(tileId);
     if (!tile) return 'That tile is no longer in the library.';
-    return insertText(tile.file, tile.name, offset);
+    return insertText(tile.file, tile.name, offset, tile.name);
   }
 
   return { sceneText, save, openText, open, insertText, tileText, startSaveFrame, cancelSaveFrame, saveTile, addTile };
+}
+
+// A tile's objects take the tile's name when they have none, so a snap to
+// one of them reads "point · Table".
+function nameObjects(scene, objectIds, name) {
+  for (const objectId of objectIds) {
+    if (!scene.object(objectId).name) scene.updateObject(objectId, { name });
+  }
 }
 
 // { scene } from the text, or { problem } with the reader's message.

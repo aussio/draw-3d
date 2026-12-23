@@ -5,6 +5,7 @@ import Module from 'manifold-3d';
 import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
 import { createDocument } from './app/document.js';
 import { createFileActions } from './app/fileActions.js';
+import { createObjectActions } from './app/objectActions.js';
 import { createSession } from './app/session.js';
 import { createFileIO, readFile } from './storage/fileIO.js';
 import { createLibraryDB } from './storage/libraryDB.js';
@@ -15,6 +16,9 @@ import { createViewport } from './query/viewport.js';
 import { createPicking } from './query/picking.js';
 import { createSnapping } from './query/snapping.js';
 import { createDrawTool } from './tools/drawTool.js';
+import { createSelectTool } from './tools/selectTool.js';
+import { createMoveTool } from './tools/moveTool.js';
+import { createEraseTool } from './tools/eraseTool.js';
 import { createCutTool } from './tools/cutTool.js';
 import { readPalette } from './view/palette.js';
 import { createStage } from './view/stage.js';
@@ -24,6 +28,7 @@ import { createCutPreview } from './view/cutPreview.js';
 import { createPointer, isTextField } from './input/pointer.js';
 import { command, findCommand, settingValueAfter } from './ui/commands.js';
 import { createLibraryPanel, createTileList } from './ui/libraryPanel.js';
+import { createObjectBar } from './ui/objectBar.js';
 import { createPanel } from './ui/panel.js';
 import { createStatus, sceneCounts } from './ui/status.js';
 import { createTooltips } from './ui/tooltips.js';
@@ -57,6 +62,7 @@ const fileIO = createFileIO({ page });
 // The library opens its database on first use.
 const library = createLibraryDB();
 const fileActions = createFileActions({ document: doc, session, fileIO, library });
+const objectActions = createObjectActions({ document: doc, session });
 const meshCache = createMeshCache({ shapeVersion: doc.shapeVersion });
 const cutPlans = createCutPlans({ doc, loadManifold });
 
@@ -96,12 +102,15 @@ const cutPreview = createCutPreview({ stage, palette, document: doc, session, cu
 
 // --- tools and input ------------------------------------------------------------
 
-// Select, Move and Erase come back in a later step. Until then any other
-// tool setting falls back to Draw. Every tool gets the same context; Cut
-// also gets the cut plans.
+// Every tool gets the same context; Cut also gets the cut plans.
 const toolContext = { document: doc, session, viewport, picking, snapping };
-const tools = { draw: createDrawTool(toolContext) };
-tools.cut = createCutTool({ ...toolContext, cutPlans });
+const tools = {
+  draw: createDrawTool(toolContext),
+  select: createSelectTool(toolContext),
+  move: createMoveTool(toolContext),
+  cut: createCutTool({ ...toolContext, cutPlans }),
+  erase: createEraseTool(toolContext),
+};
 let activeTool = null;
 
 function currentTool() {
@@ -142,6 +151,7 @@ const libraryPanel = createLibraryPanel({
   onCommand: run,
   showMessage: status.showMessage,
 });
+const objectBar = createObjectBar({ page, parent: page.body, document: doc, session, viewport, onCommand: run });
 
 function changeSetting(name, value) {
   try {
@@ -182,7 +192,19 @@ const ACTIONS = {
   saveTile: () => libraryPanel.saveTile(),
   closeSaveFrame: () => fileActions.cancelSaveFrame(),
   escape: () => (session.saveFrame ? fileActions.cancelSaveFrame() : pointer.escape()),
+  // The object actions. Join, Separate and Make new object are edits, so
+  // the line or drag the pen is making stops first.
+  done: () => status.showMessage(objectActions.done()),
+  newObject: () => status.showMessage(objectActions.newObject()),
+  join: () => objectEdit(objectActions.join),
+  separate: () => objectEdit(objectActions.separate),
+  makeNewObject: () => objectEdit(objectActions.makeNewObject),
 };
+
+function objectEdit(action) {
+  pointer.cancel();
+  status.showMessage(action());
+}
 
 function run(name) {
   const row = command(name);
@@ -228,24 +250,31 @@ view.addEventListener('keydown', (keyEvent) => {
 doc.onChanged(() => {
   sceneView.rebuild();
   cutPreview.rebuild();
+  objectBar.sync();
   status.setCounts(sceneCounts(doc.scene, doc.cuts()));
   if (doc.status.message) status.showMessage(doc.status.message);
   pointer.replay();
 });
 
-// Show faces and the save frame decide what the 3D scene shows, so a
-// change to either rebuilds it. While the frame is up, the grid and the
-// axis lines hide and a plain drag turns the view.
+// Show faces, the selection, the open object and the save frame decide what
+// the 3D scene shows, so a change to any of them rebuilds it. While the frame is up, the
+// grid and the axis lines hide and a plain drag turns the view.
 let shownFaces = session.settings.showFaces;
+let shownSelection = session.selection;
 let shownFrame = session.saveFrame;
+let shownOpenObject = session.openObjectId;
 session.onChanged(() => {
   panel.sync();
   libraryPanel.sync();
+  objectBar.sync();
   stage.setGridSize(session.settings.gridSize);
   const frameChanged = session.saveFrame !== shownFrame;
-  if (session.settings.showFaces !== shownFaces || frameChanged) {
+  const openChanged = session.openObjectId !== shownOpenObject;
+  if (session.settings.showFaces !== shownFaces || session.selection !== shownSelection || frameChanged || openChanged) {
     shownFaces = session.settings.showFaces;
+    shownSelection = session.selection;
     shownFrame = session.saveFrame;
+    shownOpenObject = session.openObjectId;
     sceneView.rebuild();
   }
   if (frameChanged) {
@@ -262,6 +291,7 @@ stage.onFrame(() => {
   const feedback = currentTool().feedback();
   sceneView.frame(pointer.hoverScreen);
   cutPreview.frame(feedback.highlight ?? []);
+  objectBar.frame();
   overlay.draw(feedback, { gridSize: session.settings.gridSize, hideMarkers: pointer.orbiting });
   status.setLiveText(feedback.status ?? '');
   status.render();
@@ -299,6 +329,7 @@ view.addEventListener('drop', async (dragEvent) => {
 // --- start-up -------------------------------------------------------------------
 
 panel.sync();
+objectBar.sync();
 sceneView.rebuild();
 cutPreview.rebuild();
 status.setCounts(sceneCounts(doc.scene, doc.cuts()));
@@ -321,4 +352,4 @@ async function openStartScene() {
   }
 }
 
-createDebug({ view, doc, session, fileActions, libraryPanel, viewport, picking, snapping, cutPlans, currentTool, run, openText, ready: openStartScene() });
+createDebug({ view, doc, session, fileActions, objectActions, libraryPanel, viewport, picking, snapping, cutPlans, currentTool, run, openText, ready: openStartScene() });

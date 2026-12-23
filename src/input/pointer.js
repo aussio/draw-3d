@@ -16,7 +16,9 @@ const NOT_TEXT_INPUTS = Object.freeze(['checkbox', 'range', 'radio']);
 //   pressed   whether the pen is down
 //   keys      { shift, alt, meta, control }
 //   settings  the frozen settings at the time of the event
-export function toolEvent({ screen, samples = [screen], pressed, keys = {}, settings }) {
+//   time      when it happened, in milliseconds, so a tool can tell a
+//             double-tap. It defaults to now.
+export function toolEvent({ screen, samples = [screen], pressed, keys = {}, settings, time = globalThis.performance.now() }) {
   const { shift = false, alt = false, meta = false, control = false } = keys;
   return Object.freeze({
     screen: Object.freeze([...screen]),
@@ -24,6 +26,7 @@ export function toolEvent({ screen, samples = [screen], pressed, keys = {}, sett
     pressed,
     keys: Object.freeze({ shift, alt, meta, control }),
     settings,
+    time,
   });
 }
 
@@ -65,7 +68,7 @@ export function createPointer({ element, view, currentTool, session, orbit, afte
     const screen = screenOf(pointerEvent);
     const samples = coalesced.length ? coalesced.map(screenOf) : [screen];
     shiftHeld = pointerEvent.shiftKey;
-    return toolEvent({ screen, samples, pressed: isPressed, keys: keysOf(pointerEvent), settings: session.settings });
+    return toolEvent({ screen, samples, pressed: isPressed, keys: keysOf(pointerEvent), settings: session.settings, time: pointerEvent.timeStamp });
   }
 
   function keysOf(event) {

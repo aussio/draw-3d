@@ -88,6 +88,17 @@ describe('the tile list', () => {
     expect(document.toData()).toEqual(before);
   });
 
+  it('with a selection, the frame goes around only the object that holds it', () => {
+    const { document, session, fileActions, tileList } = setUp();
+    fileActions.openText(shapeFileText('box.json'), 'box.json');
+    fileActions.insertText(shapeFileText('box.json'), 'box.json', BOX_BESIDE_OFFSET);
+    const second = document.scene.objects()[1];
+    const [piece] = document.scene.shapeOfObject(second.id).connectedPieces();
+    session.setSelection([{ objectId: second.id, kind: 'point', id: piece.pointIds[0] }]);
+    expect(tileList.startSaveFrame()).toBeNull();
+    expect(session.saveFrame.objectIds).toEqual([second.id]);
+  });
+
   it('a tile with a blank name gets the default name, and the list reloads', async () => {
     const { session, fileActions, tileList } = setUp();
     fileActions.openText(shapeFileText('box.json'), 'box.json');

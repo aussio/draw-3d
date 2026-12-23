@@ -8,14 +8,14 @@
 //   key      'd', 'escape', 'mod+z' or 'shift+mod+z'. 'mod' is ⌘ on a Mac and
 //            Ctrl elsewhere. null for a row with no key.
 //   group    the panel section the button sits in, or null for a key only.
-//            The library panel builds the 'saveFrame' buttons.
+//            The library panel builds the 'saveFrame' buttons, and the
+//            object bar builds the 'objectBar' and 'looseLine' buttons.
 //   whileTyping  true when the key still runs while the user types in a
 //            text box, such as the library's name box. Other keys type.
 //   setting  the setting the row changes. With `value`, the row sets that
 //            value; pressing it again goes back to `backTo` if the row has
 //            one. Without `value`, the row turns a true or false setting
 //            over.
-// The rows for Select, Move and Erase come with their steps.
 
 export const COMMANDS = deepFreeze([
   // --- tools ---
@@ -29,6 +29,25 @@ export const COMMANDS = deepFreeze([
     tooltip: 'Drag to draw a line. Start on the grid or on a point. End on a point to join the two lines.',
   },
   {
+    name: 'selectTool',
+    label: 'Select',
+    key: 's',
+    group: 'tool',
+    setting: 'tool',
+    value: 'select',
+    tooltip:
+      'Tap a point, line or face to select the whole shape. Double-tap an object to open it, so new lines go into it. Tap empty space to select nothing and close the open object. Esc selects nothing.',
+  },
+  {
+    name: 'moveTool',
+    label: 'Move',
+    key: 'v',
+    group: 'tool',
+    setting: 'tool',
+    value: 'move',
+    tooltip: 'Drag a point to move it. Lines and faces that use the point bend with it. Drop it on another point to join the two points.',
+  },
+  {
     name: 'cutTool',
     label: 'Cut',
     key: 'c',
@@ -37,6 +56,15 @@ export const COMMANDS = deepFreeze([
     value: 'cut',
     tooltip:
       'Draw cut lines on the faces of a closed shape. When they close off an area of a face, a pink preview cuts straight through. Lines on another side narrow the cut down. Tap the pink part to cut.',
+  },
+  {
+    name: 'eraseTool',
+    label: 'Erase',
+    key: 'e',
+    group: 'tool',
+    setting: 'tool',
+    value: 'erase',
+    tooltip: 'Tap or scrub over lines and points to erase them.',
   },
 
   // --- line direction ---
@@ -135,6 +163,43 @@ export const COMMANDS = deepFreeze([
     tooltip: 'Draw three lines out of one corner and the rest of the box finishes itself. The new lines copy the wobble of the three you drew.',
   },
 
+  // --- objects ---
+  {
+    name: 'join',
+    label: 'Join',
+    key: 'j',
+    group: 'objects',
+    tooltip: 'Join the objects that hold the selection into one object. Points that sit on top of each other become one point.',
+  },
+  {
+    name: 'separate',
+    label: 'Separate',
+    key: null,
+    group: 'objects',
+    tooltip: 'Split the open object, or the selected object, into one object for each piece that does not touch the rest.',
+  },
+  {
+    name: 'done',
+    label: 'Done',
+    key: null,
+    group: 'objectBar',
+    tooltip: 'Close the open object. Its points stop joining new lines.',
+  },
+  {
+    name: 'newObject',
+    label: 'New object',
+    key: null,
+    group: 'objectBar',
+    tooltip: 'Close the open object. The next line you draw starts a new object.',
+  },
+  {
+    name: 'makeNewObject',
+    label: 'Make new object',
+    key: null,
+    group: 'looseLine',
+    tooltip: 'This line touches nothing else in the object. Move it into an object of its own. Undo puts it back.',
+  },
+
   // --- view ---
   { name: 'view3d', label: '3D', key: '1', group: 'view', tooltip: 'Look at the shape from an angle.' },
   { name: 'viewFront', label: 'Front', key: '2', group: 'view', tooltip: 'Look straight at the front.' },
@@ -192,7 +257,7 @@ export const COMMANDS = deepFreeze([
     key: 'escape',
     group: null,
     whileTyping: true,
-    tooltip: 'Stop the line you are drawing, or close the save frame.',
+    tooltip: 'Stop the line or the drag you are making, select nothing, or close the save frame.',
   },
 ]);
 

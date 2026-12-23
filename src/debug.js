@@ -9,6 +9,7 @@ import { sceneCounts } from './ui/status.js';
 //   doc          the document from app/document.js
 //   session      from app/session.js
 //   fileActions  from app/fileActions.js
+//   objectActions from app/objectActions.js
 //   libraryPanel from ui/libraryPanel.js, for the library tiles
 //   viewport, picking, snapping  from query/
 //   cutPlans     from cut/cutPlans.js; `cutPlans.find()` waits for Manifold
@@ -16,7 +17,7 @@ import { sceneCounts } from './ui/status.js';
 //   run          runs a command from ui/commands.js by name
 //   openText     opens scene file text as Open file does, camera included
 //   ready        a promise that settles once ?scene= has loaded
-export function createDebug({ view, doc, session, fileActions, libraryPanel, viewport, picking, snapping, cutPlans, currentTool, run, openText, ready }) {
+export function createDebug({ view, doc, session, fileActions, objectActions, libraryPanel, viewport, picking, snapping, cutPlans, currentTool, run, openText, ready }) {
   // Draws with the active tool along screen points [[x, y], ...], as a pen
   // drag would: down at the first, a move to each, and up at the last.
   // `keys` is { shift, alt, meta, control }. It returns the tool's feedback
@@ -35,6 +36,7 @@ export function createDebug({ view, doc, session, fileActions, libraryPanel, vie
     doc,
     session,
     fileActions,
+    objectActions,
     libraryPanel,
     viewport,
     picking,

@@ -21,6 +21,12 @@
   --near-ring: rgba(247, 107, 21, 0.9);
   --near-dot: rgba(247, 107, 21, 0.75);
   --label-text: #ffffff;
+  --selected: #e8590c;
+  --selected-face: #f7d9a0;
+  --line-up: #8a857b;
+  --open-box: #8a857b;
+  --faded-line: #b5afa3;
+  --faded-face: #f6e7c4;
   --cut: #d6409f;
 }
 
@@ -486,6 +492,48 @@ body.library-open #libraryTab {
 
 .sf-save:hover {
   background: #45413a;
+}
+
+/* The object bar: the open object's name, with Done and New object. Built by
+   src/ui/objectBar.js. */
+#objectBar {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px dashed var(--open-box);
+  border-radius: 12px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+  transform: translateX(-50%);
+}
+
+#objectBar[hidden],
+#looseLineButton[hidden] {
+  display: none;
+}
+
+.ob-text {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The small button next to a new line that touches nothing else in the open
+   object. It follows the line on screen. */
+#looseLineButton {
+  position: fixed;
+  z-index: 10;
+  padding: 3px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  background: #fff;
+  border: 1px solid var(--open-box);
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
 /* While saving, the pen hint markers are not shown. */

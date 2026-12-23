@@ -6,8 +6,12 @@ Imports from: `query/`, `cut/`, `doc/` and `core/`, and math types from Three.js
 
 | File | Job |
 |---|---|
-| `lineDrag.js` | A line from a fixed start to a snapped end: the axis lock, auto direction, the drawing plane and the pen path for a stroke. Draw uses it, and Cut and Move will too. |
-| `drawTool.js` | The Draw tool. Press on the ground or a point, drag, and let go to add the line in one undo step. |
+| `lineDrag.js` | A line from a fixed start to a snapped end: the axis lock, auto direction, the drawing plane and the pen path for a stroke. Draw, Move and Cut use it. Cut passes the face's normal to `strokePath`, so a cut line's wobble lies on its face. |
+| `snapFeedback.js` | The feedback that Draw and Move share: the marker for each snap, the status text for a drag, and whether the end lands on a point. A point that the line joins reads "point" in orange. A point of another object reads "point · Table" in grey, because the line only lines up with it. |
+| `drawTool.js` | The Draw tool. Press on the ground or a point, drag, and let go to add the line in one undo step. Each line goes into the open object, and its ends join only points of that object. With nothing open, the line makes a new object and opens it. A line that touches nothing else in the open object becomes the session's loose line, for the "Make new object" button. |
+| `selectTool.js` | The Select tool. Tap a point, line or face to select the whole connected piece it belongs to. Double-tap an object to open it. Tap empty space to select nothing and close the open object. Escape selects nothing. The selection lives in the session as tags. |
+| `moveTool.js` | The Move tool. Press on a point and drag it. Lines and faces that use the point bend with it. Let go on another point of the same object to join the two points. One drag is one undo step, and Escape puts the point back. |
+| `eraseTool.js` | The Erase tool. Tap or scrub over points and lines to erase them. One scrub is one undo step. |
 | `cutTool.js` | The Cut tool. A drag that starts on a face, a line or the end of a cut line adds a cut line in world space. A tap on a pink cut plan applies it with `cutEdit`. `clear` removes every cut line. It also gets `cutPlans` from `cut/cutPlans.js`, and its feedback `highlight` holds the cut plan under the pen. |
 
 ## The tool interface
@@ -19,9 +23,9 @@ Imports from: `query/`, `cut/`, `doc/` and `core/`, and math types from Three.js
 ```
 
 - `start` and `stop` run when the tool becomes active or stops being active. Both are optional.
-- An event is `{ screen, samples, pressed, keys: { shift, alt, meta, control }, settings }` from `input/pointer.js`. `settings` is the frozen session settings at that moment.
+- An event is `{ screen, samples, pressed, keys: { shift, alt, meta, control }, settings, time }` from `input/pointer.js`. `settings` is the frozen session settings at that moment. `time` is in milliseconds, so Select can tell a double-tap.
 - `cancel` drops the drag and never edits. Escape, pointercancel, a tool switch, Open, undo and redo call it. `clear` runs for Escape when no drag is going.
-- `feedback()` returns `{ lines, plane, markers, highlight, status, cursor }` in world space. `lines` is a list of `{ points, style }`, where style is `x`, `y`, `z`, `free`, `point`, `cut`, `ink` or `guide`. `plane` is the drawing plane from `lineDrag.plane()` or null. `markers` is a list of `{ position, kind, label?, radius? }`, where kind is `snapped`, `free` or `near`. `status` is the live text for the status line.
+- `feedback()` returns `{ lines, plane, markers, highlight, status, cursor }` in world space. `lines` is a list of `{ points, style }`, where style is `x`, `y`, `z`, `free`, `point`, `cut`, `ink` or `guide`. `plane` is the drawing plane from `lineDrag.plane()` or null. `markers` is a list of `{ position, kind, label?, radius?, tone? }`, where kind is `snapped`, `free` or `near`. Tone `lineUp` draws a snapped marker in grey. `status` is the live text for the status line.
 
 ## How to add
 

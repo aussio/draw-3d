@@ -175,3 +175,22 @@ describe('following the document', () => {
     expect(notices).toBe(0);
   });
 });
+
+describe('the loose line', () => {
+  it('goes with the next document change, a change of the open object or a file view', () => {
+    const { document, session } = setUp();
+    const line = { objectId: BOX_OBJECT, edgeId: BOX_LINE };
+    session.setOpenObject(BOX_OBJECT);
+    session.setLooseLine(line);
+    expect(session.looseLine).toEqual(line);
+    expect(Object.isFrozen(session.looseLine)).toBe(true);
+    document.edit('Erase', (scene) => erase(scene, { objectId: BOX_OBJECT, edgeIds: [BOX_LINE] }));
+    expect(session.looseLine).toBeNull();
+    session.setLooseLine(line);
+    session.setOpenObject(null);
+    expect(session.looseLine).toBeNull();
+    session.setLooseLine(line);
+    session.applyFileView(null);
+    expect(session.looseLine).toBeNull();
+  });
+});

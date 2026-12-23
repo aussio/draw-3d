@@ -28,20 +28,24 @@ describe('command table', () => {
     }
   });
 
-  it('has the old key C for Cut, and no buttons or keys for the tools that come back later', () => {
+  it('has the old keys for Select, Move, Cut and Erase', () => {
     const toolValues = COMMANDS.filter((row) => row.setting === 'tool').map((row) => row.value);
-    expect(toolValues).toEqual(['draw', 'cut']);
-    expect(findCommand(press('c')).name).toBe('cutTool');
-    for (const key of ['s', 'v', 'e']) expect(findCommand(press(key)), key).toBeNull();
+    expect(toolValues).toEqual(['draw', 'select', 'move', 'cut', 'erase']);
+    expect(['s', 'v', 'c', 'e'].map((key) => findCommand(press(key)).name)).toEqual(['selectTool', 'moveTool', 'cutTool', 'eraseTool']);
   });
 
-  it('cannot be changed', () => {
+  it('has J for Join, and no key for the other object rows', () => {
+    expect(findCommand(press('j')).name).toBe('join');
+    expect(['separate', 'done', 'newObject', 'makeNewObject'].map((name) => command(name).key)).toEqual([null, null, null, null]);
+  });
+
+    it('cannot be changed', () => {
     expect(Object.isFrozen(COMMANDS)).toBe(true);
     expect(Object.isFrozen(COMMANDS[0])).toBe(true);
   });
 
   it('throws for a command that does not exist', () => {
-    expect(() => command('selectTool')).toThrow('selectTool');
+    expect(() => command('noSuchTool')).toThrow('noSuchTool');
   });
 });
 

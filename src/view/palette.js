@@ -24,6 +24,12 @@ const COLOR_VARIABLES = Object.freeze({
   nearRing: '--near-ring',
   nearDot: '--near-dot',
   labelText: '--label-text',
+  selected: '--selected',
+  selectedFace: '--selected-face',
+  lineUp: '--line-up',
+  openBox: '--open-box',
+  fadedLine: '--faded-line',
+  fadedFace: '--faded-face',
   cut: '--cut',
 });
 

@@ -1,31 +1,23 @@
 // The Draw tool: press on the ground or on a point, drag out a line, let go
 // to add it. The live line is feedback; only letting go edits the document.
+// Every line goes into the open object, and its ends join only points of
+// that object. Other objects are solid: a line can start on, end on and line
+// up with their points, but never joins them. With no object open, the line
+// makes a new object, which then opens.
 import { curves } from '../core/curves.js';
 import { strokeFromWorldPoints } from '../core/strokeFit.js';
 import { createScene } from '../doc/scene.js';
 import { boxFromThreeLines, drawLine } from '../doc/edits.js';
 import { createLineDrag } from './lineDrag.js';
+import { dragStatus, goesToPoint, joinsOnly, snapMarkers } from './snapFeedback.js';
 
 // A new line starts on the ground: the plane y = 0.
 const GROUND = Object.freeze({ origin: Object.freeze([0, 0, 0]), normal: Object.freeze([0, 1, 0]) });
 // A straight line needs only its two ends.
 const STRAIGHT_SEGMENTS = 1;
-// Line lengths in the status line show this many decimals, as in the old app.
-const LENGTH_DECIMALS = 2;
 
 const DRAW_LABEL = 'Draw line';
 const BOX_LABEL = 'Finished the box from three lines';
-
-// The small label next to a snapped marker, by snap kind.
-const SNAP_LABELS = Object.freeze({ point: 'point', grid: 'grid', align: 'level', line: 'on line' });
-// The end of the status line, by snap kind.
-const SNAP_TEXTS = Object.freeze({
-  point: 'joined to a point',
-  align: 'level with another point',
-  grid: 'on the grid',
-  line: 'on a line',
-});
-const NO_SNAP_TEXT = 'no snapping';
 
 const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [], highlight: [], status: '', cursor: 'crosshair' });
 
@@ -40,7 +32,7 @@ export function createDrawTool({ document, session, viewport, snapping }) {
   let settings = session.settings;
 
   function snapStart(event) {
-    return snapping.snap(event.screen, { settings: event.settings, guide: GROUND, noSnap: event.keys.shift });
+    return snapping.snap(event.screen, { settings: event.settings, guide: GROUND, noSnap: event.keys.shift, preferObjectId: session.openObjectId });
   }
 
   function down(event) {
@@ -48,7 +40,7 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     if (drag) return;
     const start = snapStart(event);
     hover = start;
-    if (start) drag = createLineDrag({ viewport, snapping, start, downAt: event.screen });
+    if (start) drag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: { preferObjectId: session.openObjectId } });
   }
 
   function move(event) {
@@ -71,25 +63,47 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     hover = null;
   }
 
+  // The "Make new object" button belongs to Draw, so it goes with the tool.
+  function stop() {
+    cancel();
+    if (session.looseLine) session.setLooseLine(null);
+  }
+
   // --- the edit ---------------------------------------------------------------
 
   // Adds the dragged line as one undo step. With box from three lines on, the
-  // same step also finishes a box at either end of the line.
+  // same step also finishes a box at either end of the line. A line that
+  // made a new object opens it. A line that touched nothing in the open
+  // object offers the "Make new object" button. Neither is part of the undo
+  // step: the session holds both, and undo leaves the session alone.
   function addLine(finished, lineSettings) {
     const request = lineRequest(finished, lineSettings);
     const makesBox = lineSettings.boxFromThreeLines && wouldMakeBox(request, lineSettings.patchDetail);
-    document.edit(makesBox ? BOX_LABEL : DRAW_LABEL, (scene) => {
+    const added = document.edit(makesBox ? BOX_LABEL : DRAW_LABEL, (scene) => {
+      const firstNewId = request.objectId === null ? null : scene.shapeOfObject(request.objectId).nextId;
       const drawn = drawLine(scene, request);
       if (drawn && makesBox) finishBox(scene, drawn, lineSettings.patchDetail);
-      return drawn;
+      return drawn && { drawn, loose: !makesBox && firstNewId !== null && touchesNothing(scene, drawn, firstNewId) };
     });
+    if (!added) return;
+    if (request.objectId === null) session.setOpenObject(added.drawn.objectId);
+    else if (added.loose) session.setLooseLine(added.drawn);
   }
 
-  // The drawLine arguments, in the target object's space.
+  // Whether a new line and both its points are new, so the line touches
+  // nothing that the object held before. The object must hold more than the
+  // line, or there is nothing to move it away from.
+  function touchesNothing(scene, { objectId, edgeId }, firstNewId) {
+    const shape = scene.shapeOfObject(objectId);
+    const edge = shape.edge(edgeId);
+    return edgeId >= firstNewId && edge.a >= firstNewId && edge.b >= firstNewId && shape.points().some((point) => point.id < firstNewId);
+  }
+
+  // The drawLine arguments, in the open object's space.
   function lineRequest(finished, lineSettings) {
     const scene = document.scene;
     const { start, end } = finished;
-    const objectId = targetObject(scene, start, end);
+    const objectId = session.openObjectId;
     const space = objectId === null ? null : scene.space(objectId);
     const toObject = (position) => (space ? space.toObject(position) : [...position]);
     const startEnd = lineEnd(start, objectId, toObject);
@@ -99,15 +113,8 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     return { objectId, start: startEnd, end: endEnd, curve, segments, detail: lineSettings.patchDetail };
   }
 
-  // The object a new line goes into: the object of a point it joins, else the
-  // open object, else the first object, else a new one (null).
-  function targetObject(scene, start, end) {
-    const joined = start.point?.objectId ?? end.point?.objectId;
-    if (joined !== undefined) return joined;
-    if (session.openObjectId !== null) return session.openObjectId;
-    return scene.objects().find((object) => object.shape !== null)?.id ?? null;
-  }
-
+  // An end on a point of the open object joins it. An end anywhere else,
+  // including on a point of another object, is a new position.
   function lineEnd(snapped, objectId, toObject) {
     if (snapped.point && snapped.point.objectId === objectId) return { pointId: snapped.point.id };
     return { position: toObject(snapped.position) };
@@ -145,7 +152,12 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     if (drag?.end) return dragFeedback(drag);
     const shown = drag ? drag.start : hover;
     if (!shown) return EMPTY_FEEDBACK;
-    return { ...EMPTY_FEEDBACK, markers: snapMarkers(shown) };
+    return { ...EMPTY_FEEDBACK, markers: snapMarkers(shown, joins()) };
+  }
+
+  // For the snap labels: the line joins only points of the open object.
+  function joins() {
+    return joinsOnly(document.scene, session.openObjectId);
   }
 
   function dragFeedback(current) {
@@ -155,9 +167,9 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     return {
       lines,
       plane: settings.showDrawingPlane ? current.plane() : null,
-      markers: snapMarkers(end),
+      markers: snapMarkers(end, joins()),
       highlight: [],
-      status: statusText(start, end),
+      status: dragStatus('Line', start, end, settings.lineDirection, joins()),
       cursor: 'crosshair',
     };
   }
@@ -172,30 +184,10 @@ export function createDrawTool({ document, session, viewport, snapping }) {
   }
 
   function lineStyle(end) {
-    if (end.snap === 'point' && settings.lineDirection === 'auto') return 'point';
+    if (goesToPoint(end, settings.lineDirection)) return 'point';
     return end.axis ?? 'free';
   }
 
-  // A marker where the line starts or ends, and the dashed ring of a target
-  // that is close but not in reach yet.
-  function snapMarkers(snapped) {
-    const markers = [];
-    if (snapped.near) markers.push({ position: snapped.near.position, kind: 'near', radius: snapped.near.radius });
-    if (snapped.snap) markers.push({ position: snapped.position, kind: 'snapped', label: SNAP_LABELS[snapped.snap] });
-    else markers.push({ position: snapped.position, kind: 'free' });
-    return markers;
-  }
-
-  function statusText(start, end) {
-    const toPoint = end.snap === 'point' && settings.lineDirection === 'auto';
-    const direction = toPoint ? 'to a point' : end.axis ? `along ${end.axis.toUpperCase()}` : 'freely';
-    const length = distance(start.position, end.position).toFixed(LENGTH_DECIMALS);
-    return `Line ${direction} · ${length} long · ${SNAP_TEXTS[end.snap] ?? NO_SNAP_TEXT}`;
-  }
-
-  return { name: 'draw', start: cancel, stop: cancel, down, move, up, cancel, clear: cancel, feedback };
+  return { name: 'draw', start: cancel, stop, down, move, up, cancel, clear: cancel, feedback };
 }
 
-function distance(first, second) {
-  return Math.hypot(...first.map((value, axis) => value - second[axis]));
-}
