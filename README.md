@@ -22,6 +22,7 @@ npm run dev
 - Turn the view: hold Space and drag, or right-drag. Zoom: scroll or pinch.
 - Undo: ⌘Z. Save to library: ⌘S.
 - Save file / Open file: share a scene as a .json file (shape, settings and camera).
+- The panel settings are remembered in your browser, so a reload keeps them.
 
 ## License
 

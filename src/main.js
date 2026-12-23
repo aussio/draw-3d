@@ -29,6 +29,44 @@ const settings = {
   showPlane: true, // light grid on the plane the line is drawn in
 };
 
+// The settings are kept in the browser (localStorage), so a reload brings
+// the panel back the way you left it. A saved value is only used if it is
+// one the panel could have set; anything else keeps the default.
+const SETTINGS_KEY = 'lineCube.settings';
+const SETTING_CHOICES = {
+  tool: ['draw', 'select', 'move', 'cut', 'erase'],
+  axisMode: ['auto', 'x', 'y', 'z', 'free'],
+  grid: [0.25, 0.5, 1],
+};
+const SETTING_RANGES = { snapRadius: [0, 30], wobble: [0, 2] };
+
+function validSetting(key, value) {
+  if (!Object.hasOwn(settings, key) || typeof value !== typeof settings[key]) return false;
+  if (SETTING_CHOICES[key]) return SETTING_CHOICES[key].includes(value);
+  if (SETTING_RANGES[key]) return Number.isFinite(value) && value >= SETTING_RANGES[key][0] && value <= SETTING_RANGES[key][1];
+  return true;
+}
+
+function loadSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+    if (!saved || typeof saved !== 'object') return;
+    for (const [key, value] of Object.entries(saved)) if (validSetting(key, value)) settings[key] = value;
+  } catch {
+    // Unreadable or blocked storage: keep the defaults.
+  }
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Storage full or blocked: the settings still work, they just won't last.
+  }
+}
+
+loadSettings();
+
 const COLORS = {
   edge: 0x23211d,
   axis: [0xe5484d, 0x30a46c, 0x3e63dd],
@@ -942,6 +980,7 @@ function syncUI() {
 
 function set(key, value) {
   settings[key] = value;
+  saveSettings();
   if (key === 'tool') {
     selectTool.clear();
     hoverMarker.visible = false;
