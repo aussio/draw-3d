@@ -77,7 +77,7 @@ core/         (numbers, curves, flat geometry, settings schema)
 If a lower layer needs something that a higher layer owns, `main.js` passes it in as a plain object or function. Three things work this way:
 
 - The viewport, which `view/stage.js` fills in for picking, snapping and the tools.
-- The camera helper, with `setPreset`, `setOrbitEnabled` and `takePicture(objectIds)`, for the panel buttons, input and the library.
+- The camera helper, with `setPreset`, `setOrbitEnabled` and `takePicture(square)` (a picture of the square on screen that the user lined up), for the panel buttons, input and the library.
 - The Manifold loader, for `cut/`, so tests in Node can load it.
 
 ### core/: pure math and plain data
