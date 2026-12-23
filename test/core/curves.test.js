@@ -58,6 +58,15 @@ describe('line', () => {
     samples.forEach((sample) => expectPoint(sample.point, line.pointAt(curve, A, B, sample.t)));
   });
 
+  it('ends its samples exactly on both points', () => {
+    // 0.2 + (0.9 - 0.2) is 0.8999999999999999 in floating point.
+    const start = [0.2, 0.2, 0.2];
+    const end = [0.9, 0.9, 0.9];
+    const samples = line.sample(curve, start, end, 3);
+    expect(samples[0].point).toEqual(start);
+    expect(samples[3].point).toEqual(end);
+  });
+
   it('finds the closest t', () => {
     expect(line.closestT(curve, A, B, [1.5, 3, 0])).toBeCloseTo(0.75);
   });

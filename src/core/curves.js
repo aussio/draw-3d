@@ -20,9 +20,14 @@ const line = {
     return mix(a, b, t);
   },
 
-  // Equal steps in t are equal steps in length on a straight line.
+  // Equal steps in t are equal steps in length on a straight line. The ends
+  // are exact, because a + (b - a) is not always b in floating point, and
+  // lines that meet at a point must share it bit for bit.
   sample(curve, a, b, segments) {
-    return evenTs(segments).map((t) => ({ t, point: mix(a, b, t) }));
+    const samples = evenTs(segments).map((t) => ({ t, point: mix(a, b, t) }));
+    samples[0] = { t: 0, point: [...a] };
+    samples[segments] = { t: 1, point: [...b] };
+    return samples;
   },
 
   piece() {
