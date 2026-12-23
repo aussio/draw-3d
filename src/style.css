@@ -218,7 +218,7 @@ kbd {
   color: #8a857b;
 }
 
-/* Shape library: a narrow column on the right edge (made in src/library.js, which comes back in a later step).
+/* Shape library: a narrow column on the right edge (made in src/ui/libraryPanel.js).
    It slides fully out to the right when hidden, leaving the small tab. */
 #library {
   --lib-width: 200px;

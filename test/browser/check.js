@@ -1,8 +1,10 @@
 // The browser check: runs in the app page through window.lineCube, on the
 // scene that ?scene=<file> opened. It checks the counts against the file,
-// draws a line, undoes and redoes it, then saves and opens the saved text
-// again. Each step is one row in STEPS, so a later step adds a row. See
-// README.md in this folder for how to run it.
+// draws a line, undoes and redoes it, saves and opens the saved text again,
+// then saves a library tile, adds it and undoes it. Each step is one row in
+// STEPS, so a later step adds a row. See README.md in this folder for how to
+// run it. The library steps write to the page's own library, so run the
+// check in a page with its own browser storage.
 
 // The line the check draws, on the ground, in meters. It sits off to the
 // side of every test shape and on grid points, so grid snapping keeps it.
@@ -21,6 +23,11 @@ export const STEPS = Object.freeze([
   { name: 'erase the line', skip: 'the Erase tool comes back in step 8' },
   { name: 'cut through a face', skip: 'the Cut tool comes back in step 9' },
   { name: 'save and open again', run: saveAndOpen },
+  { name: 'open the save frame', run: openSaveFrame },
+  { name: 'save a tile and list it', run: saveTile },
+  { name: 'add the tile', run: addTile },
+  { name: 'undo the tile', run: (check) => undoOrRedo(check, 'undo', check.drawnCounts) },
+  { name: 'delete the tile', run: deleteTile },
 ]);
 
 // Runs every step on the open scene. `fileText` is the text of the file
@@ -29,7 +36,7 @@ export const STEPS = Object.freeze([
 // rest are skipped, because they build on it.
 export async function runCheck(lineCube, fileText) {
   await lineCube.ready;
-  const check = { lineCube, fileCounts: countsInFile(JSON.parse(fileText)), drawnCounts: null };
+  const check = { lineCube, fileCounts: countsInFile(JSON.parse(fileText)), drawnCounts: null, tile: null };
   const steps = [];
   let failed = false;
   for (const step of STEPS) {
@@ -101,6 +108,55 @@ function saveAndOpen(check) {
   expectCounts(check, check.drawnCounts);
   const again = lineCube.sceneText();
   if (again !== text) throw new Error('saving the opened text gave different text');
+  return message;
+}
+
+// ⌘S puts the frame up around every object. The document stays whole, so
+// Save file (⇧⌘S) still writes the whole scene.
+async function openSaveFrame(check) {
+  const { lineCube } = check;
+  const before = lineCube.sceneText();
+  await lineCube.run('saveToLibrary');
+  const frame = lineCube.session.saveFrame;
+  const objectIds = lineCube.doc.scene.objects().map((object) => object.id);
+  if (!frame || frame.objectIds.join() !== objectIds.join()) throw new Error(`the frame holds ${JSON.stringify(frame)}, expected ${objectIds}`);
+  expectCounts(check, check.drawnCounts);
+  if (lineCube.sceneText() !== before) throw new Error('the save frame changed the scene text');
+  return `frame holds ${objectIds.join(', ')}`;
+}
+
+// Enter saves the tile with the default name and the picture in the frame.
+async function saveTile(check) {
+  const { lineCube } = check;
+  await lineCube.libraryPanel.loaded;
+  const tilesBefore = lineCube.libraryPanel.tiles.length;
+  const message = await lineCube.run('saveTile');
+  if (lineCube.session.saveFrame !== null) throw new Error(`the frame is still up: ${message}`);
+  const [tile] = lineCube.libraryPanel.tiles;
+  if (lineCube.libraryPanel.tiles.length !== tilesBefore + 1) throw new Error(`the list has ${lineCube.libraryPanel.tiles.length} tiles`);
+  if (!tile.thumb.startsWith('data:image/')) throw new Error('the tile has no picture');
+  const { cutLines, ...tileCounts } = countsInFile(JSON.parse(tile.file));
+  const { cutLines: drawnCutLines, ...drawnCounts } = check.drawnCounts;
+  if (JSON.stringify(tileCounts) !== JSON.stringify(drawnCounts) || cutLines) {
+    throw new Error(`the tile holds ${JSON.stringify(tileCounts)} and ${cutLines} cut lines, expected ${JSON.stringify(drawnCounts)} and none`);
+  }
+  check.tile = tile;
+  return message;
+}
+
+// Adding the tile copies every object beside the scene, and no cut lines.
+async function addTile(check) {
+  const message = await check.lineCube.libraryPanel.addTile(check.tile.id);
+  const drawn = check.drawnCounts;
+  expectCounts(check, { points: drawn.points * 2, lines: drawn.lines * 2, faces: drawn.faces * 2, cutLines: drawn.cutLines });
+  return message;
+}
+
+// Leaves the library as the check found it.
+async function deleteTile(check) {
+  const { libraryPanel } = check.lineCube;
+  const message = await libraryPanel.deleteTile(check.tile.id);
+  if (libraryPanel.tiles.some((tile) => tile.id === check.tile.id)) throw new Error('the tile is still in the list');
   return message;
 }
 

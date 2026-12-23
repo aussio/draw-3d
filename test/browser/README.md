@@ -8,13 +8,17 @@ For the shape that `?scene=` opened, the check runs these steps in order:
 2. Draw a line on the ground with a pen drag, through `lineCube.drag`.
 3. Undo it, then redo it.
 4. Save the scene to text, open that text again, and compare the counts. Saving the opened text must give the same text.
+5. Open the library save frame. The frame holds every object, and the counts and the scene text do not change.
+6. Save a tile and find it in the list. It has a picture, and its counts match the drawn scene.
+7. Add the tile. The counts double.
+8. Undo the tile in one step, then delete the tile.
 
 Erase and Cut are in the list as skipped steps until their tools come back.
 
 ## Run it
 
 1. Start a dev server on a free port from the repo folder, such as `npx vite --port 5186 --strictPort`.
-2. Open `http://localhost:5186/?scene=test/shapes/box.json` in a new browser page.
+2. Open `http://localhost:5186/?scene=test/shapes/box.json` in a new browser page. Use a page with its own browser storage, such as an isolated context, because the library steps write tiles to IndexedDB.
 3. In that page, run this in the console or through a browser tool:
 
    ```js
@@ -32,4 +36,4 @@ Add one row to `STEPS` in `check.js`: `{ name, run(check) }`. `run` throws on a 
 
 ## window.lineCube
 
-`src/debug.js` builds it. It holds `doc`, `session`, `fileActions`, `viewport`, `picking`, `snapping` and `ready`, a promise that settles after `?scene=` loads. It also has `tool()`, `counts()`, `sceneText()`, `openText(text, name)`, `run(commandName)`, `drag(screenPoints, keys)` and `toScreen(worldPoint)`.
+`src/debug.js` builds it. It holds `doc`, `session`, `fileActions`, `libraryPanel`, `viewport`, `picking`, `snapping` and `ready`, a promise that settles after `?scene=` loads. It also has `tool()`, `counts()`, `sceneText()`, `openText(text, name)`, `run(commandName)`, `drag(screenPoints, keys)` and `toScreen(worldPoint)`.

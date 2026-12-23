@@ -1,6 +1,6 @@
 // The stage: the renderer, the camera and its controls, the lights, the
-// ground grid and the axis lines. It fills in the viewport each frame and
-// keeps the session's camera in step with the view.
+// ground grid and the axis lines. It fills in the viewport each frame, keeps
+// the session's camera in step with the view, and takes the library picture.
 import { Color, DirectionalLight, GridHelper, HemisphereLight, Line, BufferGeometry, LineBasicMaterial, MOUSE, PerspectiveCamera, Scene, TOUCH, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
@@ -27,6 +27,12 @@ const AXIS_LINES = Object.freeze([
   { color: 'axisZ', from: [0, 0, -5], to: [0, 0, 5] },
 ]);
 const AXIS_LINE_OPACITY = 0.55;
+
+// A library picture: its width and height in pixels, and its image type and
+// quality, as in the old app.
+const PICTURE_SIZE = 384;
+const PICTURE_TYPE = 'image/jpeg';
+const PICTURE_QUALITY = 0.9;
 
 // The camera presets: the direction from the target to the camera. The
 // distance stays as it is. Top looks a hair off straight down, so the
@@ -55,9 +61,12 @@ export function createStage({ container, view, palette, session, viewport, onCam
   const camera = new PerspectiveCamera(FIELD_OF_VIEW, START_ASPECT, NEAR_PLANE, FAR_PLANE);
   const controls = createControls(camera, renderer.domElement);
   addLights(scene, palette);
-  addAxisLines(scene, palette);
+  const axisLines = addAxisLines(scene, palette);
   let grid = null;
   let gridSize = null;
+  // The grid and the axis lines hide while the library save frame is up, so
+  // the view looks like the picture.
+  let helpersVisible = true;
   let width = 0;
   let height = 0;
   const frameListeners = [];
@@ -75,7 +84,14 @@ export function createStage({ container, view, palette, session, viewport, onCam
     }
     grid = new GridHelper(GRID_WIDTH, Math.round(GRID_WIDTH / size), new Color(palette.gridMajor), new Color(palette.gridMinor));
     grid.position.y = -GRID_DROP;
+    grid.visible = helpersVisible;
     scene.add(grid);
+  }
+
+  function setHelpersVisible(visible) {
+    helpersVisible = visible;
+    grid.visible = visible;
+    for (const line of axisLines) line.visible = visible;
   }
 
   function resize() {
@@ -132,6 +148,20 @@ export function createStage({ container, view, palette, session, viewport, onCam
     renderer.render(scene, camera);
   }
 
+  // The library picture: draws the view once more and copies the square
+  // { x, y, size }, in CSS pixels from the view's top left. Reading the
+  // canvas right after drawing works without keeping old frames.
+  function takePicture({ x, y, size }) {
+    renderer.render(scene, camera);
+    const canvas = renderer.domElement;
+    const ratio = canvas.width / width;
+    const picture = canvas.ownerDocument.createElement('canvas');
+    picture.width = PICTURE_SIZE;
+    picture.height = PICTURE_SIZE;
+    picture.getContext('2d').drawImage(canvas, x * ratio, y * ratio, size * ratio, size * ratio, 0, 0, PICTURE_SIZE, PICTURE_SIZE);
+    return picture.toDataURL(PICTURE_TYPE, PICTURE_QUALITY);
+  }
+
   // Calls `listener` each frame, before the scene draws.
   function onFrame(listener) {
     frameListeners.push(listener);
@@ -151,9 +181,11 @@ export function createStage({ container, view, palette, session, viewport, onCam
       return { width, height };
     },
     setGridSize,
+    setHelpersVisible,
     applySessionCamera,
     setPreset,
     setOrbitEnabled,
+    takePicture,
     onFrame,
   };
 }
@@ -176,9 +208,11 @@ function addLights(scene, palette) {
 }
 
 function addAxisLines(scene, palette) {
-  for (const { color, from, to } of AXIS_LINES) {
+  return AXIS_LINES.map(({ color, from, to }) => {
     const geometry = new BufferGeometry().setFromPoints([new Vector3(...from), new Vector3(...to)]);
     const material = new LineBasicMaterial({ color: new Color(palette[color]), transparent: true, opacity: AXIS_LINE_OPACITY });
-    scene.add(new Line(geometry, material));
-  }
+    const line = new Line(geometry, material);
+    scene.add(line);
+    return line;
+  });
 }

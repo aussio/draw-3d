@@ -16,8 +16,9 @@ import { readPalette } from './view/palette.js';
 import { createStage } from './view/stage.js';
 import { createSceneView } from './view/sceneView.js';
 import { createOverlay } from './view/overlay.js';
-import { createPointer } from './input/pointer.js';
+import { createPointer, isTextField } from './input/pointer.js';
 import { command, findCommand, settingValueAfter } from './ui/commands.js';
+import { createLibraryPanel, createTileList } from './ui/libraryPanel.js';
 import { createPanel } from './ui/panel.js';
 import { createStatus, sceneCounts } from './ui/status.js';
 import { createTooltips } from './ui/tooltips.js';
@@ -25,6 +26,19 @@ import { createDebug } from './debug.js';
 
 // The cursor while Space is held, so the user sees that a drag turns the view.
 const ORBIT_CURSOR = 'grab';
+// Where the saved preferences keep whether the library column is open.
+const LIBRARY_PREFS_KEY = 'lineCube.library';
+
+// The tool while the library save frame is up: the pen draws nothing and
+// leaves no marks, and a plain drag turns the view instead.
+const FRAME_TOOL = Object.freeze({
+  name: 'saveFrame',
+  down: () => {},
+  move: () => {},
+  up: () => {},
+  cancel: () => {},
+  feedback: () => Object.freeze({ lines: [], plane: null, markers: [], status: null, cursor: '' }),
+});
 
 const page = globalThis.document;
 const view = globalThis.window;
@@ -35,8 +49,7 @@ const doc = createDocument();
 const prefs = createPrefs();
 const session = createSession({ prefs, document: doc });
 const fileIO = createFileIO({ page });
-// The library opens its database on first use. Nothing uses it until the
-// library panel comes back.
+// The library opens its database on first use.
 const library = createLibraryDB();
 const fileActions = createFileActions({ document: doc, session, fileIO, library });
 const meshCache = createMeshCache({ shapeVersion: doc.shapeVersion });
@@ -75,7 +88,7 @@ const tools = { draw: createDrawTool(toolContext) };
 let activeTool = null;
 
 function currentTool() {
-  const tool = tools[session.settings.tool] ?? tools.draw;
+  const tool = session.saveFrame ? FRAME_TOOL : (tools[session.settings.tool] ?? tools.draw);
   if (tool !== activeTool) {
     activeTool?.stop?.();
     activeTool = tool;
@@ -84,9 +97,14 @@ function currentTool() {
   return activeTool;
 }
 
+// While the save frame is up, a plain drag turns the view, as Space-drag does.
+function updateOrbit() {
+  stage.setOrbitEnabled(pointer.orbiting || session.saveFrame !== null);
+}
+
 // The view draws the tool's feedback each frame, so a tool call needs no
 // extra step.
-pointer = createPointer({ element: stage.canvas, view, currentTool, session, orbit: stage, afterToolCall: () => {} });
+pointer = createPointer({ element: stage.canvas, view, currentTool, session, orbit: { setOrbitEnabled: updateOrbit }, afterToolCall: () => {} });
 
 // --- the panel, the status line and the tooltips --------------------------------
 
@@ -94,6 +112,19 @@ const status = createStatus({ textElement: page.getElementById('statusText'), co
 const panelElement = page.getElementById('panel');
 const panel = createPanel({ element: panelElement, page, session, onCommand: run, onSetting: changeSetting });
 createTooltips({ panel: panelElement, page, view });
+const tileList = createTileList({ library, fileActions, document: doc, session });
+const libraryPanel = createLibraryPanel({
+  page,
+  view,
+  frameAfter: appElement,
+  tileList,
+  session,
+  prefs: createPrefs({ key: LIBRARY_PREFS_KEY }),
+  viewSize: () => stage.size,
+  takePicture: stage.takePicture,
+  onCommand: run,
+  showMessage: status.showMessage,
+});
 
 function changeSetting(name, value) {
   try {
@@ -126,9 +157,14 @@ const ACTIONS = {
     pointer.cancel();
     doc.replace('Clear', { model: { shapes: [], objects: [] }, cuts: [] });
   },
+  // The file always holds the whole document, even while the save frame
+  // shows only part of it.
   saveFile: () => status.showMessage(fileActions.save()),
   openFile: () => openFile(),
-  escape: () => pointer.escape(),
+  saveToLibrary: () => libraryPanel.saveToLibrary(),
+  saveTile: () => libraryPanel.saveTile(),
+  closeSaveFrame: () => fileActions.cancelSaveFrame(),
+  escape: () => (session.saveFrame ? fileActions.cancelSaveFrame() : pointer.escape()),
 };
 
 function run(name) {
@@ -162,6 +198,10 @@ view.addEventListener('keydown', (keyEvent) => {
   if (keyEvent.target?.tagName === 'SELECT') return;
   const row = findCommand(keyEvent);
   if (!row) return;
+  // In a text box, most keys type. Escape also leaves the box.
+  const typing = isTextField(keyEvent.target);
+  if (typing && !row.whileTyping) return;
+  if (typing && row.name === 'escape') keyEvent.target.blur();
   keyEvent.preventDefault();
   run(row.name);
 });
@@ -175,15 +215,24 @@ doc.onChanged(() => {
   pointer.replay();
 });
 
-// Show faces is the one setting the 3D scene is built from, so a change to
-// it rebuilds the scene.
+// Show faces and the save frame decide what the 3D scene shows, so a
+// change to either rebuilds it. While the frame is up, the grid and the
+// axis lines hide and a plain drag turns the view.
 let shownFaces = session.settings.showFaces;
+let shownFrame = session.saveFrame;
 session.onChanged(() => {
   panel.sync();
+  libraryPanel.sync();
   stage.setGridSize(session.settings.gridSize);
-  if (session.settings.showFaces !== shownFaces) {
+  const frameChanged = session.saveFrame !== shownFrame;
+  if (session.settings.showFaces !== shownFaces || frameChanged) {
     shownFaces = session.settings.showFaces;
+    shownFrame = session.saveFrame;
     sceneView.rebuild();
+  }
+  if (frameChanged) {
+    stage.setHelpersVisible(session.saveFrame === null);
+    updateOrbit();
   }
   pointer.replay();
 });
@@ -246,4 +295,4 @@ async function openStartScene() {
   }
 }
 
-createDebug({ view, doc, session, fileActions, viewport, picking, snapping, currentTool, run, openText, ready: openStartScene() });
+createDebug({ view, doc, session, fileActions, libraryPanel, viewport, picking, snapping, currentTool, run, openText, ready: openStartScene() });

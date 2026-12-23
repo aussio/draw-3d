@@ -7,6 +7,9 @@
 const LEFT_BUTTON = 0;
 const LEFT_BUTTON_DOWN = 1;
 
+// Input types that hold no typed text, so the app's keys still work on them.
+const NOT_TEXT_INPUTS = Object.freeze(['checkbox', 'range', 'radio']);
+
 // A plain event for a tool call:
 //   screen    [x, y] in CSS pixels from the view's top left
 //   samples   the pen spots since the last event, ending with `screen`
@@ -22,6 +25,12 @@ export function toolEvent({ screen, samples = [screen], pressed, keys = {}, sett
     keys: Object.freeze({ shift, alt, meta, control }),
     settings,
   });
+}
+
+// Whether a key event's target is a box the user types into, such as the
+// library's name box. Keys there type text instead of running commands.
+export function isTextField(target) {
+  return target?.tagName === 'INPUT' && !NOT_TEXT_INPUTS.includes(target.type);
 }
 
 // needs:
@@ -113,8 +122,9 @@ export function createPointer({ element, view, currentTool, session, orbit, afte
   // --- keys -------------------------------------------------------------------
 
   function onKeyDown(keyEvent) {
-    // A focused list uses its own keys, as in the old app.
-    if (keyEvent.target?.tagName === 'SELECT') return;
+    // A focused list uses its own keys, as in the old app, and a text box
+    // needs Space and Shift for typing.
+    if (keyEvent.target?.tagName === 'SELECT' || isTextField(keyEvent.target)) return;
     if (keyEvent.code === 'Space') {
       keyEvent.preventDefault();
       if (!spaceHeld) startOrbit();
