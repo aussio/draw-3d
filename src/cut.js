@@ -53,9 +53,16 @@ export function findCutPlans(model) {
 // Finding the cut
 // ---------------------------------------------------------------------------
 
-// Groups of points joined by lines, each with its faces and lines.
+// Groups of points joined by lines or by a face, each with its faces and
+// lines. A face joins its outline to its holes: after a cut straight through,
+// the lines of the hole and the tunnel are not joined to the outer lines by
+// any line, but they are still one shape.
 function components(model) {
   const adj = model.adjacency();
+  for (const f of model.faces.values()) {
+    const ids = [f.loop, ...f.holes].map((r) => r[0]);
+    for (const a of ids) for (const b of ids) if (a !== b) adj.get(a)?.add(b);
+  }
   const seen = new Set();
   const out = [];
   for (const start of model.vertices.keys()) {
