@@ -8,7 +8,7 @@ import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { faceFields } from './shape.js';
 
 // A loop needs three entries to hold an area.
-export const MIN_LOOP_LENGTH = 3;
+const MIN_LOOP_LENGTH = 3;
 // A loop of 4 entries fills as a patch, so a new one takes the detail
 // argument. Other new faces fill flat or as a fan, which ignores detail.
 const PATCH_LOOP_LENGTH = 4;
@@ -37,7 +37,7 @@ export function facesForNewEdge(shape, edgeId, { detail = DEFAULT_DETAIL } = {})
 // If the line joins two points of one loop of a face and runs inside that
 // face, the face splits in two along it. Each piece keeps the fields of the
 // face and its front. Returns the ids of the pieces, or [] when nothing split.
-export function splitFaceByEdge(shape, edgeId) {
+function splitFaceByEdge(shape, edgeId) {
   const edge = shape.edge(edgeId);
   if (edge.a === edge.b) return [];
   for (const faceId of facesAtPoint(shape, edge.a)) {
@@ -431,7 +431,7 @@ function turnFaceAround(shape, faceId) {
 
 // The sampled path of a loop entry from its start point to its end point,
 // with the line's own `segments`, so it matches what the mesh draws.
-export function entryPath(shape, entry) {
+function entryPath(shape, entry) {
   const edge = shape.edge(Math.abs(entry));
   const a = shape.pointPosition(edge.a);
   const b = shape.pointPosition(edge.b);
@@ -439,7 +439,7 @@ export function entryPath(shape, entry) {
   return entry > 0 ? path : path.reverse();
 }
 
-// The sampled points around a loop, each corner once.
+// The sampled points around a loop, each point once.
 export function loopPath(shape, loop) {
   return loop.flatMap((entry) => entryPath(shape, entry).slice(0, -1));
 }

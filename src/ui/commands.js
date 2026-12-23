@@ -227,7 +227,8 @@ export const COMMANDS = deepFreeze([
     key: 'mod+o',
     group: 'file',
     whileTyping: true,
-    tooltip: 'Open a saved file. It replaces what is on screen, and Undo brings your work back. You can also drop a file anywhere on the window. Shortcut: ⌘O.',
+    tooltip:
+      'Open a saved file. It replaces what is on screen, and Undo brings your work back. To add a file to what is on screen instead, drop it anywhere on the window. Shortcut: ⌘O.',
   },
 
   // --- library ---

@@ -2,7 +2,7 @@
 
 Everything Three.js draws: the renderer, the camera, the scene from the document, and the active tool's feedback. Colors come from CSS variables in `src/style.css`, so a color is tuned in one place.
 
-Imports from: `query/`, `mesh/` and Three.js. Files in `view/` may import each other. The document, the session, the mesh cache and the viewport come in as needs.
+Imports from: `query/`, `mesh/`, `core/` and Three.js. Files in `view/` may import each other. The document, the session, the mesh cache and the viewport come in as needs.
 
 | File | Job |
 |---|---|

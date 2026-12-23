@@ -42,8 +42,7 @@ export function isTextField(target) {
 //   currentTool   returns the active tool
 //   session       from app/session.js, for the settings
 //   orbit         { setOrbitEnabled(on) } from view/stage.js
-//   afterToolCall called after each tool call, so the view can draw feedback
-export function createPointer({ element, view, currentTool, session, orbit, afterToolCall }) {
+export function createPointer({ element, view, currentTool, session, orbit }) {
   // The last event, kept for replays, and whether a drag is running.
   let lastEvent = null;
   let pressed = false;
@@ -55,7 +54,6 @@ export function createPointer({ element, view, currentTool, session, orbit, afte
   function call(method, event) {
     const tool = currentTool();
     tool[method]?.(event);
-    afterToolCall();
   }
 
   function screenOf(event) {

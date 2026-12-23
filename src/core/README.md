@@ -16,6 +16,6 @@ Positions are plain `[x, y, z]` arrays, the same as in the file. A straight line
 
 ## How to add
 
-- **A curve type.** Add one entry to the table in `curves.js` with the same functions as `line` and `stroke`. Every function takes the curve and the two end positions, never ids. Add a new function to every entry only when a real caller needs it. The table test in `test/core/curves.test.js` lists the functions, so update it too.
-- **A setting.** Add one row to `SETTINGS` in `settings.js` with its name, default, type and range or choices. The panel, the saved preferences and the file reader pick it up from there.
+- **A curve type.** Add one entry to the table in `curves.js` with the same functions as `line` and `stroke`. Every function works from the curve and positions, such as the two end positions, and never from ids. Add a new function to every entry only when a real caller needs it. The table test in `test/core/curves.test.js` lists the functions, so update it too.
+- **A setting.** Add one row to `SETTINGS` in `settings.js` with its name, default, type and range or choices. The saved preferences and the settings in an opened file are checked against it. The panel also needs a control for it, as `src/ui/README.md` says.
 - **A tolerance.** If more than one file uses it, add it to `tolerances.js` with a comment that gives the reason for its size. Keep the order `ROUND_STEP < POINT_JOIN_DISTANCE < ON_SURFACE_TOLERANCE`, which a test checks.

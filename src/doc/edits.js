@@ -189,7 +189,7 @@ function removeEmptyObject(scene, objectId, shapeId) {
 // Joins point `from` into point `into`. Lines and faces that used `from` use
 // `into` instead. A line between the two goes, a line that now doubles
 // another goes in favor of the one already at `into`, and a face left with
-// too few corners, or with the same outline as an older face, goes. New
+// too few points, or with the same outline as an older face, goes. New
 // loops through `into` then become faces, with `detail` for 4-sided ones.
 export function joinPoints(scene, { objectId, from, into, detail = DEFAULT_DETAIL }) {
   checkCount('detail', detail, DETAIL_LIMIT);
@@ -292,7 +292,7 @@ export function movePoints(scene, { objectId, moves }) {
 
 // Splits a line in two at t (0 < t < 1) along its curve. The first half
 // keeps the line's id and the second half gets a new one. Both keep the
-// curve's shape, `segments`, `smooth` and extras, and faces that used the
+// curve, `segments`, `smooth` and extras, and faces that used the
 // line use both halves. Returns { pointId } for the new point.
 export function splitLine(scene, { objectId, edgeId, t }) {
   if (!(t > 0 && t < 1)) throw new Error(`a line splits at a t above 0 and below 1, not at ${t}`);

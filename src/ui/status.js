@@ -53,7 +53,7 @@ export function sceneCounts(scene, cuts) {
   return counts;
 }
 
-export function countsText({ points, lines, faces, cutLines }) {
+function countsText({ points, lines, faces, cutLines }) {
   const cutText = cutLines ? ` · ${cutLines} cut lines` : '';
   return `${points} points · ${lines} lines · ${faces} faces${cutText}`;
 }

@@ -1,5 +1,6 @@
 // The curve table: one entry per curve type, with the math for a line's path.
-// Every function takes the curve and the two end positions, never ids.
+// Every function works from the curve and positions, such as the two end
+// positions, and never from ids.
 import { Vector3 } from 'three';
 import { closestOnSegment } from './planar.js';
 import { NEAR_ZERO, PARALLEL_SINE, STROKE_DECIMALS, STROKE_ROUND_STEP, roundToDecimals } from './tolerances.js';

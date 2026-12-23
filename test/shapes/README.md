@@ -1,6 +1,6 @@
 # Test shapes
 
-Version 3 scene files for tests, and later for checks in the browser. Code in `buildShapes.js` builds each one, and `writeShapes.js` saves them with `writeScene`. Do not edit the `.json` files by hand.
+Version 3 scene files for the Node tests and for the browser check in `test/browser/`. Code in `buildShapes.js` builds each one, and `writeShapes.js` saves them with `writeScene`. Do not edit the `.json` files by hand.
 
 | File | What it is |
 |---|---|

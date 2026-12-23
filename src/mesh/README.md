@@ -2,7 +2,7 @@
 
 Turns faces into triangles. The screen, picking, Cut and the later glTF export all draw on these meshes, so every face looks and hits the same way everywhere. Nothing here touches the DOM or uses Three.js scene objects.
 
-Imports from: `doc/` and `core/`. Files in `mesh/` may import each other. The cache asks for shape versions through a function that it gets as a need, so it never imports `app/`.
+Imports from: `core/`. The layer rules also allow `doc/`. Files in `mesh/` may import each other. The cache asks for shape versions through a function that it gets as a need, so it never imports `app/`.
 
 | File | Job |
 |---|---|

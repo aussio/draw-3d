@@ -10,7 +10,7 @@ import { newellNormal, planeFrame, toFlat, triangulateFlat } from '../core/plana
 const PATCH_ENTRY_COUNT = 4;
 const FAN_ENTRY_COUNT = 3;
 
-// The fan's triangles all start at the first point of the outline ring, which
+// The fan's triangles all start at the first point of the outline, which
 // is the start of the first outline entry.
 const FAN_CORNER = 0;
 
@@ -37,7 +37,7 @@ function entrySamples(lineSamples, entry) {
 
 // The points around a loop, each entry's samples without its last point,
 // because that point starts the next entry.
-function loopRing(lineSamples, loop) {
+function loopPath(lineSamples, loop) {
   return loop.flatMap((entry) => entrySamples(lineSamples, entry).slice(0, -1));
 }
 
@@ -53,8 +53,8 @@ export function meshFace(shape, face, lineSamples = sampleLines(shape)) {
   if (!holes.length && outline.length === PATCH_ENTRY_COUNT) {
     return patchMesh(outline.map((entry) => entrySamples(lineSamples, entry)), face.detail);
   }
-  if (!holes.length && outline.length === FAN_ENTRY_COUNT) return fanMesh(loopRing(lineSamples, outline));
-  return flatMesh(face.loops.map((loop) => loopRing(lineSamples, loop)));
+  if (!holes.length && outline.length === FAN_ENTRY_COUNT) return fanMesh(loopPath(lineSamples, outline));
+  return flatMesh(face.loops.map((loop) => loopPath(lineSamples, loop)));
 }
 
 // Every face of the shape, keyed by face id.
@@ -156,24 +156,24 @@ function spreadOnPieces(samples, count) {
 
 // --- fan and flat -----------------------------------------------------------
 
-// Triangles from one corner to each piece of the ring. The ring runs
+// Triangles from one corner to each piece of the outline. The outline runs
 // counterclockwise from the front, so the triangles do too.
-function fanMesh(ring) {
+function fanMesh(outline) {
   const triangles = [];
-  for (let index = FAN_CORNER + 1; index < ring.length - 1; index++) triangles.push([FAN_CORNER, index, index + 1]);
-  return toMesh(ring, triangles);
+  for (let index = FAN_CORNER + 1; index < outline.length - 1; index++) triangles.push([FAN_CORNER, index, index + 1]);
+  return toMesh(outline, triangles);
 }
 
 // The outline and holes laid flat on the plane of the outline's Newell
 // normal and filled. The mesh keeps the real positions, not the flat ones, so
-// its edge still runs through the line samples. A ring with no area has no
+// its edge still runs through the line samples. A loop with no area has no
 // plane and gives no triangles.
-function flatMesh(rings) {
-  const normal = newellNormal(rings[0]);
+function flatMesh(paths) {
+  const normal = newellNormal(paths[0]);
   if (!normal) return toMesh([], []);
-  const frame = planeFrame(normal, rings[0][0]);
-  const [outline, ...holes] = rings.map((ring) => ring.map((point) => toFlat(point, frame)));
-  return toMesh(rings.flat(), triangulateFlat(outline, holes));
+  const frame = planeFrame(normal, paths[0][0]);
+  const [outline, ...holes] = paths.map((path) => path.map((point) => toFlat(point, frame)));
+  return toMesh(paths.flat(), triangulateFlat(outline, holes));
 }
 
 // --- plain arrays -------------------------------------------------------------

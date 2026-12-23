@@ -10,13 +10,13 @@ import { sampleLines } from '../mesh/meshing.js';
 
 // The Manifold face id of every triangle that the cutter adds. Face ids in a
 // shape start at 1, so 0 never names one of them.
-export const WALL_FACE_ID = 0;
+const WALL_FACE_ID = 0;
 // Manifold's status for a good solid.
 export const SOLID_OK = 'NoError';
 // Two wall triangles lie in one plane when their normals agree this closely.
 const SAME_PLANE_COSINE = 0.999;
 // A face loop needs at least this many points.
-const MIN_LOOP_CORNERS = 3;
+const MIN_LOOP_POINTS = 3;
 // A point is a corner where this many faces meet. Where only two faces meet,
 // the point sits in the middle of the line between them.
 const CORNER_FACE_COUNT = 3;
@@ -80,12 +80,12 @@ function closedMesh(shape, faceIds) {
 // The face's triangles as corner positions, counterclockwise from the front,
 // or null for a face with no area.
 function flatTriangles(face, lineSamples) {
-  const rings = face.loops.map((loop) => loop.flatMap((entry) => entrySamples(lineSamples, entry).slice(0, -1)));
-  const normal = newellNormal(rings[0]);
+  const paths = face.loops.map((loop) => loop.flatMap((entry) => entrySamples(lineSamples, entry).slice(0, -1)));
+  const normal = newellNormal(paths[0]);
   if (!normal) return null;
-  const frame = planeFrame(normal, rings[0][0]);
-  const flat = rings.map((ring) => ring.map((position) => toFlat(position, frame)));
-  const all = rings.flat();
+  const frame = planeFrame(normal, paths[0][0]);
+  const flat = paths.map((path) => path.map((position) => toFlat(position, frame)));
+  const all = paths.flat();
   return triangulateFlat(flat[0], flat.slice(1)).map((triangle) => triangle.map((index) => all[index]));
 }
 
@@ -159,7 +159,7 @@ export function cutEdit(plan, { strokeSegments }) {
 }
 
 // Writes the result solid into the shape in place of the piece.
-export function rebuildPiece(shape, plan, strokeSegments) {
+function rebuildPiece(shape, plan, strokeSegments) {
   const mesh = mergedMesh(plan.result, shape, plan.pointIds);
   const faces = faceGroups(mesh).flatMap((group) => groupFaces(mesh, group));
   const corners = cornerVertices(mesh, faces);
@@ -196,7 +196,7 @@ function mergedMesh(result, shape, pointIds) {
     const corners = result.triangles.slice(index, index + 3).map((point) => vertexOfIndex[point]);
     if (new Set(corners).size < 3) continue;
     const faceId = result.faceIds[index / 3];
-    triangles.push({ corners, faceId: faceId === WALL_FACE_ID ? null : faceId, ...triangleShape(vertices, corners) });
+    triangles.push({ corners, faceId: faceId === WALL_FACE_ID ? null : faceId, ...triangleMeasures(vertices, corners) });
   }
   return { vertices, triangles };
 }
@@ -207,7 +207,7 @@ function joinKey(position) {
 
 // The triangle's area times its normal, its unit normal (null for a sliver
 // with no area) and its longest side.
-function triangleShape(vertices, corners) {
+function triangleMeasures(vertices, corners) {
   const [first, second, third] = corners.map((vertex) => new Vector3(...vertices[vertex].position));
   const areaNormal = new Vector3().crossVectors(second.clone().sub(first), third.clone().sub(first));
   const normal = areaNormal.length() < NEAR_ZERO ? null : areaNormal.clone().normalize();
@@ -260,25 +260,25 @@ function belongTogether(first, second, side) {
   return first.normal.dot(second.normal) > SAME_PLANE_COSINE && Math.abs(first.offset - second.offset) < ON_SURFACE_TOLERANCE;
 }
 
-// The faces of one group: each outline with the holes inside it, as rings of
+// The faces of one group: each outline with the holes inside it, as loops of
 // vertices. The triangles face outward, so outlines run counterclockwise
 // seen from outside and holes clockwise.
 function groupFaces(mesh, group) {
-  const rings = boundaryRings(mesh, group.triangles);
+  const loops = boundaryLoops(mesh, group.triangles);
   const normal = group.triangles.reduce((sum, index) => sum.add(mesh.triangles[index].areaNormal), new Vector3());
-  if (normal.length() < NEAR_ZERO || !rings.length) return [];
-  const frame = planeFrame(normal.normalize().toArray(), mesh.vertices[rings[0][0]].position);
-  const flat = (ring) => ring.map((vertex) => toFlat(mesh.vertices[vertex].position, frame));
-  const outlines = rings.filter((ring) => signedArea(flat(ring)) > 0);
-  const holes = rings.filter((ring) => signedArea(flat(ring)) < 0);
+  if (normal.length() < NEAR_ZERO || !loops.length) return [];
+  const frame = planeFrame(normal.normalize().toArray(), mesh.vertices[loops[0][0]].position);
+  const flat = (loop) => loop.map((vertex) => toFlat(mesh.vertices[vertex].position, frame));
+  const outlines = loops.filter((loop) => signedArea(flat(loop)) > 0);
+  const holes = loops.filter((loop) => signedArea(flat(loop)) < 0);
   return outlines.map((outline) => {
     const inside = outlines.length === 1 ? holes : holes.filter((hole) => pointInLoops(flat(hole)[0], [flat(outline)]));
-    return { from: group.faceId, rings: [outline, ...inside] };
+    return { from: group.faceId, vertexLoops: [outline, ...inside] };
   });
 }
 
-// The sides used by only one triangle of the group, walked into rings.
-function boundaryRings(mesh, triangleIndexes) {
+// The sides used by only one triangle of the group, walked into loops.
+function boundaryLoops(mesh, triangleIndexes) {
   const sides = new Set();
   for (const index of triangleIndexes) {
     const { corners } = mesh.triangles[index];
@@ -290,78 +290,78 @@ function boundaryRings(mesh, triangleIndexes) {
     if (sides.has(`${to}>${from}`)) continue;
     next.set(from, [...(next.get(from) ?? []), to]);
   }
-  const rings = [];
+  const loops = [];
   for (const start of next.keys()) {
     while (next.get(start).length) {
-      const ring = walkRing(next, start);
-      if (ring.length >= MIN_LOOP_CORNERS) rings.push(ring);
+      const loop = walkLoop(next, start);
+      if (loop.length >= MIN_LOOP_POINTS) loops.push(loop);
     }
   }
-  return rings;
+  return loops;
 }
 
-function walkRing(next, start) {
-  const ring = [start];
+function walkLoop(next, start) {
+  const loop = [start];
   let at = next.get(start).pop();
   while (at !== start && at !== undefined) {
-    ring.push(at);
+    loop.push(at);
     at = next.get(at)?.pop();
   }
-  return ring;
+  return loop;
 }
 
 // --- solid to faces: corners and lines ----------------------------------------
 
 // The vertices that become points: old points, and spots where three or more
-// faces meet. A ring with too few corners gets its sharpest turns as well.
+// faces meet. A loop with too few corners gets its sharpest turns as well.
 function cornerVertices(mesh, faces) {
   const facesAt = new Map();
   faces.forEach((face, faceIndex) => {
-    for (const vertex of face.rings.flat()) facesAt.set(vertex, new Set([...(facesAt.get(vertex) ?? []), faceIndex]));
+    for (const vertex of face.vertexLoops.flat()) facesAt.set(vertex, new Set([...(facesAt.get(vertex) ?? []), faceIndex]));
   });
   const corners = new Set();
   for (const [vertex, faceSet] of facesAt) {
     if (faceSet.size >= CORNER_FACE_COUNT || mesh.vertices[vertex].pointId !== null) corners.add(vertex);
   }
-  for (const ring of faces.flatMap((face) => face.rings)) addSharpestTurns(mesh, ring, corners);
+  for (const loop of faces.flatMap((face) => face.vertexLoops)) addSharpestTurns(mesh, loop, corners);
   return corners;
 }
 
-function addSharpestTurns(mesh, ring, corners) {
-  const missing = MIN_LOOP_CORNERS - ring.filter((vertex) => corners.has(vertex)).length;
+function addSharpestTurns(mesh, loop, corners) {
+  const missing = MIN_LOOP_POINTS - loop.filter((vertex) => corners.has(vertex)).length;
   if (missing <= 0) return;
-  const turns = ring
+  const turns = loop
     .filter((vertex) => !corners.has(vertex))
-    .map((vertex) => ({ vertex, turn: turnAt(mesh, ring, ring.indexOf(vertex)) }))
+    .map((vertex) => ({ vertex, turn: turnAt(mesh, loop, loop.indexOf(vertex)) }))
     .sort((first, second) => second.turn - first.turn);
   turns.slice(0, missing).forEach(({ vertex }) => corners.add(vertex));
 }
 
-function turnAt(mesh, ring, index) {
-  const at = (offset) => new Vector3(...mesh.vertices[ring[(index + offset + ring.length) % ring.length]].position);
+function turnAt(mesh, loop, index) {
+  const at = (offset) => new Vector3(...mesh.vertices[loop[(index + offset + loop.length) % loop.length]].position);
   const incoming = at(0).sub(at(-1)).normalize();
   const outgoing = at(1).sub(at(0)).normalize();
   return 1 - incoming.dot(outgoing);
 }
 
-// Every face ring cut into chains from corner to corner. Each chain is one
+// Every face loop cut into chains from corner to corner. Each chain is one
 // line, shared by the two faces on its sides. Returns the chains by key, and
-// sets `chains` on each face: per ring, the keys and directions in order.
+// sets `chains` on each face: per loop, the keys and directions in order.
 function faceChains(faces, corners) {
   const chains = new Map();
   for (const face of faces) {
-    face.chains = face.rings.map((ring) => {
-      const start = ring.findIndex((vertex) => corners.has(vertex));
-      const turned = [...ring.slice(start), ...ring.slice(0, start)];
-      const ringChains = [];
+    face.chains = face.vertexLoops.map((loop) => {
+      const start = loop.findIndex((vertex) => corners.has(vertex));
+      const turned = [...loop.slice(start), ...loop.slice(0, start)];
+      const loopChains = [];
       let chain = [turned[0]];
       for (const vertex of [...turned.slice(1), turned[0]]) {
         chain.push(vertex);
         if (!corners.has(vertex)) continue;
-        ringChains.push(chainEntry(chains, chain));
+        loopChains.push(chainEntry(chains, chain));
         chain = [vertex];
       }
-      return ringChains;
+      return loopChains;
     });
   }
   return chains;
@@ -488,7 +488,7 @@ function writePiece(shape, plan, { mesh, faces, chains, lineSpecs }) {
     const b = pointFor(chain.vertices[chain.vertices.length - 1]);
     lineOf.set(chain.key, spec.edgeId ?? shape.addEdge({ a, b, curve: spec.curve, segments: spec.segments, smooth: spec.smooth }));
   }
-  const loopsOf = (face) => face.chains.map((ring) => ring.map(({ key, start }) => entryFor(shape, lineOf.get(key), pointFor(start))));
+  const loopsOf = (face) => face.chains.map((loopChains) => loopChains.map(({ key, start }) => entryFor(shape, lineOf.get(key), pointFor(start))));
   const oldEdgeIds = new Set(plan.faceIds.flatMap((faceId) => shape.face(faceId).loops.flat().map(Math.abs)));
   replaceFaces(shape, plan.faceIds, faces, loopsOf);
   for (const edgeId of oldEdgeIds) if (shape.hasEdge(edgeId) && !shape.facesUsingEdge(edgeId).length) shape.removeEdge(edgeId);

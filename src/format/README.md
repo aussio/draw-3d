@@ -6,7 +6,7 @@ Reads, checks and writes scene files in format version 3, as [docs/format-v3.md]
 - `writeScene(data)` turns plain scene data into the text of a file. The same data always gives the same bytes. It throws on data that the reader would refuse, including NaN and Infinity.
 - `checkScene(data)` gives the first problem in plain scene data, or `null`.
 
-Nothing here touches the DOM, keeps state or knows about undo. The document and the file actions (step 4) call these functions.
+Nothing here touches the DOM, keeps state or knows about undo. The file actions in `app/` and the library panel in `ui/` call these functions.
 
 Imports from: `core/` only. It reuses the curve table's `check` and `closedAllowed`, and the `segments` and `detail` limits in `core/settings.js`.
 

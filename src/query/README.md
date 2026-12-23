@@ -27,6 +27,6 @@ A target that is close but not yet in reach comes back as `near`, for the dashed
 
 ## How to add
 
-- **A snap rule.** Add one function next to `snapToLine`, `snapToLevel` and `snapToGrid` that returns `{ position, snap, ... }` or null, and calls `noteNear` for a target out of reach. Put it in the chain in `snapOnGuide`, add its kind to `SNAP_KINDS`, and give the draw tool a label for it. Add a test in `test/query/snapping.test.js` that runs it for both ends.
+- **A snap rule.** Add one function next to `snapToLine`, `snapToLevel` and `snapToGrid` that returns `{ position, snap, ... }` or null, and calls `noteNear` for a target out of reach. Put it in the chain in `snapOnGuide`, add its kind to `SNAP_KINDS`, and give it a label and a status text in `SNAP_LABELS` and `SNAP_TEXTS` in `tools/snapFeedback.js` and `tools/cutTool.js`. Add a test in `test/query/snapping.test.js` that runs it for both ends.
 - **A snap option.** Read it in `rulesFor` with a default, and document it at the top of `snap`.
 - **A kind of pick.** Add a function such as `pointNear` that returns `{ tag, position, distance }`, and add it to `pick` in the order it should win.

@@ -29,5 +29,5 @@ Imports from: `query/`, `cut/`, `doc/` and `core/`, and math types from Three.js
 
 ## How to add
 
-- **A tool.** Make `tools/<name>Tool.js` with `createXTool(context)` and the interface above. Add it to the `tools` map in `src/main.js`, add a `<name>Tool` row to `ui/commands.js` with its key, and add a test in `test/tools/` that checks its feedback and the edit it makes.
+- **A tool.** Make `tools/<name>Tool.js` with `createXTool(context)` and the interface above. Add it to the `tools` map in `src/main.js`, add its name to the `tool` choices in `core/settings.js`, add a `<name>Tool` row to `ui/commands.js` with its key, and add a test in `test/tools/` that checks its feedback and the edit it makes.
 - **A line style or marker kind.** Return it in the feedback, then draw it in `view/overlay.js` with a color from `view/palette.js`.

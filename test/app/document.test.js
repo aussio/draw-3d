@@ -33,13 +33,13 @@ function countNotices(doc) {
   return counter;
 }
 
-const SEGMENT = { start: { position: [0, 0, 0] }, end: { position: [1, 0, 0] } };
+const LINE = { start: { position: [0, 0, 0] }, end: { position: [1, 0, 0] } };
 
 describe('edit, undo and redo', () => {
   it('records one step for an edit, and undo and redo move between the states', () => {
     const doc = createDocument();
     const empty = doc.toData();
-    const result = doc.edit('Draw line', (scene) => drawLine(scene, SEGMENT));
+    const result = doc.edit('Draw line', (scene) => drawLine(scene, LINE));
     const drawn = doc.toData();
     expect(result.edgeId).toBeTypeOf('number');
     expect(doc.status.message).toBe('Draw line');
@@ -90,7 +90,7 @@ describe('edit, undo and redo', () => {
   it('sends one changed notice for one edit', () => {
     const doc = createDocument();
     const notices = countNotices(doc);
-    doc.edit('Draw line', (scene) => drawLine(scene, SEGMENT));
+    doc.edit('Draw line', (scene) => drawLine(scene, LINE));
     expect(notices.count).toBe(1);
     doc.undo();
     expect(notices.count).toBe(2);
@@ -101,7 +101,7 @@ describe('edit, undo and redo', () => {
     const notices = { count: 0 };
     const stop = doc.onChanged(() => (notices.count += 1));
     stop();
-    doc.edit('Draw line', (scene) => drawLine(scene, SEGMENT));
+    doc.edit('Draw line', (scene) => drawLine(scene, LINE));
     expect(notices.count).toBe(0);
   });
 });
@@ -212,7 +212,7 @@ describe('shape versions', () => {
 
   it('rise for a shape that an edit adds, and again when undo removes it', () => {
     const doc = createDocument();
-    doc.edit('Draw line', (scene) => drawLine(scene, SEGMENT));
+    doc.edit('Draw line', (scene) => drawLine(scene, LINE));
     const shapeId = doc.scene.shapes()[0].id;
     const added = doc.shapeVersion(shapeId);
     expect(added).toBeGreaterThan(0);
@@ -262,7 +262,7 @@ describe('cut lines', () => {
 describe('replace', () => {
   it('replaces the whole document as one undo step', () => {
     const doc = createDocument();
-    doc.edit('Draw line', (scene) => drawLine(scene, SEGMENT));
+    doc.edit('Draw line', (scene) => drawLine(scene, LINE));
     const drawn = doc.toData();
     const { model, view } = readShapeFile('cutLines.json');
     expect(doc.replace('Open cutLines.json', { model, cuts: view.cuts })).toBe(true);

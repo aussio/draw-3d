@@ -2,7 +2,7 @@
 
 The browser's stores: files on the user's computer, the library database and the saved preferences. These files only move text and plain values. They never read a scene file; the file actions in `app/` do that.
 
-Imports from: `doc/` and `core/`. It must not import `format/` or `mesh/`, which sit on the same row. Each part takes its browser object as a need with the real one as the default, so tests pass small fakes.
+Imports from: nothing in `src/`. The layer rules allow `doc/` and `core/`. It must not import `format/` or `mesh/`, which sit on the same row. Each part takes its browser object as a need with the real one as the default, so tests pass small fakes.
 
 | File | Job |
 |---|---|
