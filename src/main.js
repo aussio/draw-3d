@@ -10,6 +10,7 @@ import { createSelectTool } from './selectTool.js';
 import { findCutPlans, applyCut, cutReady } from './cut.js';
 import { setupTooltips } from './tooltips.js';
 import { setupLibrary } from './library.js';
+import { setupSceneFile } from './sceneFile.js';
 
 // ---------------------------------------------------------------------------
 // Settings (the panel on the left edits these)
@@ -1012,7 +1013,32 @@ const library = setupLibrary({
   flash,
 });
 
+// Saving the scene to a file and opening it again (for sharing shapes and bugs).
+const sceneFile = setupSceneFile({
+  model,
+  settings,
+  camera,
+  controls,
+  set,
+  pushUndo,
+  rebuild,
+  flash,
+  beforeLoad: () => {
+    if (library.isFraming()) library.cancelSave();
+    selectTool.clear();
+  },
+});
+document.getElementById('saveFile').addEventListener('click', (ev) => {
+  sceneFile.save();
+  ev.currentTarget.blur();
+});
+document.getElementById('openFile').addEventListener('click', (ev) => {
+  sceneFile.open();
+  ev.currentTarget.blur();
+});
+
 window.addEventListener('keydown', (ev) => {
+  if (sceneFile.onKey(ev)) return; // ⇧⌘S and ⌘O
   if (library.onKey(ev)) return; // ⌘S, keys while saving, and typing in a text box
   if (ev.target.tagName === 'SELECT') return;
   if (ev.code === 'Space') {
@@ -1139,4 +1165,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Handy for poking at things from the browser console.
-window.lineCube = { model, settings, rebuild, snapper, camera, controls, findCutPlans, applyCut, library };
+window.lineCube = { model, settings, rebuild, snapper, camera, controls, findCutPlans, applyCut, library, sceneFile };

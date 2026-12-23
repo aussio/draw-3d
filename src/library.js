@@ -426,7 +426,7 @@ export function setupLibrary({
     const cmd = ev.metaKey || ev.ctrlKey;
     const key = ev.key.toLowerCase();
     const typing = ev.target instanceof HTMLInputElement && !['checkbox', 'range', 'radio'].includes(ev.target.type);
-    if (cmd && !ev.altKey && key === 's') {
+    if (cmd && !ev.altKey && !ev.shiftKey && key === 's') {
       ev.preventDefault();
       if (framing) save();
       else startSave();
