@@ -3,3 +3,4 @@ dist/
 .scratch/
 .*-build/
 .DS_Store
+.claude/
