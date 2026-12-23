@@ -2,16 +2,20 @@
 // its buttons from it, the key handler finds rows by key, and the tooltips
 // show each row's text. main.js attaches the actions by name.
 //
-// A row: { name, label, key, tooltip, group } and, for a row that changes a
-// setting, { setting, value, backTo }:
+// A row: { name, label, key, tooltip, group }, `whileTyping` for a key that
+// works in a text box, and, for a row that changes a setting,
+// { setting, value, backTo }:
 //   key      'd', 'escape', 'mod+z' or 'shift+mod+z'. 'mod' is ⌘ on a Mac and
 //            Ctrl elsewhere. null for a row with no key.
 //   group    the panel section the button sits in, or null for a key only.
+//            The library panel builds the 'saveFrame' buttons.
+//   whileTyping  true when the key still runs while the user types in a
+//            text box, such as the library's name box. Other keys type.
 //   setting  the setting the row changes. With `value`, the row sets that
 //            value; pressing it again goes back to `backTo` if the row has
 //            one. Without `value`, the row turns a true or false setting
 //            over.
-// The rows for Select, Move, Cut, Erase and the library come with their steps.
+// The rows for Select, Move, Cut and Erase come with their steps.
 
 export const COMMANDS = deepFreeze([
   // --- tools ---
@@ -138,6 +142,7 @@ export const COMMANDS = deepFreeze([
     label: 'Save file',
     key: 'shift+mod+s',
     group: 'file',
+    whileTyping: true,
     tooltip:
       'Save everything to a file in your Downloads folder: the shape, the cut lines, the panel settings and the camera view. Send the file to someone so they see exactly what you see. Shortcut: ⇧⌘S.',
   },
@@ -146,11 +151,39 @@ export const COMMANDS = deepFreeze([
     label: 'Open file',
     key: 'mod+o',
     group: 'file',
+    whileTyping: true,
     tooltip: 'Open a saved file. It replaces what is on screen, and Undo brings your work back. You can also drop a file anywhere on the window. Shortcut: ⌘O.',
   },
 
+  // --- library ---
+  {
+    name: 'saveToLibrary',
+    label: 'Save to library',
+    key: 'mod+s',
+    group: 'library',
+    whileTyping: true,
+    tooltip:
+      'Save the shape to the library on the right. A square frame shows the picture the library will use. Turn and zoom the view to set it up, type a name, and press Enter. Shortcut: ⌘S.',
+  },
+  {
+    name: 'saveTile',
+    label: 'Save',
+    key: 'enter',
+    group: 'saveFrame',
+    whileTyping: true,
+    tooltip: 'Save the shape with the picture inside the square. Shortcut: Enter.',
+  },
+  { name: 'closeSaveFrame', label: 'Cancel', key: null, group: 'saveFrame', tooltip: 'Close the frame without saving. Shortcut: Esc.' },
+
   // --- keys only ---
-  { name: 'escape', label: 'Stop', key: 'escape', group: null, tooltip: 'Stop the line you are drawing.' },
+  {
+    name: 'escape',
+    label: 'Stop',
+    key: 'escape',
+    group: null,
+    whileTyping: true,
+    tooltip: 'Stop the line you are drawing, or close the save frame.',
+  },
 ]);
 
 const COMMAND_BY_NAME = new Map(COMMANDS.map((command) => [command.name, command]));

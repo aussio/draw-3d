@@ -59,6 +59,17 @@ describe('findCommand', () => {
     expect(findCommand(press('o', { metaKey: true })).name).toBe('openFile');
   });
 
+  it('finds the library keys: ⌘S saves to the library, Enter saves the tile', () => {
+    expect(findCommand(press('s', { metaKey: true })).name).toBe('saveToLibrary');
+    expect(findCommand(press('Enter')).name).toBe('saveTile');
+  });
+
+  it('lets only the file, library and Escape keys run while the user types a name', () => {
+    const typingNames = COMMANDS.filter((row) => row.whileTyping).map((row) => row.name);
+    expect(typingNames).toEqual(['saveFile', 'openFile', 'saveToLibrary', 'saveTile', 'escape']);
+    expect(findCommand(press('s', { metaKey: true, shiftKey: true })).whileTyping).toBe(true);
+  });
+
   it('leaves ⌘ with a plain key, Alt keys and unknown keys alone', () => {
     expect(findCommand(press('x', { metaKey: true }))).toBeNull();
     expect(findCommand(press('z', { altKey: true }))).toBeNull();

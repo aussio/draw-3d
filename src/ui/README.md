@@ -1,13 +1,14 @@
 # ui/
 
-The panel, the status line and the tooltips. The panel is built from two tables: the command table in this folder and the settings table in `core/settings.js`. Clicks and keys go back to `src/main.js` by command name, and `main.js` decides what each command does.
+The panel, the library column, the status line and the tooltips. The panel is built from two tables: the command table in this folder and the settings table in `core/settings.js`. Clicks and keys go back to `src/main.js` by command name, and `main.js` decides what each command does.
 
-Imports from: `core/`. Files in `ui/` may import each other. The session and the command handlers come in as needs.
+Imports from: `core/`, `format/`, `doc/` and Three.js math. The library panel reads a tile's scene and measures its box, so it can place a new tile beside the scene. Files in `ui/` may import each other. The session and the command handlers come in as needs.
 
 | File | Job |
 |---|---|
-| `commands.js` | `COMMANDS`, every button and key as a plain data row: `{ name, label, key, group, tooltip, setting?, value?, backTo? }`. Also `findCommand(keyEvent)`, `settingValueAfter(row, current)` and `keyHint(row)`. |
+| `commands.js` | `COMMANDS`, every button and key as a plain data row: `{ name, label, key, group, tooltip, setting?, value?, backTo?, whileTyping? }`. A row with `whileTyping` also runs while a text box has focus, such as the tile name box. The `library` group holds Save to library, and the `saveFrame` group holds the buttons on the save frame. Also `findCommand(keyEvent)`, `settingValueAfter(row, current)` and `keyHint(row)`. |
 | `panel.js` | Builds the panel's sections from `LAYOUT`, sends each click or change on by name, and shows the current settings again on `sync()`. |
+| `libraryPanel.js` | The library column, its tab and the save frame. `createTileList` holds the tiles and runs save, add and delete through `app/fileActions.js` and `storage/libraryDB.js`. `createLibraryPanel` builds the page parts and shows the frame while the session has one. It also holds the plain helpers for the frame square, the default name, the search and the tile placement. |
 | `status.js` | The status line: the tool's live text, a short message after an action, and the counts from `sceneCounts(scene, cuts)`. |
 | `tooltips.js` | One shared tooltip for every panel control with a `data-tip` text. |
 

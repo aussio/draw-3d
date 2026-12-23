@@ -30,7 +30,7 @@ const POINT_EASING = 0.25;
 //   stage      from view/stage.js
 //   palette    from view/palette.js
 //   document   from app/document.js
-//   session    from app/session.js, for show faces
+//   session    from app/session.js, for show faces and the save frame
 //   meshCache  from mesh/meshCache.js
 //   viewport   from query/viewport.js
 export function createSceneView({ stage, palette, document, session, meshCache, viewport }) {
@@ -51,14 +51,21 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
   let pointBalls = [];
 
   // Builds every object again. It runs after each document change and
-  // after show faces changes.
+  // after show faces or the save frame changes.
   function rebuild() {
     clear();
     const scene = document.scene;
     meshCache.dropMissing(scene.shapes().map((shape) => shape.id));
     for (const object of scene.objects()) {
-      if (object.shape !== null) root.add(objectGroup(object, scene.shape(object.shape)));
+      if (object.shape !== null && isShown(object.id)) root.add(objectGroup(object, scene.shape(object.shape)));
     }
+  }
+
+  // While the library save frame is up, only the objects the tile will hold
+  // show, so the view looks like the picture. The document stays whole.
+  function isShown(objectId) {
+    const frame = session.saveFrame;
+    return frame === null || frame.objectIds.includes(objectId);
   }
 
   function clear() {

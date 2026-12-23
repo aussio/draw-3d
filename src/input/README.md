@@ -6,7 +6,7 @@ Imports from: nothing in `src/` yet. The layer rules allow `tools/` and `query/`
 
 | File | Job |
 |---|---|
-| `pointer.js` | Pointer events on the view become `down`, `move`, `up` and `cancel` calls on the active tool. Space turns the view, and Shift changes replay the last move. |
+| `pointer.js` | Pointer events on the view become `down`, `move`, `up` and `cancel` calls on the active tool. Space turns the view, and Shift changes replay the last move. `isTextField(target)` tells whether a key went to a text box. |
 
 ## What it does
 
@@ -15,6 +15,7 @@ Imports from: nothing in `src/` yet. The layer rules allow `tools/` and `query/`
 - A move without the button pressed ends the drag with `up`, because a button let go outside the window sends no pointerup.
 - While Space is held, the left button turns the view and the hover marker goes away.
 - `replay()` calls the tool's `move` again with the last event and the current settings. `src/main.js` calls it after a key, setting, camera or document change, so a drag follows the change.
+- Keys typed in a text box or a list box go to that box. Space and Shift then do not turn the view or change a drag.
 - `escape()` cancels a drag, or calls the tool's `clear` when no drag is going. `cancel()` ends any drag before a tool switch, Open, undo or redo.
 
 ## How to add

@@ -61,6 +61,7 @@ const LAYOUT = Object.freeze([
   { title: 'View', items: [{ group: 'view' }] },
   { row: 'history' },
   { row: 'file' },
+  { row: 'library' },
 ]);
 
 // Buttons for these line directions carry the axis color.

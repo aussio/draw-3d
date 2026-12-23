@@ -152,6 +152,20 @@ describe('library tiles', () => {
     expect(document.canUndo).toBe(true);
   });
 
+  it('Save file during the save frame writes the whole scene, not the framed part', () => {
+    const { document, session, fileIO, actions } = setUp();
+    actions.openText(shapeFileText('box.json'), 'box.json');
+    actions.insertText(shapeFileText('box.json'), 'box.json', OFFSET);
+    const [first, second] = document.scene.objects().map((object) => object.id);
+    const whole = actions.sceneText();
+    actions.startSaveFrame([first]);
+    actions.save();
+    const [{ text }] = fileIO.downloads;
+    expect(text).toBe(whole);
+    expect(readScene(text).model.objects.map((object) => object.id)).toEqual([first, second]);
+    expect(session.saveFrame).toEqual({ objectIds: [first] });
+  });
+
   it('a save frame with nothing in it saves nothing', async () => {
     const { library, actions } = setUp();
     actions.startSaveFrame();
