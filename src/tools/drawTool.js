@@ -5,27 +5,15 @@ import { strokeFromWorldPoints } from '../core/strokeFit.js';
 import { createScene } from '../doc/scene.js';
 import { boxFromThreeLines, drawLine } from '../doc/edits.js';
 import { createLineDrag } from './lineDrag.js';
+import { dragStatus, goesToPoint, snapMarkers } from './snapFeedback.js';
 
 // A new line starts on the ground: the plane y = 0.
 const GROUND = Object.freeze({ origin: Object.freeze([0, 0, 0]), normal: Object.freeze([0, 1, 0]) });
 // A straight line needs only its two ends.
 const STRAIGHT_SEGMENTS = 1;
-// Line lengths in the status line show this many decimals, as in the old app.
-const LENGTH_DECIMALS = 2;
 
 const DRAW_LABEL = 'Draw line';
 const BOX_LABEL = 'Finished the box from three lines';
-
-// The small label next to a snapped marker, by snap kind.
-const SNAP_LABELS = Object.freeze({ point: 'point', grid: 'grid', align: 'level', line: 'on line' });
-// The end of the status line, by snap kind.
-const SNAP_TEXTS = Object.freeze({
-  point: 'joined to a point',
-  align: 'level with another point',
-  grid: 'on the grid',
-  line: 'on a line',
-});
-const NO_SNAP_TEXT = 'no snapping';
 
 const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [], highlight: [], status: '', cursor: 'crosshair' });
 
@@ -157,7 +145,7 @@ export function createDrawTool({ document, session, viewport, snapping }) {
       plane: settings.showDrawingPlane ? current.plane() : null,
       markers: snapMarkers(end),
       highlight: [],
-      status: statusText(start, end),
+      status: dragStatus('Line', start, end, settings.lineDirection),
       cursor: 'crosshair',
     };
   }
@@ -172,30 +160,10 @@ export function createDrawTool({ document, session, viewport, snapping }) {
   }
 
   function lineStyle(end) {
-    if (end.snap === 'point' && settings.lineDirection === 'auto') return 'point';
+    if (goesToPoint(end, settings.lineDirection)) return 'point';
     return end.axis ?? 'free';
-  }
-
-  // A marker where the line starts or ends, and the dashed ring of a target
-  // that is close but not in reach yet.
-  function snapMarkers(snapped) {
-    const markers = [];
-    if (snapped.near) markers.push({ position: snapped.near.position, kind: 'near', radius: snapped.near.radius });
-    if (snapped.snap) markers.push({ position: snapped.position, kind: 'snapped', label: SNAP_LABELS[snapped.snap] });
-    else markers.push({ position: snapped.position, kind: 'free' });
-    return markers;
-  }
-
-  function statusText(start, end) {
-    const toPoint = end.snap === 'point' && settings.lineDirection === 'auto';
-    const direction = toPoint ? 'to a point' : end.axis ? `along ${end.axis.toUpperCase()}` : 'freely';
-    const length = distance(start.position, end.position).toFixed(LENGTH_DECIMALS);
-    return `Line ${direction} · ${length} long · ${SNAP_TEXTS[end.snap] ?? NO_SNAP_TEXT}`;
   }
 
   return { name: 'draw', start: cancel, stop: cancel, down, move, up, cancel, clear: cancel, feedback };
 }
 
-function distance(first, second) {
-  return Math.hypot(...first.map((value, axis) => value - second[axis]));
-}

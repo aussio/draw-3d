@@ -24,6 +24,8 @@ const COLOR_VARIABLES = Object.freeze({
   nearRing: '--near-ring',
   nearDot: '--near-dot',
   labelText: '--label-text',
+  selected: '--selected',
+  selectedFace: '--selected-face',
 });
 
 // Every color as a CSS color string, such as "#23211d". `root` is the element

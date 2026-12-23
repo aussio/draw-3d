@@ -1,10 +1,11 @@
 // The browser check: runs in the app page through window.lineCube, on the
 // scene that ?scene=<file> opened. It checks the counts against the file,
-// draws a line, undoes and redoes it, saves and opens the saved text again,
-// then saves a library tile, adds it and undoes it. Each step is one row in
-// STEPS, so a later step adds a row. See README.md in this folder for how to
-// run it. The library steps write to the page's own library, so run the
-// check in a page with its own browser storage.
+// draws a line, undoes and redoes it, erases it and undoes the erase, saves
+// and opens the saved text again, then saves a library tile, adds it and
+// undoes it. Each step is one row in STEPS, so a later step adds a row. See
+// README.md in this folder for how to run it. The library steps write to the
+// page's own library, so run the check in a page with its own browser
+// storage.
 
 // The line the check draws, on the ground, in meters. It sits off to the
 // side of every test shape and on grid points, so grid snapping keeps it.
@@ -12,6 +13,9 @@ const LINE_START = Object.freeze([2, 0, -2]);
 const LINE_END = Object.freeze([3, 0, -2]);
 // The drag passes through this many pen spots, so it looks like a real drag.
 const DRAG_SPOTS = 12;
+// The Erase scrub crosses the line at its middle, from one side to the other.
+const ERASE_START = Object.freeze([2.5, 0, -2.25]);
+const ERASE_END = Object.freeze([2.5, 0, -1.75]);
 
 // The steps in order. Each `run(check)` throws on a failure and may return a
 // short note. A step with `skip` gives the reason it does not run yet.
@@ -20,7 +24,8 @@ export const STEPS = Object.freeze([
   { name: 'draw a line', run: drawLine },
   { name: 'undo the line', run: (check) => undoOrRedo(check, 'undo', check.fileCounts) },
   { name: 'redo the line', run: (check) => undoOrRedo(check, 'redo', check.drawnCounts) },
-  { name: 'erase the line', skip: 'the Erase tool comes back in step 8' },
+  { name: 'erase the line', run: eraseLine },
+  { name: 'undo the erase', run: (check) => undoOrRedo(check, 'undo', check.drawnCounts) },
   { name: 'cut through a face', skip: 'the Cut tool comes back in step 9' },
   { name: 'save and open again', run: saveAndOpen },
   { name: 'open the save frame', run: openSaveFrame },
@@ -93,6 +98,28 @@ function drawLine(check) {
   check.drawnCounts = { ...before, points: before.points + 2, lines: before.lines + 1 };
   expectCounts(check, check.drawnCounts);
   return feedback.status;
+}
+
+// Scrubs across the line with Erase, then goes back to Draw. The line was
+// its own object, so erasing it leaves the counts in the file.
+function eraseLine(check) {
+  const { lineCube } = check;
+  const start = lineCube.toScreen(ERASE_START);
+  const end = lineCube.toScreen(ERASE_END);
+  if (!start || !end) throw new Error('the erase spot is off screen');
+  lineCube.run('eraseTool');
+  lineCube.drag(spotsBetween(start, end));
+  lineCube.run('drawTool');
+  expectCounts(check, check.fileCounts);
+  return lineCube.doc.status.message;
+}
+
+// DRAG_SPOTS + 1 screen spots from start to end, evenly spaced.
+function spotsBetween(start, end) {
+  return Array.from({ length: DRAG_SPOTS + 1 }, (_, index) => {
+    const share = index / DRAG_SPOTS;
+    return [start[0] + (end[0] - start[0]) * share, start[1] + (end[1] - start[1]) * share];
+  });
 }
 
 function undoOrRedo(check, name, expected) {

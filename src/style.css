@@ -21,6 +21,8 @@
   --near-ring: rgba(247, 107, 21, 0.9);
   --near-dot: rgba(247, 107, 21, 0.75);
   --label-text: #ffffff;
+  --selected: #e8590c;
+  --selected-face: #f7d9a0;
 }
 
 * {
