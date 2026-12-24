@@ -18,6 +18,8 @@ const SAME_DIRECTION_COSINE = 0.999;
 const MIN_LOOP_LENGTH = 3;
 // A spare point has exactly this many lines.
 const SPARE_POINT_LINES = 2;
+// Every line of a closed solid has exactly this many faces.
+const SOLID_LINE_FACES = 2;
 // Each round of steps either changes the shape or ends the clean up. The cap
 // stops a loop if two steps ever undo each other's work.
 const MAX_ROUNDS = 100;
@@ -129,9 +131,10 @@ function closestOlderPoint(shape, grid, point, weldDistance) {
 
 // Welds point `from` into point `into`, or does nothing and returns false
 // when the weld is not safe. A line between the two goes. A line that now
-// runs beside another line between the same two points joins it. Both must
-// be straight. A curved line only has its end moved, and the weld stops if
-// its curve no longer fits.
+// runs beside another line between the same two points joins it, unless
+// that would crowd the line (see crowdsLine). Both must be straight. A
+// curved line only has its end moved, and the weld stops if its curve no
+// longer fits.
 function weld(work, from, into) {
   const { shape } = work;
   const between = [];
@@ -171,7 +174,18 @@ function weld(work, from, into) {
     return [signedEntry(endsAfter(twin), twin, atInto(shape.entryEnds(entry).start))];
   };
   const faceIds = facesAtPoint(shape, from);
-  const plan = planFaces(work, faceIds, rewrite, endsAfter);
+  let plan = planFaces(work, faceIds, rewrite, endsAfter);
+  // Two lines that would crowd one line with faces stay two lines, and the
+  // newer one only has its end moved. Then the faces are planned again.
+  let crowded = plan ? crowdedTwins(shape, doubled, plan) : [];
+  while (crowded.length) {
+    crowded.forEach((edgeId) => {
+      doubled.delete(edgeId);
+      moved.push(edgeId);
+    });
+    plan = planFaces(work, faceIds, rewrite, endsAfter);
+    crowded = plan ? crowdedTwins(shape, doubled, plan) : [];
+  }
   if (!plan) return false;
   for (const edgeId of moved) shape.updateEdge(edgeId, shape.edge(edgeId).a === from ? { a: into } : { b: into });
   applyFaces(shape, plan);
@@ -188,11 +202,38 @@ function curveFits(shape, edge, from, into) {
   return !curves[edge.curve.type].check(edge.curve, position(edge.a), position(edge.b));
 }
 
+// The lines in `doubled` (each newer line and the older line it would join)
+// whose join would crowd the older line. See crowdsLine.
+function crowdedTwins(shape, doubled, plan) {
+  return [...doubled].filter(([edgeId, twin]) => crowdsLine(shape, edgeId, twin, plan)).map(([edgeId]) => edgeId);
+}
+
+// Whether joining line `edgeId` into line `twin`, with the faces as `plan`
+// leaves them, would give `twin` more than 2 faces, and more than either
+// line has now. Two lines with 2 faces each that run between the same two
+// points belong to two parts of the surface that only touch there. As one
+// line with 4 faces, they would no longer bound a closed solid, and the
+// walls around them could not go.
+function crowdsLine(shape, edgeId, twin, plan) {
+  const most = Math.max(SOLID_LINE_FACES, shape.facesUsingEdge(edgeId).length, shape.facesUsingEdge(twin).length);
+  return facesUsingAfter(shape, twin, plan) > most;
+}
+
+// How many faces use a line once `plan` is applied.
+function facesUsingAfter(shape, edgeId, { removals, updates }) {
+  const loopsAfter = new Map(updates.map(({ faceId, loops }) => [faceId, loops]));
+  const faceIds = new Set([...shape.facesUsingEdge(edgeId), ...loopsAfter.keys()]);
+  return [...faceIds].filter(
+    (faceId) => !removals.includes(faceId) && (loopsAfter.get(faceId) ?? shape.face(faceId).loops).flat().some((entry) => Math.abs(entry) === edgeId),
+  ).length;
+}
+
 // ---------------------------------------------------------------------------
 // Join doubled lines.
 
 // Two straight lines between the same two points are one line. The newer
-// one joins the older one, and faces use the older one in its place.
+// one joins the older one, and faces use the older one in its place, unless
+// that would crowd the older one (see crowdsLine).
 function joinDoubledLines(work) {
   const { shape, inScope } = work;
   let changed = false;
@@ -206,7 +247,7 @@ function joinDoubledLines(work) {
     const keep = shape.edge(older);
     const rewrite = (entry) => (Math.abs(entry) === edge.id ? [signedEntry(keep, older, shape.entryEnds(entry).start)] : [entry]);
     const plan = planFaces(work, faceIds, rewrite, (edgeId) => shape.edge(edgeId));
-    if (!plan) continue;
+    if (!plan || crowdsLine(shape, edge.id, older, plan)) continue;
     applyFaces(shape, plan);
     shape.removeEdge(edge.id);
     changed = true;

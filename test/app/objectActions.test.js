@@ -49,7 +49,10 @@ const CORNERS_COUNTS = { points: 59, lines: 98, faces: 40 };
 // The same file also has the 4 thin walls, which Clean up removes at any
 // distance (see THIN_WALLS above). These counts are after they go.
 const CORNERS_NO_WALLS = { points: 59, lines: 98, faces: 36 };
-const CORNERS_CLEAN = { points: 56, lines: 95, faces: 36 };
+// At 26 mm, line 371 stays beside line 339 (see test/doc/cleanUpPreview.test.js),
+// so 2 lines go and not 3.
+const CORNERS_CLEAN = { points: 56, lines: 96, faces: 36 };
+const CORNER_JOIN_TEXT = 'Cleaned up empty cube: removed 3 points and 2 lines.';
 const CORNER_WALLS_TEXT = 'Cleaned up empty cube: removed 4 faces.';
 const CORNER_DISTANCE = 0.026;
 const CORNER_POINTS = [248, 309, 322, 336, 370];
@@ -258,7 +261,7 @@ describe('Clean up', () => {
     expect(actions.cleanUp()).toBe(CORNER_WALLS_TEXT);
     expect(actions.cleanUp()).toBe('empty cube is already clean, so nothing changed.');
     session.setSetting('cleanUpDistance', CORNER_DISTANCE);
-    expect(actions.cleanUp()).toBe('Cleaned up empty cube: removed 3 points and 3 lines.');
+    expect(actions.cleanUp()).toBe(CORNER_JOIN_TEXT);
     expect(counts(document)).toEqual(CORNERS_CLEAN);
     document.undo();
     expect(counts(document)).toEqual(CORNERS_NO_WALLS);
@@ -279,7 +282,7 @@ describe('the clean up preview', () => {
     session.setSetting('cleanUpDistance', CORNER_DISTANCE);
     const preview = actions.cleanUpPreview();
     expect(preview.points).toEqual(CORNER_POINTS);
-    expect(actions.cleanUpPreviewText()).toBe('Clean up would remove 3 points and 3 lines from empty cube.');
+    expect(actions.cleanUpPreviewText()).toBe('Clean up would remove 3 points and 2 lines from empty cube.');
     expect(document.toData()).toEqual(before);
     // The preview added no undo step: one undo takes back the walls' Clean up.
     document.undo();
@@ -287,7 +290,7 @@ describe('the clean up preview', () => {
     document.redo();
     expect(document.toData()).toEqual(before);
     // What the button then does matches the preview.
-    expect(actions.cleanUp()).toBe('Cleaned up empty cube: removed 3 points and 3 lines.');
+    expect(actions.cleanUp()).toBe(CORNER_JOIN_TEXT);
     expect(preview.points.filter((pointId) => !document.scene.shapeOfObject(CORNERS_OBJECT).hasPoint(pointId))).toHaveLength(preview.removed.points);
   });
 
