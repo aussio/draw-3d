@@ -5,16 +5,22 @@ import { ON_SURFACE_TOLERANCE } from '../../src/core/tolerances.js';
 import { cleanUp } from '../../src/doc/cleanUp.js';
 import { previewCleanUp } from '../../src/doc/cleanUpPreview.js';
 import { meshFace } from '../../src/mesh/meshing.js';
-import { enclosedVolume, sceneFromFile } from './shapeChecks.js';
+import { enclosedVolume, sceneFromFile, sharedLineSigns } from './shapeChecks.js';
 
 // The user's shape: thin walls, with two corners at the bottom where a few
 // points sit close together because the walls do not quite line up. Points
 // 248, 309 and 322 are 8.2 to 25.2 mm apart, and points 336 and 370 are
-// 9.1 mm apart. No other two points are closer than 50 mm.
+// 9.1 mm apart. No other two points are closer than 50 mm. It is the same
+// file as the thin walls scene in test/doc/cleanUp.test.js, so it also has
+// the 4 walls inside its solid, and face 447, which is real.
 const CORNERS_FILE = 'bugs/cleanup-corners.json';
 const CORNERS_OBJECT = 'o2';
 const CORNERS_COUNTS = { points: 59, lines: 98, faces: 40 };
-const CORNERS_CLEAN = { points: 56, lines: 95, faces: 40 };
+const CORNERS_CLEAN = { points: 56, lines: 96, faces: 36 };
+const CORNERS_WALLS = [446, 450, 451, 452];
+const CORNERS_REAL_FACE = 447;
+// Every line of a closed solid has exactly 2 faces.
+const SOLID_FACES = 2;
 // A distance a little over the widest gap, 25.2 mm.
 const CORNER_DISTANCE = 0.026;
 // Each corner becomes its oldest point.
@@ -27,17 +33,23 @@ const CORNER_JOINS = [
 ];
 // What else changes at that distance: the lines between the corner points
 // go, the lines that ran to the newer points now run to the corner that
-// stays, and the faces around both corners change.
+// stays, the faces around both corners change, and the walls go.
 const CORNER_LINES = [310, 312, 323, 324, 337, 371, 372, 378];
-const CORNER_LINES_GONE = [310, 323, 371];
-const CORNER_FACES = [286, 293, 381, 385, 386, 392, 396, 450];
+const CORNER_LINES_GONE = [310, 323];
+const CORNER_FACES = [286, 293, 381, 385, 386, 392, 396, ...CORNERS_WALLS];
+// Once point 370 joins point 336, line 371 runs between the same two points
+// as line 339. Each has 2 faces from a different part of the surface, so
+// they stay two lines: as one, it would have 4 faces.
+const BESIDE_LINES = [339, 371];
+const BESIDE_ENDS = [336, 368];
 // Each distance gives the same result as the one above, up to the most the
 // slider allows: 25 mm joins only the two closest pairs, and 50 mm does
 // nothing more than 26 mm.
 const JUST_UNDER = 0.025;
 const SLIDER_MOST = 0.05;
-// The volume inside moves by less than this share of it. Joining a corner
-// tilts the walls at it by up to 24 mm, which moves about 3 liters.
+// The volume inside moves by less than this share of the volume after a
+// Clean up at 1 mm, which only removes the walls. Joining a corner tilts the
+// walls at it by up to 24 mm, which moves about 1 liter.
 const VOLUME_SHARE_SLACK = 1e-3;
 // The user's empty cube, which Clean up tidies at 1 mm.
 const EMPTY_CUBE_FILE = 'bugs/empty-cube.json';
@@ -97,23 +109,39 @@ describe('the clean up preview', () => {
 });
 
 describe('the untidy corners from a bug report', () => {
-  it('joins each corner into one point at 26 mm, and the shape stays closed and filled', () => {
+  it('joins each corner into one point at 26 mm, removes the walls, and leaves one closed solid', () => {
     const scene = sceneFromFile(CORNERS_FILE);
     const shape = scene.shapeOfObject(CORNERS_OBJECT);
     expect(counts(shape)).toEqual(CORNERS_COUNTS);
-    const volume = enclosedVolume(shape);
+    const wallsOnly = sceneFromFile(CORNERS_FILE);
+    cleanUp(wallsOnly, { objectId: CORNERS_OBJECT, weldDistance: ON_SURFACE_TOLERANCE });
+    const volume = enclosedVolume(wallsOnly.shapeOfObject(CORNERS_OBJECT));
     const lines = shape.edges().map((edge) => edge.id);
-    expect(cleanUp(scene, { objectId: CORNERS_OBJECT, weldDistance: CORNER_DISTANCE })).toEqual({ points: 3, lines: 3, faces: 0, changed: true });
+    expect(cleanUp(scene, { objectId: CORNERS_OBJECT, weldDistance: CORNER_DISTANCE })).toEqual({ points: 3, lines: 2, faces: 4, changed: true });
     expect(counts(shape)).toEqual(CORNERS_CLEAN);
     expect(FIRST_CORNER.filter((pointId) => shape.hasPoint(pointId))).toEqual([FIRST_CORNER[0]]);
     expect(SECOND_CORNER.filter((pointId) => shape.hasPoint(pointId))).toEqual([SECOND_CORNER[0]]);
     expect(lines.filter((edgeId) => !shape.hasEdge(edgeId))).toEqual(CORNER_LINES_GONE);
-    // No line is left with only one face, and every face still fills.
-    for (const edge of shape.edges()) expect(shape.facesUsingEdge(edge.id).length, `line ${edge.id}`).toBeGreaterThanOrEqual(2);
+    expect(CORNERS_WALLS.filter((faceId) => shape.hasFace(faceId))).toEqual([]);
+    expect(shape.hasFace(CORNERS_REAL_FACE)).toBe(true);
+    expect(shape.edgesBetween(...BESIDE_ENDS)).toEqual(BESIDE_LINES);
+    // Every line has exactly 2 faces, the faces point outward, and every
+    // face still fills.
+    for (const edge of shape.edges()) expect(shape.facesUsingEdge(edge.id), `line ${edge.id}`).toHaveLength(SOLID_FACES);
+    for (const signs of sharedLineSigns(shape)) expect(signs).toEqual([-1, 1]);
     for (const face of shape.faces()) expect(meshFace(shape, face).indices.length, `face ${face.id}`).toBeGreaterThan(0);
-    expect(Math.abs(enclosedVolume(shape) - volume)).toBeLessThan(Math.abs(volume) * VOLUME_SHARE_SLACK);
+    expect(Math.abs(enclosedVolume(shape) - volume)).toBeLessThan(volume * VOLUME_SHARE_SLACK);
     // A second clean up finds nothing more.
     expect(cleanUp(scene, { objectId: CORNERS_OBJECT, weldDistance: CORNER_DISTANCE }).changed).toBe(false);
+  });
+
+  it('gives the same shape at 26 mm after a Clean up at 1 mm has removed the walls', () => {
+    const atOnce = sceneFromFile(CORNERS_FILE);
+    cleanUp(atOnce, { objectId: CORNERS_OBJECT, weldDistance: CORNER_DISTANCE });
+    const inTwo = sceneFromFile(CORNERS_FILE);
+    expect(cleanUp(inTwo, { objectId: CORNERS_OBJECT, weldDistance: ON_SURFACE_TOLERANCE })).toMatchObject({ faces: CORNERS_WALLS.length });
+    expect(cleanUp(inTwo, { objectId: CORNERS_OBJECT, weldDistance: CORNER_DISTANCE })).toEqual({ points: 3, lines: 2, faces: 0, changed: true });
+    expect(inTwo.toData()).toEqual(atOnce.toData());
   });
 
   it('joins only the closest pairs just under the widest gap, and nothing more at the most the slider allows', () => {

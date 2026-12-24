@@ -46,6 +46,8 @@ const SPIKE_LINE = 335;
 const SPIKE_TIP = 362;
 // The straight-line volume moves by less than this, in cubic meters.
 const VOLUME_SLACK = 1e-4;
+// Every line of a closed solid has exactly 2 faces.
+const SOLID_FACES = 2;
 
 function byNumber(first, second) {
   return first - second;
@@ -67,6 +69,41 @@ function addLoop(shape, positions, { face = true, curves = {} } = {}) {
   const lines = points.map((a, index) => shape.addEdge({ a, b: points[(index + 1) % points.length], ...(curves[index] ? { curve: curves[index] } : {}) }));
   const faceId = face ? shape.addFace({ loops: [lines] }) : null;
   return { points, lines, faceId };
+}
+
+// A closed tetrahedron on four points, with its own six lines and its four
+// faces pointing outward. The lines from the first point to the other three
+// must turn the way x, y and z do.
+function addTetrahedron(shape, [o, p, a, b]) {
+  const line = (from, to) => shape.addEdge({ a: from, b: to });
+  const [op, oa, ob, pa, pb, ab] = [line(o, p), line(o, a), line(o, b), line(p, a), line(p, b), line(a, b)];
+  [
+    [oa, -pa, -op],
+    [op, pb, -ob],
+    [ob, -ab, -oa],
+    [pa, ab, -pb],
+  ].forEach((loop) => shape.addFace({ loops: [loop] }));
+  return { op };
+}
+
+// Two tetrahedra that touch only along the line from the origin to (1, 0, 0):
+// one above the floor and one below it. With `gap`, the lower one's point
+// sits that far past (1, 0, 0) instead. Each line has exactly 2 faces.
+function touchingTetrahedra(shape, gap = 0) {
+  const [o, p, a, b] = [
+    [0, 0, 0],
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ].map((position) => shape.addPoint(position));
+  const q = gap ? shape.addPoint([1 + gap, 0, 0]) : p;
+  const [c, d] = [
+    [0, -1, 0],
+    [0, 0, -1],
+  ].map((position) => shape.addPoint(position));
+  const upper = addTetrahedron(shape, [o, p, a, b]);
+  const lower = addTetrahedron(shape, [o, q, c, d]);
+  return { o, p, q, upperLine: upper.op, lowerLine: lower.op };
 }
 
 function counts(shape) {
@@ -166,6 +203,28 @@ describe('welding points', () => {
     );
     expect(cleanUp(scene, { objectId }).changed).toBe(false);
     expect(counts(shape)).toEqual({ points: 5, lines: 5, faces: 1 });
+  });
+
+  it('keeps two lines apart when joining them would give one line 4 faces', () => {
+    // The weld moves the lower tetrahedron's line onto the upper one's. As
+    // one line it would have the 2 faces of each, and no longer bound a solid.
+    const { scene, shape, objectId, o, p, q, upperLine, lowerLine } = sceneWith((shape) => touchingTetrahedra(shape, WELD_GAP));
+    const volume = enclosedVolume(shape);
+    expect(cleanUp(scene, { objectId })).toEqual({ points: 1, lines: 0, faces: 0, changed: true });
+    expect(shape.hasPoint(q)).toBe(false);
+    expect(shape.edgesBetween(o, p)).toEqual([upperLine, lowerLine]);
+    for (const edge of shape.edges()) expect(shape.facesUsingEdge(edge.id), `line ${edge.id}`).toHaveLength(SOLID_FACES);
+    for (const signs of sharedLineSigns(shape)) expect(signs).toEqual([-1, 1]);
+    expect(Math.abs(enclosedVolume(shape) - volume)).toBeLessThan(VOLUME_SLACK);
+    expect(cleanUp(scene, { objectId }).changed).toBe(false);
+  });
+
+  it('keeps two lines between the same two points apart when joining them would give one line 4 faces', () => {
+    const { scene, shape, objectId, o, p, upperLine, lowerLine } = sceneWith((shape) => touchingTetrahedra(shape));
+    const before = shape.toData();
+    expect(cleanUp(scene, { objectId }).changed).toBe(false);
+    expect(shape.toData()).toEqual(before);
+    expect(shape.edgesBetween(o, p)).toEqual([upperLine, lowerLine]);
   });
 });
 
@@ -450,8 +509,6 @@ const THIN_WALLS = [446, 450, 451, 452];
 const THIN_REAL_FACE = 447;
 // A point of the solid that no wall uses.
 const AWAY_FROM_WALLS = 1;
-// Every line of a closed solid has exactly 2 faces.
-const SOLID_FACES = 2;
 
 describe('the thin walls scene from a bug report', () => {
   it('removes the 4 walls inside the solid and leaves one closed solid', () => {
