@@ -18,7 +18,7 @@ const CLEAN_UP_LABEL = 'Clean up';
 const CLEAN_UP_WELD_DISTANCE = ON_SURFACE_TOLERANCE;
 
 const NOTHING_OPEN = 'No object is open.';
-const NEXT_LINE_NEW = 'The next line starts a new object.';
+const NEXT_LINE_NEW = 'The next line starts a new object, unless it starts or ends on a point of an object.';
 const JOIN_NEEDS_TWO = 'Select parts of two or more objects to join them.';
 const SEPARATE_NEEDS_ONE = 'Open an object, or select one, to separate its loose pieces.';
 const SEPARATE_ONE_AT_A_TIME = 'Select one object at a time to separate it.';
@@ -50,7 +50,8 @@ export function createObjectActions({ document, session }) {
     return `Done with ${name}. ${NEXT_LINE_NEW}`;
   }
 
-  // "New object": closes the open object, so the next line makes a new one.
+  // "New object": closes the open object, so the next line that touches no
+  // object makes a new one.
   function newObject() {
     if (session.openObjectId !== null) session.setOpenObject(null);
     return NEXT_LINE_NEW;

@@ -30,3 +30,4 @@ Then commit the changed `.json` files. A test fails if a saved file no longer ma
 |---|---|
 | `bugs/cut-did-not-work.json` | A box with a tunnel and wobbly lines, with four cut lines that draw a U on its front, open at the front's bottom edge. The cut failed with "Sorry, that cut did not work." `test/cut/cut.test.js` cuts it. |
 | `bugs/empty-cube.json` | The library tile "empty cube": a 1.5 m box, hollowed out by many cuts. The cuts left extra points, two pairs of points less than 1 mm apart, faces with no area and a spike. `test/doc/cleanUp.test.js` cleans it up, and `test/cut/cut.test.js` cuts two notches into it. |
+| `bugs/want-to-join.json` | The library tile "want to join". Object o4 is a copy of part of it: all 8 points of o4 sit on o2 points, and 6 of its 10 lines lie on o2 lines. Draw made o4 because nothing was open when its first line started on an o2 point. `test/tools/drawTool.test.js` drops o4 and redraws that first line into o2. |

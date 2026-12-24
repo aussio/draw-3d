@@ -62,10 +62,10 @@ describe('Done and New object', () => {
   it('both close the open object', () => {
     const { session, actions } = setUp();
     session.setOpenObject(BOX_OBJECT);
-    expect(actions.done()).toBe('Done with Box. The next line starts a new object.');
+    expect(actions.done()).toBe('Done with Box. The next line starts a new object, unless it starts or ends on a point of an object.');
     expect(session.openObjectId).toBeNull();
     session.setOpenObject(BOX_OBJECT);
-    expect(actions.newObject()).toBe('The next line starts a new object.');
+    expect(actions.newObject()).toBe('The next line starts a new object, unless it starts or ends on a point of an object.');
     expect(session.openObjectId).toBeNull();
   });
 

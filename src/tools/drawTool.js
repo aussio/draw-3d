@@ -1,10 +1,13 @@
 // The Draw tool: press on the ground or on a point, drag out a line, let go
 // to add it. The live line is feedback; only letting go edits the document.
 // Every line goes into the open object, and its ends join only points of
-// that object. Other objects are solid: a line can start on, end on and line
-// up with their points, but never joins them. With no object open, the line
-// makes a new object, which then opens. With a face chosen, lines start and
-// stay on that face's plane in place of the ground.
+// that object. While an object is open, other objects are solid: a line can
+// start on, end on and line up with their points, but never joins them.
+// With no object open, a line that starts on a point of an object goes
+// into that object, and the object opens. If only the end is on a point of
+// an object, the line goes into the end's object. A line with both ends on
+// nothing makes a new object, which then opens. With a face chosen, lines
+// start and stay on that face's plane in place of the ground.
 import { curves } from '../core/curves.js';
 import { strokeFromWorldPoints } from '../core/strokeFit.js';
 import { createScene } from '../doc/scene.js';
@@ -46,7 +49,7 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     const facePlane = chosenFacePlane(document.scene, session);
     const start = snapStart(event, facePlane);
     hover = start;
-    if (start) drag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: { preferObjectId: session.openObjectId }, facePlane });
+    if (start) drag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: { preferObjectId: targetObjectId(start, null) }, facePlane });
   }
 
   function move(event) {
@@ -78,22 +81,33 @@ export function createDrawTool({ document, session, viewport, snapping }) {
   // --- the edit ---------------------------------------------------------------
 
   // Adds the dragged line as one undo step. With box from three lines on, the
-  // same step also finishes a box at either end of the line. A line that
-  // made a new object opens it. A line that touched nothing in the open
-  // object offers the "Make new object" button. Neither is part of the undo
-  // step: the session holds both, and undo leaves the session alone.
+  // same step also finishes a box at either end of the line. With nothing
+  // open, the object that the line went into opens, whether the line made
+  // it or joined it. A line that touched nothing in the open object offers
+  // the "Make new object" button. Neither is part of the undo step: the
+  // session holds both, and undo leaves the session alone.
   function addLine(finished, lineSettings) {
     const request = lineRequest(finished, lineSettings);
+    const wasOpen = session.openObjectId !== null;
     const makesBox = lineSettings.boxFromThreeLines && wouldMakeBox(request, lineSettings.patchDetail);
     const added = document.edit(makesBox ? BOX_LABEL : DRAW_LABEL, (scene) => {
-      const firstNewId = request.objectId === null ? null : scene.shapeOfObject(request.objectId).nextId;
+      const firstNewId = wasOpen ? scene.shapeOfObject(request.objectId).nextId : null;
       const drawn = drawLine(scene, request);
       if (drawn && makesBox) finishBox(scene, drawn, lineSettings.patchDetail);
       return drawn && { drawn, loose: !makesBox && firstNewId !== null && touchesNothing(scene, drawn, firstNewId) };
     });
     if (!added) return;
-    if (request.objectId === null) session.setOpenObject(added.drawn.objectId);
+    if (!wasOpen) session.setOpenObject(added.drawn.objectId);
     else if (added.loose) session.setLooseLine(added.drawn);
+  }
+
+  // The object a line from `start` to `end` goes into, or null for a new
+  // object. `end` is null before the drag has an end. The open object always
+  // wins. With nothing open, the object of the point under the start wins,
+  // then the object of the point under the end.
+  function targetObjectId(start, end) {
+    if (session.openObjectId !== null) return session.openObjectId;
+    return start?.point?.objectId ?? end?.point?.objectId ?? null;
   }
 
   // Whether a new line and both its points are new, so the line touches
@@ -105,11 +119,11 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     return edgeId >= firstNewId && edge.a >= firstNewId && edge.b >= firstNewId && shape.points().some((point) => point.id < firstNewId);
   }
 
-  // The drawLine arguments, in the open object's space.
+  // The drawLine arguments, in the space of the object the line goes into.
   function lineRequest(finished, lineSettings) {
     const scene = document.scene;
     const { start, end } = finished;
-    const objectId = session.openObjectId;
+    const objectId = targetObjectId(start, end);
     const space = objectId === null ? null : scene.space(objectId);
     const toObject = (position) => (space ? space.toObject(position) : [...position]);
     const startEnd = lineEnd(start, objectId, toObject);
@@ -119,8 +133,9 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     return { objectId, start: startEnd, end: endEnd, curve, segments, detail: lineSettings.patchDetail };
   }
 
-  // An end on a point of the open object joins it. An end anywhere else,
-  // including on a point of another object, is a new position.
+  // An end on a point of the object the line goes into joins it. An end
+  // anywhere else, including on a point of another object, is a new
+  // position.
   function lineEnd(snapped, objectId, toObject) {
     if (snapped.point && snapped.point.objectId === objectId) return { pointId: snapped.point.id };
     return { position: toObject(snapped.position) };
@@ -160,24 +175,25 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     const shown = drag ? drag.start : hover;
     const status = session.chosenFace ? CHOSEN_FACE_STATUS : '';
     if (!shown) return { ...EMPTY_FEEDBACK, status };
-    return { ...EMPTY_FEEDBACK, markers: snapMarkers(shown, joins()), status };
+    return { ...EMPTY_FEEDBACK, markers: snapMarkers(shown, joins(shown, null)), status };
   }
 
-  // For the snap labels: the line joins only points of the open object.
-  function joins() {
-    return joinsOnly(document.scene, session.openObjectId);
+  // For the snap labels: the line joins only points of the object it goes into.
+  function joins(start, end) {
+    return joinsOnly(document.scene, targetObjectId(start, end));
   }
 
   function dragFeedback(current) {
     const { start, end } = current;
     const lines = [{ points: previewPoints(current), style: lineStyle(end) }, { points: current.inkPath(), style: 'ink' }];
     if (end.alignedWith) lines.push({ points: [end.alignedWith, end.position], style: 'guide' });
+    const lineJoins = joins(start, end);
     return {
       lines,
       plane: settings.showDrawingPlane ? current.plane() : null,
-      markers: snapMarkers(end, joins()),
+      markers: snapMarkers(end, lineJoins),
       highlight: [],
-      status: dragStatus('Line', start, end, settings.lineDirection, joins()),
+      status: dragStatus('Line', start, end, settings.lineDirection, lineJoins),
       cursor: 'crosshair',
     };
   }
