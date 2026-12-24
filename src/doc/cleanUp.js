@@ -1,12 +1,14 @@
 // Clean up: tidies one object after cuts. It welds points that sit almost on
 // top of each other, joins two lines that run on in one straight line, and
-// folds away spikes and faces with no area. It never merges two faces, never
-// removes a line that a face still needs, and never joins curved lines.
+// folds away spikes and faces with no area, and removes walls left inside a
+// closed solid. It never merges two faces, never removes a line that a face
+// still needs, and never joins curved lines.
 import { Vector3 } from 'three';
 import { curves } from '../core/curves.js';
 import { closestOnSegment } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE } from '../core/tolerances.js';
 import { loopKey, loopPath } from './faceFinding.js';
+import { removeInsideFaces } from './insideFaces.js';
 
 // Two straight lines run on in one direction, or turn straight back, when
 // the cosine of the angle between them is above this, or below its negative.
@@ -350,6 +352,20 @@ function foldLine(work, faceId, long, tip, at, short) {
 }
 
 // ---------------------------------------------------------------------------
+// Inside walls.
+
+// Faces left inside a closed solid go, with the same safe rule that Join
+// and drawing use (see insideFaces.js): every line of a removed face keeps
+// at least 2 faces, and the faces around them must make a closed solid, or
+// nothing goes. Unlike Join and drawing, any face can go, whatever edit
+// made it, as long as all its points take part in the clean up.
+function removeInsideWalls(work) {
+  const { shape, inScope } = work;
+  const takesPart = (faceId) => shape.face(faceId).loops.every((loop) => shape.loopPoints(loop).every(inScope));
+  return removeInsideFaces(shape, { closedIn: takesPart }).length > 0;
+}
+
+// ---------------------------------------------------------------------------
 // Leftovers.
 
 // Lines that bounded a face before the clean up and bound none now go, and
@@ -466,7 +482,7 @@ function hasNoArea(shape, loop, flatWidth) {
 // ---------------------------------------------------------------------------
 // Shared helpers.
 
-const STEPS = [weldPoints, joinDoubledLines, foldSpikes, removeLeftovers, removeSparePoints];
+const STEPS = [weldPoints, joinDoubledLines, foldSpikes, removeInsideWalls, removeLeftovers, removeSparePoints];
 
 function facesAtPoint(shape, pointId) {
   return [...new Set(shape.edgesAt(pointId).flatMap((edgeId) => shape.facesUsingEdge(edgeId)))].sort(byNumber);

@@ -2,11 +2,13 @@
 // its buttons from it, the key handler finds rows by key, and the tooltips
 // show each row's text. main.js attaches the actions by name.
 //
-// A row: { name, label, key, tooltip, group }, `whileTyping` for a key that
-// works in a text box, and, for a row that changes a setting,
+// A row: { name, label, key, tooltip, group }, `otherKeys` and
+// `whileTyping` where needed, and, for a row that changes a setting,
 // { setting, value, backTo }:
 //   key      'd', 'escape', 'mod+z' or 'shift+mod+z'. 'mod' is ⌘ on a Mac and
 //            Ctrl elsewhere. null for a row with no key.
+//   otherKeys  more keys that run the same row, such as Delete next to
+//            Backspace.
 //   group    the panel section the button sits in, or null for a key only.
 //            The library panel builds the 'saveFrame' buttons, and the
 //            object bar builds the 'objectBar' and 'looseLine' buttons.
@@ -194,7 +196,16 @@ export const COMMANDS = deepFreeze([
     key: 'k',
     group: 'objects',
     tooltip:
-      'Tidy the open object. Points less than 1 mm apart become one point, extra points in the middle of a straight line go, and faces with no area go. The lines you drew across a face stay.',
+      'Tidy the open object. Points less than 1 mm apart become one point, extra points in the middle of a straight line go, and faces with no area go. A wall left inside a closed solid goes too, when the solid stays closed without it. The lines you drew across a face stay.',
+  },
+  {
+    name: 'deleteSelection',
+    label: 'Delete',
+    key: 'backspace',
+    otherKeys: ['delete'],
+    group: 'objects',
+    tooltip:
+      'Delete what is selected in the open object. A selected face goes on its own, and its lines stay, so you can remove a thin wall that filled in by itself. Selected lines and points go the same way Erase removes them. Undo brings them back. Shortcut: Delete or Backspace.',
   },
   {
     name: 'done',
@@ -281,7 +292,7 @@ export const COMMANDS = deepFreeze([
 ]);
 
 const COMMAND_BY_NAME = new Map(COMMANDS.map((command) => [command.name, command]));
-const COMMAND_BY_KEY = new Map(COMMANDS.filter((command) => command.key).map((command) => [command.key, command]));
+const COMMAND_BY_KEY = new Map(COMMANDS.flatMap((command) => keysOf(command).map((key) => [key, command])));
 
 export function command(name) {
   const found = COMMAND_BY_NAME.get(name);
@@ -299,6 +310,11 @@ export function findCommand(keyEvent) {
   const withModifier = keyEvent.metaKey || keyEvent.ctrlKey;
   if (!withModifier) return COMMAND_BY_KEY.get(key) ?? null;
   return COMMAND_BY_KEY.get(`${keyEvent.shiftKey ? 'shift+' : ''}mod+${key}`) ?? null;
+}
+
+// Every key of a row: its key, then its other keys.
+export function keysOf(row) {
+  return [...(row.key ? [row.key] : []), ...(row.otherKeys ?? [])];
 }
 
 // The new value a setting row gives, from the setting's current value.

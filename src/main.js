@@ -195,13 +195,14 @@ const ACTIONS = {
   saveTile: () => libraryPanel.saveTile(),
   closeSaveFrame: () => fileActions.cancelSaveFrame(),
   escape: () => (session.saveFrame ? fileActions.cancelSaveFrame() : pointer.escape()),
-  // The object actions. Join, Separate and Make new object are edits, so
-  // the line or drag the pen is making stops first.
+  // The object actions. Join, Separate, Clean up, Delete and Make new
+  // object are edits, so the line or drag the pen is making stops first.
   done: () => status.showMessage(objectActions.done()),
   newObject: () => status.showMessage(objectActions.newObject()),
   join: () => objectEdit(objectActions.join),
   separate: () => objectEdit(objectActions.separate),
   cleanUp: () => objectEdit(objectActions.cleanUp),
+  deleteSelection: () => objectEdit(objectActions.deleteSelection),
   makeNewObject: () => objectEdit(objectActions.makeNewObject),
 };
 

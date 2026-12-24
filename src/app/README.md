@@ -9,7 +9,7 @@ Imports from: `format/`, `doc/` and `core/`. The layer rules also allow `cut/`, 
 | `document.js` | The scene and the cut lines, with undo, shape versions and the `changed` notice. |
 | `session.js` | Live settings, the camera, the selection, the open object, the chosen face, the loose line and the library save frame. Undo leaves them alone. |
 | `fileActions.js` | Save, Open, adding a dropped file, and saving or adding a library tile. |
-| `objectActions.js` | Done, New object, Join, Separate, Clean up and "Make new object". |
+| `objectActions.js` | Done, New object, Join, Separate, Clean up, Delete and "Make new object". |
 
 ## The document
 
@@ -36,14 +36,15 @@ The open object is the one object that new lines go into, or null. The chosen fa
 
 ## The object actions
 
-`createObjectActions({ document, session })` returns `{ openObject, done, newObject, join, separate, cleanUp, makeNewObject }`. Each returns the message for the status line. A refusal, such as Join with fewer than two objects, is an `errorText`, and so is the reason an edit failed.
+`createObjectActions({ document, session })` returns `{ openObject, done, newObject, join, separate, cleanUp, deleteSelection, makeNewObject }`. Each returns the message for the status line. A refusal, such as Join with fewer than two objects, is an `errorText`, and so is the reason an edit failed.
 
 - Done and New object both close the open object. The next line then makes a new object, unless it starts or ends on a point of an object. Such a line goes into that object, and the object opens.
 - Join joins the objects that hold the selection. The open object stays if it is one of them. Otherwise the first of them in the scene stays.
 - Separate splits the open object into its loose pieces. With nothing open, it splits the one selected object.
-- Clean up tidies the open object with the clean up edit in `doc/cleanUp.js`. It welds points up to 1 mm apart, and says how many points, lines and faces went. With nothing open, it asks you to open an object.
+- Clean up tidies the open object with the clean up edit in `doc/cleanUp.js`. It welds points up to 1 mm apart, removes walls inside a closed solid, and says how many points, lines and faces went. With nothing open, it asks you to open an object.
+- Delete (`deleteSelection`) removes what is selected in the open object with the `erase` edit. A selected face goes alone and its lines stay. Selected lines and points go the way the Erase tool erases them. With nothing open, or nothing of the open object selected, it returns an error text. The session then drops the deleted items from the selection.
 - "Make new object" moves the loose line into a new object with no name, and opens that object.
-- Join, Separate, Clean up and Make new object are one undo step each. Each reads the selection before the edit and moves it to the new ids through the map that the edit returns. If an action cannot run, it returns a plain message and makes no undo step.
+- Join, Separate, Clean up, Delete and Make new object are one undo step each. Join, Separate, Clean up and Make new object read the selection before the edit and move it to the new ids through the map that the edit returns. If an action cannot run, it returns a plain message and makes no undo step.
 
 ## How to add
 

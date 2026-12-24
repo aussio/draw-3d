@@ -105,16 +105,19 @@ function newObject(scene) {
 // ---------------------------------------------------------------------------
 // Erase.
 
-// Erases lines and points. A line between two faces on one plane joins the
-// faces into one; any other face that uses an erased line goes with it.
-// Erasing a point erases its lines and their faces with no join. Points that
-// an erase leaves with no lines go too. An object left empty is removed,
-// with its shape if no other object uses it. Erasing never splits an object;
-// see `separate`.
-export function erase(scene, { objectId, pointIds = [], edgeIds = [] }) {
+// Erases faces, lines and points. A face goes alone, and its lines stay.
+// Faces go first, so a line erased with them goes on to the faces left. A
+// line between two faces on one plane joins the faces into one; any other
+// face that uses an erased line goes with it. Erasing a point erases its
+// lines and their faces with no join. Points that an erase leaves with no
+// lines go too. An object left empty is removed, with its shape if no other
+// object uses it. Erasing never splits an object; see `separate`.
+export function erase(scene, { objectId, pointIds = [], edgeIds = [], faceIds = [] }) {
   const shape = scene.shapeOfObject(objectId);
   pointIds.forEach((pointId) => shape.point(pointId));
   edgeIds.forEach((edgeId) => shape.edge(edgeId));
+  faceIds.forEach((faceId) => shape.face(faceId));
+  new Set(faceIds).forEach((faceId) => shape.removeFace(faceId));
   const leftAlone = new Set();
   for (const edgeId of edgeIds) {
     if (shape.hasEdge(edgeId)) eraseEdge(shape, edgeId, leftAlone);
@@ -201,10 +204,23 @@ function removeEmptyObject(scene, objectId, shapeId) {
 // `into` instead. A line between the two goes, a line that now doubles
 // another goes in favor of the one already at `into`, and a face left with
 // too few points, or with the same outline as an older face, goes. New
-// loops through `into` then become faces, with `detail` for 4-sided ones.
+// loops through `into` then become faces, with `detail` for 4-sided ones,
+// except loops inside a closed solid (see fillFacesAround). Faces that the
+// join closes inside a solid then go, by the same rule as drawing (see
+// insideFaces.js), in the same edit.
 export function joinPoints(scene, { objectId, from, into, detail = DEFAULT_DETAIL }) {
   checkCount('detail', detail, DETAIL_LIMIT);
-  joinPointsInShape(scene.shapeOfObject(objectId), from, into, detail);
+  const shape = scene.shapeOfObject(objectId);
+  const openBefore = openLines(shape);
+  const firstNewId = shape.nextId;
+  const replaced = joinPointsInShape(shape, from, into, detail);
+  // A doubled line that went hands its place to the line it doubled.
+  const openNow = new Set([...openBefore].map((edgeId) => (replaced.has(edgeId) ? replaced.get(edgeId) : edgeId)).filter((edgeId) => edgeId !== null));
+  const madeFaceIds = shape
+    .faces()
+    .filter((face) => face.id >= firstNewId)
+    .map((face) => face.id);
+  removeInsideFaces(shape, { madeFaceIds, closedIn: closedInByDrawing(shape, openNow) });
 }
 
 // Returns what replaced each removed id: `from` maps to `into`, a doubled

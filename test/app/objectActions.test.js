@@ -1,5 +1,5 @@
-// The object actions: Done and New object, Join, Separate, Clean up and
-// Make new object. Each edit is one undo step, and the selection follows its
+// The object actions: Done and New object, Join, Separate, Clean up, Delete
+// and Make new object. Each edit is one undo step, and the selection follows its
 // items to their new ids.
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '../../src/app/document.js';
@@ -27,6 +27,19 @@ const EMPTY_CUBE_FILE = 'bugs/empty-cube.json';
 const EMPTY_CUBE_OBJECT = 'o2';
 const EMPTY_CUBE_COUNTS = { points: 60, lines: 94, faces: 32 };
 const EMPTY_CUBE_CLEAN = { points: 53, lines: 84, faces: 29 };
+// The user's thin walls scene from a bug report. Its one object is named
+// "empty cube". Clean up removes the 4 walls inside its solid (see
+// test/doc/cleanUp.test.js).
+const THIN_WALLS_FILE = 'bugs/thin-walls.json';
+const THIN_WALLS_OBJECT = 'o2';
+const THIN_WALLS = [446, 450, 451, 452];
+// Every line of a closed solid has exactly 2 faces.
+const SOLID_FACES = 2;
+// Box ids from test/shapes/buildShapes.js: line 9 runs between the front
+// face 13 and the bottom face 26.
+const BOX_LINE = 9;
+const BOX_FRONT = 13;
+const BOX_BOTTOM = 26;
 
 // The box, or the shape in `file`, and with `twoBoxes` a second box beside it.
 function setUp({ twoBoxes = false, file = 'box.json' } = {}) {
@@ -224,5 +237,73 @@ describe('Clean up', () => {
     const { document, actions } = setUp();
     expect(actions.cleanUp()).toEqual(errorText('Open an object first, then clean it up.'));
     expect(document.canUndo).toBe(false);
+  });
+});
+
+describe('Delete', () => {
+  it('deletes a selected face alone in one undo step, and undo brings it back', () => {
+    const { document, session, actions } = setUp();
+    session.setOpenObject(BOX_OBJECT);
+    session.setSelection([{ objectId: BOX_OBJECT, kind: 'face', id: BOX_FRONT }]);
+    const before = document.toData();
+    expect(actions.deleteSelection()).toBe('Deleted 1 face from Box.');
+    expect(counts(document)).toEqual({ ...BOX_COUNTS, faces: BOX_COUNTS.faces - 1 });
+    expect(document.scene.shapeOfObject(BOX_OBJECT).facesUsingEdge(BOX_LINE)).toEqual([BOX_BOTTOM]);
+    expect(document.status.message).toBe('Delete');
+    expect(session.selection).toEqual([]);
+    document.undo();
+    expect(document.toData()).toEqual(before);
+    expect(document.canUndo).toBe(false);
+  });
+
+  it('deletes a selected line the same way Erase does', () => {
+    const { document, session, actions } = setUp();
+    session.setOpenObject(BOX_OBJECT);
+    session.setSelection([{ objectId: BOX_OBJECT, kind: 'edge', id: BOX_LINE }]);
+    expect(actions.deleteSelection()).toBe('Deleted 1 line from Box.');
+    const shape = document.scene.shapeOfObject(BOX_OBJECT);
+    expect(shape.hasEdge(BOX_LINE)).toBe(false);
+    expect(shape.hasFace(BOX_FRONT)).toBe(false);
+    expect(shape.hasFace(BOX_BOTTOM)).toBe(false);
+  });
+
+  it('deletes only what is selected in the open object', () => {
+    const { document, session, actions, secondBox } = setUp({ twoBoxes: true });
+    session.setOpenObject(BOX_OBJECT);
+    session.setSelection([pointTag(BOX_OBJECT), pointTag(secondBox)]);
+    expect(actions.deleteSelection()).toBe('Deleted 1 point from Box.');
+    expect(document.scene.shapeOfObject(BOX_OBJECT).hasPoint(BOX_POINT)).toBe(false);
+    expect(document.scene.shapeOfObject(secondBox).hasPoint(BOX_POINT)).toBe(true);
+  });
+
+  it('removes a thin wall of the thin walls scene and leaves the solid', () => {
+    const { document, session, actions } = setUp({ file: THIN_WALLS_FILE });
+    session.setOpenObject(THIN_WALLS_OBJECT);
+    session.setSelection(THIN_WALLS.map((id) => ({ objectId: THIN_WALLS_OBJECT, kind: 'face', id })));
+    expect(actions.deleteSelection()).toBe('Deleted 4 faces from empty cube.');
+    const shape = document.scene.shapeOfObject(THIN_WALLS_OBJECT);
+    for (const edge of shape.edges()) expect(shape.facesUsingEdge(edge.id)).toHaveLength(SOLID_FACES);
+  });
+
+  it('needs an open object and a selection in it, and makes no undo step otherwise', () => {
+    const { document, session, actions, secondBox } = setUp({ twoBoxes: true });
+    session.setSelection([pointTag(BOX_OBJECT)]);
+    expect(actions.deleteSelection()).toEqual(errorText('Open an object, then select the points, lines or faces to delete.'));
+    session.setOpenObject(BOX_OBJECT);
+    session.setSelection([pointTag(secondBox)]);
+    expect(actions.deleteSelection()).toEqual(errorText('Select a point, line or face in the open object to delete it.'));
+    session.setSelection([]);
+    expect(actions.deleteSelection()).toEqual(errorText('Select a point, line or face in the open object to delete it.'));
+    expect(document.canUndo).toBe(true);
+    document.undo();
+    expect(document.canUndo).toBe(false);
+  });
+});
+
+describe('Clean up on the thin walls scene', () => {
+  it('counts the walls it removes', () => {
+    const { session, actions } = setUp({ file: THIN_WALLS_FILE });
+    session.setOpenObject(THIN_WALLS_OBJECT);
+    expect(actions.cleanUp()).toBe('Cleaned up empty cube: removed 4 faces.');
   });
 });

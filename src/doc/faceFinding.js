@@ -13,6 +13,8 @@ const MIN_LOOP_LENGTH = 3;
 // argument. Other new faces fill flat or as a fan, which ignores detail.
 const PATCH_LOOP_LENGTH = 4;
 const DEFAULT_DETAIL = 1;
+// Every line of a closed solid has exactly this many faces.
+const SOLID_FACE_COUNT = 2;
 
 const FULL_TURN = 2 * Math.PI;
 // A line that leaves a point within this angle of the way the walk came in
@@ -141,22 +143,31 @@ function runsInside(shape, edgeId, frame, flatLoops) {
 
 // New faces for the loops that the line closes. Flat loops of any length are
 // found by walking around the line in each plane it lies in. Loops of 3 or 4
-// lines may also be bent, because they fill as a fan or a patch. Returns the
-// ids of the new faces.
+// lines may also be bent, because they fill as a fan or a patch. A loop
+// whose every line already had 2 faces before this fill gets no face: it
+// sits inside a closed solid, and a face there would be a wall inside. A
+// newly drawn line has no face yet, so this never stops the faces of a
+// drawn line. Returns the ids of the new faces.
 export function fillFacesAround(shape, edgeId, { detail = DEFAULT_DETAIL } = {}) {
   const edge = shape.edge(edgeId);
   if (edge.a === edge.b) return [];
   const found = [...flatLoopsAround(shape, edgeId), ...bentLoopsAround(shape, edgeId)];
   const known = new Set(shape.faces().map((face) => loopKey(face.loops[0])));
+  const inside = found.map((loop) => isInsideSolid(shape, loop));
   const added = [];
-  for (const loop of found) {
+  for (const [index, loop] of found.entries()) {
     const key = loopKey(loop);
-    if (known.has(key)) continue;
+    if (known.has(key) || inside[index]) continue;
     known.add(key);
     const oriented = orientLikeNeighbors(shape, loop);
     added.push(shape.addFace({ loops: [oriented], detail: oriented.length === PATCH_LOOP_LENGTH ? detail : DEFAULT_DETAIL }));
   }
   return added;
+}
+
+// Whether every line of the loop already has the 2 faces of a closed solid.
+function isInsideSolid(shape, loop) {
+  return loop.every((entry) => shape.facesUsingEdge(Math.abs(entry)).length >= SOLID_FACE_COUNT);
 }
 
 function flatLoopsAround(shape, edgeId) {
