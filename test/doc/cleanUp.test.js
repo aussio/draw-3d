@@ -353,3 +353,44 @@ describe('the empty cube from a bug report', () => {
     });
   }
 });
+
+// The user's "want to join" tile. In o2, face 95 runs from point 51 up to
+// point 153, out to point 71 and back down line 86 to point 51. Point 153
+// sits 1.002 mm off line 86, a hair more than 1 mm, so the face is a thin
+// spike along that line.
+const TILE_FILE = 'bugs/want-to-join.json';
+const TILE_OBJECT = 'o2';
+const TILE_COUNTS = { points: 40, lines: 61, faces: 21 };
+const SLIVER_FACE = 95;
+const SLIVER_LINE = 86;
+const SLIVER_TIP = 71;
+const SLIVER_POINT = 153;
+const SLIVER_LINE_START = 51;
+// The face on the other side of line 86.
+const BESIDE_SLIVER = 94;
+
+describe('the want to join tile from a bug report', () => {
+  it('folds the sliver at the Clean up button weld distance, and keeps the shape closed', () => {
+    const scene = sceneFromFile(TILE_FILE);
+    const shape = scene.shapeOfObject(TILE_OBJECT);
+    const volume = enclosedVolume(shape);
+    expect(shape.loopPoints(shape.face(SLIVER_FACE).loops[0])).toContain(SLIVER_TIP);
+    expect(cleanUp(scene, { objectId: TILE_OBJECT, weldDistance: BUTTON_WELD_DISTANCE }).changed).toBe(true);
+    expect(counts(shape)).toEqual(TILE_COUNTS);
+    // Line 86 now stops at point 153, and face 95 no longer runs out to
+    // point 71. The face beside it runs through point 153 instead.
+    expect([shape.edge(SLIVER_LINE).a, shape.edge(SLIVER_LINE).b].sort(byNumber)).toEqual([SLIVER_LINE_START, SLIVER_POINT]);
+    expect(shape.loopPoints(shape.face(SLIVER_FACE).loops[0])).not.toContain(SLIVER_TIP);
+    expect(shape.loopPoints(shape.face(BESIDE_SLIVER).loops[0])).toContain(SLIVER_POINT);
+    expect(isClosedSurface(shape)).toBe(true);
+    for (const signs of sharedLineSigns(shape)) expect(signs).toEqual([-1, 1]);
+    expect(Math.abs(enclosedVolume(shape) - volume)).toBeLessThan(VOLUME_SLACK);
+  });
+
+  it('leaves the sliver at the point join distance that Cut uses', () => {
+    const scene = sceneFromFile(TILE_FILE);
+    const shape = scene.shapeOfObject(TILE_OBJECT);
+    expect(cleanUp(scene, { objectId: TILE_OBJECT }).changed).toBe(false);
+    expect(shape.loopPoints(shape.face(SLIVER_FACE).loops[0])).toContain(SLIVER_TIP);
+  });
+});
