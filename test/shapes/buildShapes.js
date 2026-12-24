@@ -21,8 +21,8 @@ const HOLE_FACE_SIZE = 2;
 const HOLE_LOW = 0.5;
 const HOLE_HIGH = 1.5;
 
-// Strokes: drawn lines across a 1 m square. Stroke values have 4 decimals,
-// as the app rounds them.
+// Strokes: drawn path lines across a 1 m square. Their values have 4
+// decimals, as the app rounds them.
 const STROKE_SQUARE_SIZE = 1;
 const STROKE_SEGMENTS = 16;
 const FLAT_NORMAL = [0, 0, 1];
@@ -33,11 +33,20 @@ const GENTLE_WAVE = [[0.25, 0.04], [0.5, -0.03], [0.75, 0.02]];
 const DOUBLING_BACK = [[0.2, 0.05], [0.45, 0.4], [0.46, -0.3], [0.47, 0.35], [0.8, 0.05]];
 const SMALL_BUMP = [[0.5, 0.1]];
 
+// The disc: one closed path line round a circle of this radius on the
+// ground, and a face inside it. It starts at the circle's lowest Y.
+const DISC_RADIUS = 0.5;
+const DISC_CORNERS = 16;
+const DISC_SEGMENTS = 32;
+const DISC_U = [1, 0, 0];
+// Closed path points are meters, which the app rounds to 6 decimals.
+const METER_DECIMALS = 6;
+
 // The scene with cut lines: two cut lines through the box, one straight and
 // one drawn, seen from a camera up and to the right.
 const CAMERA = { position: [3, 2.5, 3], target: [0.5, 0.5, 0.5] };
 const STRAIGHT_CUT = { a: [-0.5, 0.5, 0.5], b: [1.5, 0.5, 0.5] };
-const DRAWN_CUT = { a: [0.5, -0.5, 0.25], b: [0.5, 1.5, 0.25], curve: { type: 'stroke', n: [0, 0, 1], points: [[0.5, 0.1]] } };
+const DRAWN_CUT = { a: [0.5, -0.5, 0.25], b: [0.5, 1.5, 0.25], curve: { type: 'path', n: [0, 0, 1], points: [[0.5, 0.1]] } };
 const CUT_SCENE_SETTINGS = { gridSize: 0.25, snapToGrid: false };
 
 // Every test shape by its file name.
@@ -48,6 +57,7 @@ export function buildTestShapes() {
     'faceWithHole.json': buildFaceWithHole(),
     'strokes.json': buildStrokes(),
     'cutLines.json': buildCutLines(),
+    'disc.json': buildDisc(),
   };
 }
 
@@ -104,6 +114,23 @@ function buildStrokes() {
   return sceneOf('Strokes', builder.shape());
 }
 
+// One point, one closed line that starts and ends on it, and a face whose
+// outline is that one line. The circle runs counterclockwise seen from +Z,
+// so the face fronts +Z.
+function buildDisc() {
+  const start = [DISC_RADIUS, 0, 0];
+  const points = Array.from({ length: DISC_CORNERS - 1 }, (unused, index) => {
+    const angle = -Math.PI / 2 + (2 * Math.PI * (index + 1)) / DISC_CORNERS;
+    const x = DISC_RADIUS * Math.cos(angle);
+    const y = DISC_RADIUS + DISC_RADIUS * Math.sin(angle);
+    return [x, y].map((value) => Number(value.toFixed(METER_DECIMALS)) + 0);
+  });
+  const builder = createShapeBuilder([start]);
+  const edgeId = builder.addEdge(1, 1, { segments: DISC_SEGMENTS, curve: { type: 'path', n: FLAT_NORMAL, u: DISC_U, points } });
+  builder.addFaceOfEdges([[edgeId]]);
+  return sceneOf('Disc', builder.shape());
+}
+
 function buildCutLines() {
   const scene = sceneOf('Box', boxShape());
   scene.view = { camera: CAMERA, cuts: [STRAIGHT_CUT, DRAWN_CUT], settings: CUT_SCENE_SETTINGS };
@@ -115,7 +142,7 @@ function sceneOf(name, shape) {
 }
 
 function strokeCurve(normal, points) {
-  return { type: 'stroke', n: normal, points };
+  return { type: 'path', n: normal, points };
 }
 
 // The 4 corners of a square across X and Y at depth z, counterclockwise seen
@@ -153,9 +180,15 @@ function createShapeBuilder(corners) {
     faces.push({ id: nextId++, loops });
   }
 
+  // A face whose loops list edge ids as they are, for loops that a corner
+  // list cannot name, such as one closed line.
+  function addFaceOfEdges(loops) {
+    faces.push({ id: nextId++, loops });
+  }
+
   function shape() {
     return { id: SHAPE_ID, points, edges, faces };
   }
 
-  return { addEdge, addFace, shape };
+  return { addEdge, addFace, addFaceOfEdges, shape };
 }

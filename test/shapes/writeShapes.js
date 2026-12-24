@@ -1,5 +1,5 @@
 // Writes every test shape from buildShapes.js into test/shapes/ as a version
-// 3 file. Run it with `node test/shapes/writeShapes.js` after a change to the
+// 4 file. Run it with `node test/shapes/writeShapes.js` after a change to the
 // builders or to the writer.
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

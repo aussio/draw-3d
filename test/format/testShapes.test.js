@@ -77,8 +77,18 @@ describe('test shape files', () => {
     expect(readScene(readFileSync(join(SHAPES_FOLDER, 'cutLines.json'), 'utf8')).view.cuts).toHaveLength(2);
   });
 
-  it('has several strokes in the strokes shape', () => {
-    expect(readShape('strokes.json').edges.filter((edge) => edge.curve.type === 'stroke').length).toBeGreaterThan(1);
+  it('has several drawn path lines in the strokes shape', () => {
+    expect(readShape('strokes.json').edges.filter((edge) => edge.curve.type === 'path').length).toBeGreaterThan(1);
+  });
+
+  it('has one closed line with a face in the disc', () => {
+    const shape = readShape('disc.json');
+    expect(shape.points).toHaveLength(1);
+    expect(shape.edges).toHaveLength(1);
+    const [edge] = shape.edges;
+    expect(edge.a).toBe(edge.b);
+    expect(edge.curve.u).toEqual([1, 0, 0]);
+    expect(shape.faces.map((face) => face.loops)).toEqual([[[edge.id]]]);
   });
 });
 

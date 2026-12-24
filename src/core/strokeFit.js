@@ -42,8 +42,33 @@ function closedPath(points, a, normal, options) {
   const size = Math.max(0, ...flat.map((point) => new Vector2(...point).length()));
   const step = STROKE_ROUND_STEP * size;
   const maximumPoints = Math.max(options.maximumPoints, CLOSED_POINT_MINIMUM);
-  const kept = simplifyToCount(withoutRepeats(flat, CLOSED_END, CLOSED_END, step), options.tolerance * size, maximumPoints, step);
+  const loop = withoutRepeats(flat, CLOSED_END, CLOSED_END, step);
+  const simplified = simplifyToCount(loop, options.tolerance * size, maximumPoints, step);
+  const kept = simplified.length < CLOSED_POINT_MINIMUM ? widestPair(loop) : simplified;
   return curves.path.round({ type: 'path', n: normal, u: picked.u, points: kept });
+}
+
+// The two points that keep the most of a loop when a wide tolerance kept
+// fewer: the point farthest from the start, and then the point farthest
+// from the straight line between the start and that point. In drawn order.
+function widestPair(loop) {
+  const inside = loop.slice(1, -1);
+  if (inside.length < CLOSED_POINT_MINIMUM) return inside;
+  const start = loop[0];
+  const farIndex = farthestIndex(inside, (point) => distance(point, start));
+  const far = inside[farIndex];
+  const others = inside.filter((point, index) => index !== farIndex);
+  const sideIndex = farthestIndex(others, (point) => closestOnSegment(point, start, far).distance);
+  const sideAt = inside.indexOf(others[sideIndex]);
+  return sideAt < farIndex ? [others[sideIndex], far] : [far, others[sideIndex]];
+}
+
+function farthestIndex(points, measure) {
+  let best = 0;
+  points.forEach((point, index) => {
+    if (measure(point) > measure(points[best])) best = index;
+  });
+  return best;
 }
 
 // The path from the start to the end through the pen points, without points
