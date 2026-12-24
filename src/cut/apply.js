@@ -451,13 +451,16 @@ function newLine(curve, strokeSegments) {
 }
 
 // The part of a curve from a to b that runs from `from` to `to`, as a curve
-// from `from` to `to`, or null when the two spots are one.
+// from `from` to `to`, or null when the two spots are one. A piece of a
+// stroke with none of its bend points inside comes back as a straight line,
+// so the piece turns around through its own curve type.
 function curvePiece(curve = { type: 'line' }, a, b, from, to) {
   const table = curves[curve.type];
   const startT = table.closestT(curve, a, b, from);
   const endT = table.closestT(curve, a, b, to);
   if (Math.abs(endT - startT) < MIN_PIECE_SHARE) return null;
-  const piece = startT < endT ? table.piece(curve, a, b, startT, endT) : table.reversed(table.piece(curve, a, b, endT, startT));
+  const forward = table.piece(curve, a, b, Math.min(startT, endT), Math.max(startT, endT));
+  const piece = startT < endT ? forward : curves[forward.type].reversed(forward);
   return curves[piece.type].check(piece, from, to) ? { type: 'line' } : piece;
 }
 

@@ -5,10 +5,11 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '../../src/app/document.js';
 import { POINT_DECIMALS, ON_SURFACE_TOLERANCE, roundToDecimals } from '../../src/core/tolerances.js';
+import { cutEdit } from '../../src/cut/apply.js';
 import { planCut } from '../../src/cut/plan.js';
 import { facePlane, loopPath } from '../../src/doc/faceFinding.js';
 import { enclosedVolume, isClosedSurface, readShapeFile, sharedLineSigns } from '../doc/shapeChecks.js';
-import { boxDocument, cutPlansFor, cutWith, loadManifold, spotOnLine, turned } from './cutHelpers.js';
+import { STROKE_SEGMENTS, boxDocument, cutPlansFor, cutWith, loadManifold, spotOnLine, turned } from './cutHelpers.js';
 
 const VOLUME_DIGITS = 6;
 // Wobbly lines make the straight-line volume only roughly right.
@@ -72,6 +73,9 @@ const ODD_TUNNEL = [
   { a: [0.6, 0.9, 1], b: [0.2, 1 / 7, 1] },
 ];
 const KEPT_FIELDS = { detail: 4, extras: { tag: 'kept' } };
+// A user's file from a bug report: a box with a tunnel and wobbly lines, and
+// four cut lines that draw a U on its front, open at the front's bottom edge.
+const CUT_DID_NOT_WORK_FILE = 'bugs/cut-did-not-work.json';
 
 function shapeOf(document) {
   return document.scene.shapes()[0];
@@ -231,5 +235,22 @@ describe('cuts that do not happen', () => {
     const found = await cutWith(document, cutPlansFor(document), [{ a: [0.5, -0.5, 0], b: [0.5, 1.5, 0] }]);
     expect(found.plans).toEqual([]);
     expect(found.problem).toBe('Cut needs a closed shape: every side needs a face.');
+  });
+});
+
+describe('cuts from bug reports', () => {
+  it('cuts the U in cut-did-not-work.json straight through the box', async () => {
+    const { model, view } = readShapeFile(CUT_DID_NOT_WORK_FILE);
+    const document = createDocument({ model, cuts: view.cuts });
+    const volumeBefore = enclosedVolume(shapeOf(document));
+    const found = await cutPlansFor(document).find();
+    expect(found.problem).toBeNull();
+    expect(found.plans).toHaveLength(1);
+    // The same edit the Cut tool runs on a tap.
+    document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { strokeSegments: STROKE_SEGMENTS }));
+    expect(document.status.error).toBeNull();
+    expect(document.cuts()).toEqual([]);
+    expect(enclosedVolume(shapeOf(document))).toBeCloseTo(volumeBefore - found.plans[0].removedVolume, WOBBLY_VOLUME_DIGITS);
+    expectSoundShape(shapeOf(document));
   });
 });
