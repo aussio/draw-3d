@@ -2,7 +2,9 @@
 // error, and how long each one stays.
 import { describe, expect, it } from 'vitest';
 import { errorText, readStatusText } from '../../src/core/statusText.js';
-import { createStatus } from '../../src/ui/status.js';
+import { findOpenings } from '../../src/doc/openings.js';
+import { createStatus, openingsText } from '../../src/ui/status.js';
+import { sceneFromFile } from '../doc/shapeChecks.js';
 
 // The times status.js uses, in milliseconds: a message stays 2.5 seconds,
 // and the bar stays orange for 200 ms.
@@ -137,5 +139,35 @@ describe('status line', () => {
     setup.status.showMessage(errorText(REFUSAL));
     expect(setup.text.textContent).toBe('Line · 1.00 long · on the grid');
     expect(setup.flashing()).toBe(false);
+  });
+});
+
+describe('the steady text', () => {
+  it('shows while no live text or message shows, and never flashes', () => {
+    const setup = setUp();
+    setup.status.setSteadyText('2 openings (12 lines), no extra faces.');
+    expect(setup.text.textContent).toBe('2 openings (12 lines), no extra faces.');
+    expect(setup.flashing()).toBe(false);
+    setup.status.setLiveText('Line · 1.00 long · on the grid');
+    expect(setup.text.textContent).toBe('Line · 1.00 long · on the grid');
+    setup.status.setLiveText('');
+    setup.status.showMessage('Cleaned up Box.');
+    expect(setup.text.textContent).toBe('Cleaned up Box.');
+    setup.wait(MESSAGE_TIME);
+    expect(setup.text.textContent).toBe('2 openings (12 lines), no extra faces.');
+    setup.status.setSteadyText('');
+    expect(setup.text.textContent).toBe('');
+  });
+});
+
+describe('the Show openings text', () => {
+  it('counts the openings with their lines, and the lines with extra faces', () => {
+    expect(openingsText(findOpenings(sceneFromFile('bugs/open-corner.json')))).toBe('2 openings (12 lines), no extra faces.');
+    expect(openingsText(findOpenings(sceneFromFile('bugs/thin-walls.json')))).toBe('No openings, extra faces on 12 lines.');
+    expect(openingsText({ openings: 1, openingLines: 1, extraFaceLines: 1 })).toBe('1 opening (1 line), extra faces on 1 line.');
+  });
+
+  it('says when every line with a face has 2 faces', () => {
+    expect(openingsText(findOpenings(sceneFromFile('box.json')))).toBe('No openings and no extra faces. Every line with a face has 2 faces.');
   });
 });

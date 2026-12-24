@@ -20,6 +20,12 @@ describe('settings', () => {
     expect(defaults).toHaveProperty('maximumStrokePoints');
   });
 
+  it('has Show openings, off at first, as a true or false setting', () => {
+    expect(defaultSettings().showOpenings).toBe(false);
+    expect(checkSettings({ showOpenings: true })).toEqual({ showOpenings: true });
+    expect(checkSettings({ showOpenings: 'yes' })).toEqual({});
+  });
+
   it('uses the glossary names', () => {
     const defaults = defaultSettings();
     expect(defaults).toHaveProperty('showFaces');

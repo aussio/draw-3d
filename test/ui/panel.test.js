@@ -63,13 +63,13 @@ describe('the panel sections', () => {
     expect(panelSectionTitles()).toEqual(SECTION_TITLES);
   });
 
-  it('holds Clean up, Clean up distance and Clean up after cut in the Clean up section, and only there', () => {
+  it('holds Clean up, Clean up distance, Show openings and Clean up after cut in the Clean up section, and only there', () => {
     const { namesIn } = panelSetUp();
-    expect(namesIn('Clean up')).toEqual(['cleanUp', 'cleanUpDistance', 'cleanUpAfterCut']);
+    expect(namesIn('Clean up')).toEqual(['cleanUp', 'cleanUpDistance', 'showOpenings', 'cleanUpAfterCut']);
     expect(namesIn('Objects')).toEqual(['join', 'separate', 'deleteSelection']);
     expect(namesIn('Shape')).toEqual(['showFaces', 'boxFromThreeLines', 'handWobble']);
     const everywhere = SECTION_TITLES.flatMap(namesIn);
-    for (const name of ['cleanUp', 'cleanUpDistance', 'cleanUpAfterCut']) expect(everywhere.filter((found) => found === name)).toEqual([name]);
+    for (const name of ['cleanUp', 'cleanUpDistance', 'showOpenings', 'cleanUpAfterCut']) expect(everywhere.filter((found) => found === name)).toEqual([name]);
   });
 
   it('marks the Clean up button and the Clean up distance slider for the Clean up preview', () => {
@@ -162,11 +162,14 @@ describe('the panel sections', () => {
     sections.get('Clean up').title.dispatch('click', MOUSE_CLICK);
     const controls = allElements(sections.get('Clean up').body);
     const afterCut = controls.find((found) => found.dataset.command === 'cleanUpAfterCut');
+    const openings = controls.find((found) => found.dataset.command === 'showOpenings');
     const distance = controls.find((found) => found.dataset.setting === 'cleanUpDistance');
     expect(afterCut.checked).toBe(defaultSettings().cleanUpAfterCut);
-    session.settings = { ...session.settings, cleanUpAfterCut: !session.settings.cleanUpAfterCut, cleanUpDistance: CORNER_DISTANCE };
+    expect(openings.checked).toBe(false);
+    session.settings = { ...session.settings, cleanUpAfterCut: !session.settings.cleanUpAfterCut, cleanUpDistance: CORNER_DISTANCE, showOpenings: true };
     panel.sync();
     expect(afterCut.checked).toBe(session.settings.cleanUpAfterCut);
+    expect(openings.checked).toBe(true);
     expect(distance.value).toBe(String(cleanUpDistanceStops().indexOf(CORNER_DISTANCE)));
     controls.find((found) => found.dataset.command === 'cleanUp').dispatch('click', MOUSE_CLICK);
     expect(onCommand).toHaveBeenCalledWith('cleanUp');

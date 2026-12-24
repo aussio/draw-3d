@@ -83,7 +83,15 @@ const LAYOUT = Object.freeze([
   { title: 'Snapping', items: [{ command: 'snapToGrid' }, { setting: 'gridSize', indent: true }, { command: 'snapToPoints' }, { setting: 'snapDistance' }] },
   { title: 'Shape', items: [{ command: 'showFaces' }, { command: 'boxFromThreeLines' }, { setting: 'handWobble' }] },
   { title: 'Objects', items: [{ group: 'objects' }] },
-  { title: 'Clean up', items: [{ group: 'cleanUp', exceptSettings: ['cleanUpAfterCut'] }, { setting: 'cleanUpDistance' }, { command: 'cleanUpAfterCut' }] },
+  {
+    title: 'Clean up',
+    items: [
+      { group: 'cleanUp', exceptSettings: ['cleanUpAfterCut', 'showOpenings'] },
+      { setting: 'cleanUpDistance' },
+      { command: 'showOpenings' },
+      { command: 'cleanUpAfterCut' },
+    ],
+  },
   { title: 'Line detail', items: [{ setting: 'strokeTolerance' }, { setting: 'maximumStrokePoints' }, { setting: 'strokeSegments' }, { setting: 'patchDetail' }] },
   { title: 'View', items: [{ group: 'view' }] },
   { row: 'history' },

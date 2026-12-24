@@ -33,6 +33,6 @@ describe('object bar', () => {
     expect(names('objectBar')).toEqual(['done', 'newObject']);
     expect(names('looseLine')).toEqual(['makeNewObject']);
     expect(names('objects')).toEqual(['join', 'separate', 'deleteSelection']);
-    expect(names('cleanUp')).toEqual(['cleanUp', 'cleanUpAfterCut']);
+    expect(names('cleanUp')).toEqual(['cleanUp', 'cleanUpAfterCut', 'showOpenings']);
   });
 });

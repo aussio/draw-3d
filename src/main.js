@@ -4,6 +4,7 @@
 import Module from 'manifold-3d';
 import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
 import { errorText } from './core/statusText.js';
+import { findOpenings } from './doc/openings.js';
 import { createDocument } from './app/document.js';
 import { createFileActions } from './app/fileActions.js';
 import { createObjectActions } from './app/objectActions.js';
@@ -27,13 +28,14 @@ import { createSceneView } from './view/sceneView.js';
 import { createOverlay } from './view/overlay.js';
 import { createCutPreview } from './view/cutPreview.js';
 import { createCleanUpPreview } from './view/cleanUpPreview.js';
+import { createOpeningsView } from './view/openingsView.js';
 import { createPointer, isTextField } from './input/pointer.js';
 import { command, findCommand, settingValueAfter } from './ui/commands.js';
 import { createLibraryPanel, createTileList } from './ui/libraryPanel.js';
 import { createObjectBar } from './ui/objectBar.js';
 import { createPanel } from './ui/panel.js';
 import { createPreviewWatch } from './ui/previewWatch.js';
-import { createStatus, sceneCounts } from './ui/status.js';
+import { createStatus, openingsText, sceneCounts } from './ui/status.js';
 import { createTooltips } from './ui/tooltips.js';
 import { createDebug } from './debug.js';
 
@@ -105,6 +107,7 @@ appElement.append(inkCanvas);
 const overlay = createOverlay({ stage, palette, viewport, canvas: inkCanvas, view });
 const cutPreview = createCutPreview({ stage, palette, document: doc, session, cutPlans });
 const cleanUpPreview = createCleanUpPreview({ stage, palette, document: doc, meshCache });
+const openingsView = createOpeningsView({ stage, palette, document: doc });
 
 // --- tools and input ------------------------------------------------------------
 
@@ -267,11 +270,23 @@ view.addEventListener('keydown', (keyEvent) => {
 
 // --- notices between the parts --------------------------------------------------
 
+// While Show openings is on, the scene draws the lines with 1 face and with
+// 3 or more faces, and the status line counts them. They are found again
+// only after a change to the document or to the switch, not each frame. They
+// hide while the save frame is up, so the tile picture leaves them out.
+function updateOpenings() {
+  const showing = session.settings.showOpenings && session.saveFrame === null;
+  const found = showing ? findOpenings(doc.scene) : null;
+  openingsView.show(found);
+  status.setSteadyText(found ? openingsText(found) : '');
+}
+
 doc.onChanged(() => {
   sceneView.rebuild();
   cutPreview.rebuild();
   objectBar.sync();
   status.setCounts(sceneCounts(doc.scene, doc.cuts()));
+  updateOpenings();
   // A status with an error comes from an edit that failed and was put back.
   if (doc.status.message) status.showMessage(doc.status.error ? errorText(doc.status.message) : doc.status.message);
   pointer.replay();
@@ -284,6 +299,7 @@ let shownFaces = session.settings.showFaces;
 let shownSelection = session.selection;
 let shownFrame = session.saveFrame;
 let shownOpenObject = session.openObjectId;
+let shownOpenings = session.settings.showOpenings;
 session.onChanged(() => {
   panel.sync();
   libraryPanel.sync();
@@ -297,6 +313,10 @@ session.onChanged(() => {
     shownFrame = session.saveFrame;
     shownOpenObject = session.openObjectId;
     sceneView.rebuild();
+  }
+  if (frameChanged || session.settings.showOpenings !== shownOpenings) {
+    shownOpenings = session.settings.showOpenings;
+    updateOpenings();
   }
   if (frameChanged) {
     cutPreview.rebuild();
@@ -316,6 +336,7 @@ stage.onFrame(() => {
   cutPreview.frame(feedback.highlight ?? []);
   cleanUpPreview.show(previewing ? objectActions.cleanUpPreview() : null);
   cleanUpPreview.frame();
+  openingsView.frame();
   objectBar.frame();
   overlay.draw(feedback, { gridSize: session.settings.gridSize, hideMarkers: pointer.orbiting });
   status.setLiveText(previewing ? objectActions.cleanUpPreviewText() : (feedback.status ?? ''));
@@ -358,6 +379,7 @@ objectBar.sync();
 sceneView.rebuild();
 cutPreview.rebuild();
 status.setCounts(sceneCounts(doc.scene, doc.cuts()));
+updateOpenings();
 // The cut plans wait for Manifold, so the preview draws again once it loads.
 cutPlans.ready.then(() => {
   cutPreview.rebuild();

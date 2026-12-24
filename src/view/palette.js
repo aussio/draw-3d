@@ -33,6 +33,8 @@ const COLOR_VARIABLES = Object.freeze({
   cut: '--cut',
   cleanUpPreview: '--clean-up-preview',
   cleanUpPreviewFace: '--clean-up-preview-face',
+  opening: '--opening',
+  extraFaces: '--extra-faces',
 });
 
 // Every color as a CSS color string, such as "#23211d". `root` is the element

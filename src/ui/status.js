@@ -1,5 +1,6 @@
 // The status line at the bottom: what the tool is doing, a short message
-// after an action, and the counts of points, lines and faces. A text is a
+// after an action, a steady text such as what Show openings found, and the
+// counts of points, lines and faces. A text is a
 // plain string, or an error text from core/statusText.js. An error text shows
 // in dark orange, and the bar flashes orange once when it first shows.
 import { readStatusText } from '../core/statusText.js';
@@ -26,6 +27,9 @@ export function createStatus({ barElement, textElement, countsElement, clock = (
   let liveText = NO_TEXT;
   let message = NO_TEXT;
   let messageUntil = 0;
+  // A text that stays while nothing else shows, such as what Show openings
+  // found. It never flashes.
+  let steadyText = NO_TEXT;
   // The text the last render showed, so an error flashes only when it is new.
   let shown = NO_TEXT;
   let pulseUntil = 0;
@@ -41,6 +45,11 @@ export function createStatus({ barElement, textElement, countsElement, clock = (
 
   function setLiveText(value) {
     liveText = readStatusText(value);
+    render();
+  }
+
+  function setSteadyText(value) {
+    steadyText = readStatusText(value);
     render();
   }
 
@@ -62,10 +71,10 @@ export function createStatus({ barElement, textElement, countsElement, clock = (
 
   function textToShow(now) {
     if (liveText.text) return liveText;
-    return now < messageUntil ? message : NO_TEXT;
+    return now < messageUntil ? message : steadyText;
   }
 
-  return { showMessage, setLiveText, setCounts, render };
+  return { showMessage, setLiveText, setSteadyText, setCounts, render };
 }
 
 function sameText(first, second) {
@@ -84,6 +93,19 @@ export function sceneCounts(scene, cuts) {
     counts.faces += shape.faces().length;
   }
   return counts;
+}
+
+// What Show openings found, from doc/openings.js `findOpenings(scene)`, such
+// as "2 openings (12 lines), no extra faces".
+export function openingsText({ openings, openingLines, extraFaceLines }) {
+  if (!openings && !extraFaceLines) return 'No openings and no extra faces. Every line with a face has 2 faces.';
+  const openingPart = openings ? `${plural(openings, 'opening')} (${plural(openingLines, 'line')})` : 'No openings';
+  const extraPart = extraFaceLines ? `extra faces on ${plural(extraFaceLines, 'line')}` : 'no extra faces';
+  return `${openingPart}, ${extraPart}.`;
+}
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
 function countsText({ points, lines, faces, cutLines }) {

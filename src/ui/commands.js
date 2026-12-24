@@ -233,6 +233,15 @@ export const COMMANDS = deepFreeze([
     tooltip:
       'Each cut tidies the piece it cut. A new wall that lies flat against a face next to it joins that face, and the extra points and tiny faces that the cut leaves behind go. Undo takes back the cut and the tidy up together.',
   },
+  {
+    name: 'showOpenings',
+    label: 'Show openings',
+    key: 'o',
+    group: 'cleanUp',
+    setting: 'showOpenings',
+    tooltip:
+      'Show where a shape is not a closed solid. In a closed solid, every line has 2 faces. Lines with only 1 face are the edges of a hole and show in purple. Lines with 3 or more faces have a wall inside or faces on top of each other, and show in green. Both show through walls, on every object. The status line counts them.',
+  },
 
   // --- view ---
   { name: 'view3d', label: '3D', key: '1', group: 'view', tooltip: 'Look at the shape from an angle.' },

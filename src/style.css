@@ -32,6 +32,11 @@
      orange selection, the pink cut lines and the orange error flash. */
   --clean-up-preview: #0aa2b8;
   --clean-up-preview-face: #7fd8e3;
+  /* Show openings: lines with only 1 face in purple, and lines with 3 or
+     more faces in green. Both stand apart from the orange selection, the
+     pink cut lines, the orange error flash and the blue-green preview. */
+  --opening: #6d28d9;
+  --extra-faces: #65a30d;
 }
 
 * {
