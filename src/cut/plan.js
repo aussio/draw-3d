@@ -45,10 +45,11 @@ const INSIDE_STEP_TOLERANCES = 2;
 //   objectId  the object that places the shape
 //   piece     { pointIds, edgeIds, faceIds } from shape.connectedPieces()
 //   cutLines  [{ index, a, b, curve }] in world space, oldest first
-export function planCut({ manifold, scene, objectId, piece, cutLines }) {
-  if (!piece.faceIds.length || !cutLines.length) return null;
+export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines }) {
+  if (!wholePiece.faceIds.length || !cutLines.length) return null;
   const shape = scene.shapeOfObject(objectId);
-  if (!isClosed(shape, piece)) return { problem: NOT_CLOSED };
+  const piece = closedPart(shape, wholePiece);
+  if (!piece) return { problem: NOT_CLOSED };
   const space = scene.space(objectId);
   const objectCutLines = cutLines.map((cutLine) => toObjectSpace(cutLine, space));
   const faces = piece.faceIds.map((faceId) => flatFace(shape, faceId)).filter(Boolean);
@@ -78,11 +79,47 @@ export function planCut({ manifold, scene, objectId, piece, cutLines }) {
   };
 }
 
-// Every line that a face of the piece uses has a face on each side.
-function isClosed(shape, piece) {
-  const faceIds = new Set(piece.faceIds);
-  const usedEdges = new Set(piece.faceIds.flatMap((faceId) => shape.face(faceId).loops.flat().map(Math.abs)));
-  return [...usedEdges].every((edgeId) => shape.facesUsingEdge(edgeId).filter((faceId) => faceIds.has(faceId)).length === 2);
+// The part of the piece that makes a closed surface, as a piece, or null
+// when no part does. A face with a side that no other face of the piece
+// shares cannot be part of a closed surface. Such a stray face stays out of
+// the cut, and so does each face that is left with a lone side once it is
+// out. The cut leaves stray faces as they are. Lines and points that only
+// stray faces use stay out too.
+function closedPart(shape, piece) {
+  const kept = new Set(piece.faceIds);
+  const faceEdges = (faceId) => new Set(shape.face(faceId).loops.flat().map(Math.abs));
+  const keptFacesOn = (edgeId) => shape.facesUsingEdge(edgeId).filter((faceId) => kept.has(faceId)).length;
+  let removedOne = true;
+  while (removedOne) {
+    removedOne = false;
+    for (const faceId of kept) {
+      if (![...faceEdges(faceId)].some((edgeId) => keptFacesOn(edgeId) < 2)) continue;
+      kept.delete(faceId);
+      removedOne = true;
+    }
+  }
+  const faceIds = piece.faceIds.filter((faceId) => kept.has(faceId));
+  if (!faceIds.length || !isClosed(shape, faceIds)) return null;
+  if (faceIds.length === piece.faceIds.length) return piece;
+  const pieceFaces = new Set(piece.faceIds);
+  const onlyStray = (edgeId) => {
+    const users = shape.facesUsingEdge(edgeId).filter((faceId) => pieceFaces.has(faceId));
+    return users.length > 0 && users.every((faceId) => !kept.has(faceId));
+  };
+  const edgeIds = piece.edgeIds.filter((edgeId) => !onlyStray(edgeId));
+  const keptEdges = new Set(edgeIds);
+  const pointIds = piece.pointIds.filter((pointId) => {
+    const edges = shape.edgesAt(pointId);
+    return !edges.length || edges.some((edgeId) => keptEdges.has(edgeId));
+  });
+  return { pointIds, edgeIds, faceIds };
+}
+
+// Every line that one of the faces uses has exactly two of them on it.
+function isClosed(shape, faceIds) {
+  const faceSet = new Set(faceIds);
+  const usedEdges = new Set(faceIds.flatMap((faceId) => shape.face(faceId).loops.flat().map(Math.abs)));
+  return [...usedEdges].every((edgeId) => shape.facesUsingEdge(edgeId).filter((faceId) => faceSet.has(faceId)).length === 2);
 }
 
 function toObjectSpace({ index, a, b, curve = { type: 'line' } }, space) {
