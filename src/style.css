@@ -28,6 +28,10 @@
   --faded-line: #b5afa3;
   --faded-face: #f6e7c4;
   --cut: #d6409f;
+  /* What Clean up would change. Blue-green, so it stands apart from the
+     orange selection, the pink cut lines and the orange error flash. */
+  --clean-up-preview: #0aa2b8;
+  --clean-up-preview-face: #7fd8e3;
 }
 
 * {

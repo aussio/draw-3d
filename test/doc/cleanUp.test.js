@@ -17,6 +17,14 @@ const FAR_SIDE = [0.6, 0.8];
 // real bend.
 const BEND_GAP = ON_SURFACE_TOLERANCE * 2;
 const STROKE = { type: 'stroke', n: [0, 0, 1], points: [[0.5, 0.05]] };
+// A large Clean up distance, and a long side with a point in its middle
+// that sits a little or well past that distance off the straight line. The
+// side is long, so the bend at the middle point stays under the 2.5 degree
+// turn that counts as straight, and only the distance decides.
+const LARGE_WELD_DISTANCE = 0.03;
+const LONG_SIDE = 4;
+const JUST_PAST_WELD = 0.0302;
+const WELL_PAST_WELD = 0.04;
 
 // The user's empty cube: a hollow box after many cuts. Its object and the
 // leftovers in it, found by hand in the file.
@@ -229,6 +237,25 @@ describe('spare points', () => {
     expect(shape.toData()).toEqual(before);
   });
 
+  it('lets a point sit only half a millimeter past a large weld distance off the line', () => {
+    for (const [offset, removed] of [
+      [JUST_PAST_WELD, true],
+      [WELL_PAST_WELD, false],
+    ]) {
+      const { scene, shape, objectId, points } = sceneWith((shape) =>
+        addLoop(shape, [
+          [0, 0, 0],
+          [LONG_SIDE / 2, offset, 0],
+          [LONG_SIDE, 0, 0],
+          [LONG_SIDE, LONG_SIDE, 0],
+          [0, LONG_SIDE, 0],
+        ]),
+      );
+      expect(cleanUp(scene, { objectId, weldDistance: LARGE_WELD_DISTANCE }).changed, `${offset} m off the line`).toBe(removed);
+      expect(shape.hasPoint(points[1])).toBe(!removed);
+    }
+  });
+
   it('keeps a loose line, even with a spare point in it', () => {
     const { scene, shape, objectId } = sceneWith((shape) =>
       addLoop(
@@ -318,6 +345,21 @@ describe('the scope and the result', () => {
     expect(cleanUp(scene, { objectId, pointIds })).toEqual({ points: 1, lines: 1, faces: 0, changed: true });
     expect(shape.hasPoint(points[1])).toBe(false);
     expect(shape.hasPoint(points[3])).toBe(true);
+  });
+
+  it('tells onWeld about each weld, as the point that went and the point it joined', () => {
+    const { scene, objectId, points } = sceneWith((shape) =>
+      addLoop(shape, [
+        [0, 0, 0],
+        [1, 0, 0],
+        [1 + WELD_GAP, 0, 0],
+        [1, 1, 0],
+        [0, 1, 0],
+      ]),
+    );
+    const welds = [];
+    cleanUp(scene, { objectId, onWeld: (from, into) => welds.push([from, into]) });
+    expect(welds).toEqual([[points[2], points[1]]]);
   });
 
   it('refuses a weld distance below 0', () => {

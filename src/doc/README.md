@@ -11,7 +11,8 @@ Imports from: `core/`. Files in `doc/` may import each other.
 | `faceFinding.js` | The faces that a new line makes: it splits a face that the line runs across, or fills the loops that the line closes. It also turns faces so that they point outward. |
 | `edits.js` | Every edit as a function `(scene, args)`. `separate` with an `edgeId` moves only the piece that holds that line, for "Make new object". `joinObjects` welds points that touch, splits a line where a point of another object lands in its middle, and then removes inside faces. |
 | `insideFaces.js` | Finds and removes the faces that Join or drawing closes inside a solid. See "Inside faces" below. |
-| `cleanUp.js` | The clean up edit, `cleanUp(scene, { objectId, weldDistance, pointIds })`. It returns how many points, lines and faces went, and `changed`. See "What clean up does" below. |
+| `cleanUp.js` | The clean up edit, `cleanUp(scene, { objectId, weldDistance, pointIds, onWeld })`. It returns how many points, lines and faces went, and `changed`. `onWeld(from, into)`, if given, hears each weld. See "What clean up does" below. |
+| `cleanUpPreview.js` | `previewCleanUp(scene, { objectId, weldDistance })` runs the real clean up on a copy of the scene and lists what it would change: the points that join or go, the lines that go or change, the faces that go or change, and the welds. The scene itself does not change. The Clean up preview draws these lists. |
 
 Items in a shape are frozen. Code outside `doc/` reads them, and changes them only through an edit. `scene.toData()` gives exactly the `model` part of plain scene data, so `writeScene({ model: scene.toData(), view })` writes a file. Edits take positions in object space. A tool converts through `scene.space(objectId)`.
 
@@ -26,7 +27,7 @@ Cuts leave points, lines and faces behind that the user did not draw. Clean up r
 3. Remove leftovers. A line that a face used before the clean up, and that no face uses now, goes. So does a point with no lines left.
 4. Remove spare points. A point with exactly two straight lines, which run on in one straight line within the on-line limit and which the same faces use, goes. The older line keeps its id and reaches to the far end of the other line.
 
-The on-line limit is 1.5 times `weldDistance`, and never less than `ON_SURFACE_TOLERANCE`. Cuts leave slivers a hair wider than the weld distance, because the solid math and the 6-decimal rounding each add a little. The Clean up button welds at 1 mm, so its limit is 1.5 mm. Cut cleans up with the point join distance, so its limit stays at `ON_SURFACE_TOLERANCE`.
+The on-line limit is `weldDistance` plus half of `ON_SURFACE_TOLERANCE` (half a millimeter), and never less than `ON_SURFACE_TOLERANCE`. Cuts leave slivers a hair wider than the weld distance, because the solid math and the 6-decimal rounding each add a little. The Clean up button welds at the Clean up distance setting, 1 mm at first, so its limit starts at 1.5 mm. At a large distance, such as 30 mm, the limit is 30.5 mm and not 45 mm, so a point well past the distance the user chose stays. Cut cleans up with the point join distance, so its limit stays at `ON_SURFACE_TOLERANCE`.
 
 A face that ends up with fewer than 3 lines goes only when it has no area. Its area must be under half its length all the way round times the larger of `weldDistance` and the on-line limit. A step that would remove a face with area, make a face's loop touch itself, or give two faces one outline does not happen.
 

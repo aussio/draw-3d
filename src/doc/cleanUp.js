@@ -20,31 +20,36 @@ const SPARE_POINT_LINES = 2;
 // stops a loop if two steps ever undo each other's work.
 const MAX_ROUNDS = 100;
 // A point is on a line, for folding a spike or removing a spare point, when
-// it is closer than this many weld distances, and never less than
+// it is closer than the weld distance plus this, and never less than
 // ON_SURFACE_TOLERANCE. Cuts leave slivers a hair wider than the weld
 // distance, because the solid math and the 6-decimal rounding each add a
-// little. Half again the weld distance catches those. With Cut's own small
-// weld distance the limit stays at ON_SURFACE_TOLERANCE, so Cut stays strict.
-const ON_LINE_WELD_SHARE = 1.5;
+// little. Half a millimeter more catches those, so the Clean up button's
+// limit at 1 mm is 1.5 mm. The extra stays the same at large weld
+// distances, so a point never moves much farther than the user chose. With
+// Cut's own small weld distance the limit stays at ON_SURFACE_TOLERANCE, so
+// Cut stays strict.
+const ON_LINE_SLACK = ON_SURFACE_TOLERANCE / 2;
 
 // Cleans up one object, as one edit. Points closer than `weldDistance` weld
 // into the older point. With `pointIds`, only those points and the lines and
 // faces between them take part. Cut uses this for the piece it just cut.
+// `onWeld(from, into)`, if given, hears each weld, for the preview.
 // Returns how many points, lines and faces went, and whether anything changed.
-export function cleanUp(scene, { objectId, weldDistance = POINT_JOIN_DISTANCE, pointIds = null }) {
+export function cleanUp(scene, { objectId, weldDistance = POINT_JOIN_DISTANCE, pointIds = null, onWeld = null }) {
   if (!(weldDistance >= 0)) throw new Error(`the weld distance must be 0 or more, not ${weldDistance}`);
   const shape = scene.shapeOfObject(objectId);
   if (pointIds) pointIds.forEach((pointId) => shape.point(pointId));
   const scope = pointIds ? new Set(pointIds) : null;
   const inScope = (pointId) => !scope || scope.has(pointId);
   // A point this close to a line is on it.
-  const onLineDistance = Math.max(weldDistance * ON_LINE_WELD_SHARE, ON_SURFACE_TOLERANCE);
+  const onLineDistance = Math.max(weldDistance + ON_LINE_SLACK, ON_SURFACE_TOLERANCE);
   // A face this thin has no area. Each step moves points by up to the weld
   // distance, or by up to onLineDistance onto a line.
   const work = {
     shape,
     weldDistance,
     inScope,
+    onWeld,
     onLineDistance,
     flatWidth: Math.max(weldDistance, onLineDistance),
     linesWithFaces: new Set(shape.edges().filter((edge) => shape.facesUsingEdge(edge.id).length).map((edge) => edge.id)),
@@ -170,6 +175,7 @@ function weld(work, from, into) {
   applyFaces(shape, plan);
   [...between, ...doubled.keys()].forEach((edgeId) => shape.removeEdge(edgeId));
   shape.removePoint(from);
+  work.onWeld?.(from, into);
   return true;
 }
 

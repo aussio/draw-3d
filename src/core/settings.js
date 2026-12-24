@@ -1,10 +1,19 @@
 // The settings table: every panel and drawing setting with its default, type
 // and range. The panel, the saved preferences and the file reader all use it.
 import { STROKE_POINT_LIMIT } from './curves.js';
+import { ON_SURFACE_TOLERANCE } from './tolerances.js';
 
 // The file allows 1 to 256 for a line's `segments` and a face's `detail`.
 export const SEGMENTS_LIMIT = 256;
 export const DETAIL_LIMIT = 256;
+
+// The Clean up distance, in meters. Clean up joins points closer than this.
+// The default is 1 mm, the distance that counts as on a face, so Clean up
+// works as before for a user who never moves the slider. The most is 50 mm,
+// for points that a cut or a drawn line left a few centimeters apart.
+export const CLEAN_UP_DISTANCE_DEFAULT = ON_SURFACE_TOLERANCE;
+export const CLEAN_UP_DISTANCE_MIN = ON_SURFACE_TOLERANCE;
+export const CLEAN_UP_DISTANCE_MAX = 0.05;
 
 // Each value in this table is tuned here and nowhere else. `range` is the
 // lowest and highest allowed value of a number. `choices` lists every
@@ -23,6 +32,9 @@ export const SETTINGS = deepFreeze([
   { name: 'boxFromThreeLines', default: false, type: 'boolean' },
   // Each cut cleans up the piece it cut, in the same undo step.
   { name: 'cleanUpAfterCut', default: true, type: 'boolean' },
+  // Meters: the Clean up button and its key join points closer than this.
+  // Cut's own clean up keeps its small distance.
+  { name: 'cleanUpDistance', default: CLEAN_UP_DISTANCE_DEFAULT, type: 'number', range: [CLEAN_UP_DISTANCE_MIN, CLEAN_UP_DISTANCE_MAX] },
   // How much of the pen's wobble a new line keeps: 0 is straight, 1 is as drawn.
   { name: 'handWobble', default: 1, type: 'number', range: [0, 2] },
   // A fraction of the line length. Stroke fit keeps every pen point within it.

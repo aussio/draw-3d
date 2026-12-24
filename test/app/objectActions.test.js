@@ -27,6 +27,15 @@ const EMPTY_CUBE_FILE = 'bugs/empty-cube.json';
 const EMPTY_CUBE_OBJECT = 'o2';
 const EMPTY_CUBE_COUNTS = { points: 60, lines: 94, faces: 32 };
 const EMPTY_CUBE_CLEAN = { points: 53, lines: 84, faces: 29 };
+// The user's two untidy corners, in an object named "empty cube". At the
+// 1 mm default nothing is close enough to join. At 26 mm each corner
+// becomes one point (see test/doc/cleanUpPreview.test.js).
+const CORNERS_FILE = 'bugs/cleanup-corners.json';
+const CORNERS_OBJECT = 'o2';
+const CORNERS_COUNTS = { points: 59, lines: 98, faces: 40 };
+const CORNERS_CLEAN = { points: 56, lines: 95, faces: 40 };
+const CORNER_DISTANCE = 0.026;
+const CORNER_POINTS = [248, 309, 322, 336, 370];
 
 // The box, or the shape in `file`, and with `twoBoxes` a second box beside it.
 function setUp({ twoBoxes = false, file = 'box.json' } = {}) {
@@ -224,5 +233,55 @@ describe('Clean up', () => {
     const { document, actions } = setUp();
     expect(actions.cleanUp()).toEqual(errorText('Open an object first, then clean it up.'));
     expect(document.canUndo).toBe(false);
+  });
+
+  it('joins points closer than the Clean up distance setting', () => {
+    const { document, session, actions } = setUp({ file: CORNERS_FILE });
+    session.setOpenObject(CORNERS_OBJECT);
+    expect(actions.cleanUp()).toBe('empty cube is already clean, so nothing changed.');
+    session.setSetting('cleanUpDistance', CORNER_DISTANCE);
+    expect(actions.cleanUp()).toBe('Cleaned up empty cube: removed 3 points and 3 lines.');
+    expect(counts(document)).toEqual(CORNERS_CLEAN);
+    document.undo();
+    expect(counts(document)).toEqual(CORNERS_COUNTS);
+  });
+});
+
+describe('the clean up preview', () => {
+  it('shows what Clean up would change at the Clean up distance, without changing the document', () => {
+    const { document, session, actions } = setUp({ file: CORNERS_FILE });
+    session.setOpenObject(CORNERS_OBJECT);
+    const before = document.toData();
+    expect(actions.cleanUpPreview().points).toEqual([]);
+    expect(actions.cleanUpPreviewText()).toBe('empty cube is already clean at this distance.');
+    session.setSetting('cleanUpDistance', CORNER_DISTANCE);
+    const preview = actions.cleanUpPreview();
+    expect(preview.points).toEqual(CORNER_POINTS);
+    expect(actions.cleanUpPreviewText()).toBe('Clean up would remove 3 points and 3 lines from empty cube.');
+    expect(document.toData()).toEqual(before);
+    expect(document.canUndo).toBe(false);
+    // What the button then does matches the preview.
+    expect(actions.cleanUp()).toBe('Cleaned up empty cube: removed 3 points and 3 lines.');
+    expect(preview.points.filter((pointId) => !document.scene.shapeOfObject(CORNERS_OBJECT).hasPoint(pointId))).toHaveLength(preview.removed.points);
+  });
+
+  it('runs Clean up again only when the distance or the shape changes', () => {
+    const { document, session, actions } = setUp({ file: CORNERS_FILE });
+    session.setOpenObject(CORNERS_OBJECT);
+    session.setSetting('cleanUpDistance', CORNER_DISTANCE);
+    const first = actions.cleanUpPreview();
+    expect(actions.cleanUpPreview()).toBe(first);
+    actions.cleanUp();
+    const afterCleanUp = actions.cleanUpPreview();
+    expect(afterCleanUp).not.toBe(first);
+    expect(afterCleanUp.removed.changed).toBe(false);
+    document.undo();
+    expect(actions.cleanUpPreview()).toEqual(first);
+  });
+
+  it('needs an open object', () => {
+    const { actions } = setUp({ file: CORNERS_FILE });
+    expect(actions.cleanUpPreview()).toBeNull();
+    expect(actions.cleanUpPreviewText()).toEqual(errorText('Open an object first, then clean it up.'));
   });
 });

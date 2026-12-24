@@ -3,10 +3,12 @@
 // the session. Each action returns the message for the status line. Join,
 // Separate, Clean up and Make new object are one undo step each, and the
 // selection follows its points to their new ids. A message that says the
-// action did not happen is an error text, so the status line flashes.
+// action did not happen is an error text, so the status line flashes. The
+// clean up preview shows what Clean up would change at the current Clean up
+// distance.
 import { errorText } from '../core/statusText.js';
-import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { cleanUp as cleanUpObject } from '../doc/cleanUp.js';
+import { previewCleanUp } from '../doc/cleanUpPreview.js';
 import { joinObjects, separate } from '../doc/edits.js';
 import { objectName } from '../doc/scene.js';
 
@@ -14,10 +16,6 @@ const JOIN_LABEL = 'Join objects';
 const SEPARATE_LABEL = 'Separate';
 const MAKE_NEW_OBJECT_LABEL = 'Make new object';
 const CLEAN_UP_LABEL = 'Clean up';
-
-// Clean up welds points closer than this, in meters. It is 1 mm, the same
-// as the distance that counts as on a face.
-const CLEAN_UP_WELD_DISTANCE = ON_SURFACE_TOLERANCE;
 
 const NOTHING_OPEN = errorText('No object is open.');
 const NEXT_LINE_NEW = 'The next line starts a new object, unless it starts or ends on a point of an object.';
@@ -30,8 +28,13 @@ const CLEAN_UP_NEEDS_OPEN = errorText('Open an object first, then clean it up.')
 // needs:
 //   document  from app/document.js
 //   session   from app/session.js: the open object, the selection, the
-//             loose line, and the face detail setting for Join
+//             loose line, the face detail setting for Join and the Clean up
+//             distance
 export function createObjectActions({ document, session }) {
+  // The last clean up preview, with what it was made from, so a preview
+  // that is asked for each frame runs Clean up again only after a change.
+  let lastPreview = null;
+
   function nameOf(objectId) {
     return objectName(document.scene.object(objectId));
   }
@@ -120,16 +123,53 @@ export function createObjectActions({ document, session }) {
 
   // --- Clean up -----------------------------------------------------------------
 
-  // Tidies the open object (see doc/cleanUp.js) and says what went.
+  // Tidies the open object (see doc/cleanUp.js) at the Clean up distance,
+  // and says what went.
   function cleanUp() {
     const objectId = session.openObjectId;
     if (objectId === null) return CLEAN_UP_NEEDS_OPEN;
     const name = nameOf(objectId);
-    const removed = document.edit(CLEAN_UP_LABEL, (scene) => cleanUpObject(scene, { objectId, weldDistance: CLEAN_UP_WELD_DISTANCE }));
+    const weldDistance = session.settings.cleanUpDistance;
+    const removed = document.edit(CLEAN_UP_LABEL, (scene) => cleanUpObject(scene, { objectId, weldDistance }));
     if (!removed) return failedEdit();
     if (!removed.changed) return `${name} is already clean, so nothing changed.`;
     const text = removedText(removed);
     return text ? `Cleaned up ${name}: removed ${text}.` : `Cleaned up ${name}.`;
+  }
+
+  // What Clean up would change in the open object, from previewCleanUp in
+  // doc/cleanUpPreview.js, or null when nothing is open. The preview runs
+  // again only when the open object, its shape or the distance changes.
+  function cleanUpPreview() {
+    const objectId = session.openObjectId;
+    const shapeId = objectId === null ? null : document.scene.object(objectId).shape;
+    if (shapeId === null) return null;
+    const made = { objectId, shapeId, version: document.shapeVersion(shapeId), weldDistance: session.settings.cleanUpDistance };
+    if (!lastPreview || Object.keys(made).some((key) => made[key] !== lastPreview.made[key])) {
+      lastPreview = { made, preview: safePreview(objectId, made.weldDistance) };
+    }
+    return lastPreview.preview;
+  }
+
+  // A clean up that would throw shows nothing and gives the reason, as the
+  // button would.
+  function safePreview(objectId, weldDistance) {
+    try {
+      return previewCleanUp(document.scene, { objectId, weldDistance });
+    } catch (error) {
+      return { objectId, points: [], lines: [], faces: [], joins: [], removed: null, error: error.message };
+    }
+  }
+
+  // The status line text while the preview shows.
+  function cleanUpPreviewText() {
+    const preview = cleanUpPreview();
+    if (!preview) return CLEAN_UP_NEEDS_OPEN;
+    const name = nameOf(preview.objectId);
+    if (preview.error) return errorText(`Clean up would fail: ${preview.error}`);
+    if (!preview.removed.changed) return `${name} is already clean at this distance.`;
+    const text = removedText(preview.removed);
+    return text ? `Clean up would remove ${text} from ${name}.` : `Clean up would tidy ${name}.`;
   }
 
   // --- Make new object ----------------------------------------------------------
@@ -154,7 +194,7 @@ export function createObjectActions({ document, session }) {
     return `Moved the line into ${nameOf(newObjectId)}.`;
   }
 
-  return { openObject, done, newObject, join, separate: separatePieces, cleanUp, makeNewObject };
+  return { openObject, done, newObject, join, separate: separatePieces, cleanUp, cleanUpPreview, cleanUpPreviewText, makeNewObject };
 }
 
 // "2 points, 3 lines and 1 face", leaving out the kinds with none, or null
