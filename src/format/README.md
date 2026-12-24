@@ -1,6 +1,6 @@
 # format/
 
-Reads, checks and writes scene files in format version 3, as [docs/format-v3.md](../../docs/format-v3.md) describes. `sceneFormat.js` has three functions:
+Reads, checks and writes scene files in format version 4, as [docs/format-v4.md](../../docs/format-v4.md) describes. It also reads version 3 files ([docs/format-v3.md](../../docs/format-v3.md)) and upgrades each `stroke` curve to a `path` as it reads them. `sceneFormat.js` has three functions:
 
 - `readScene(text)` turns the text of a file into plain scene data. It throws on the first problem.
 - `writeScene(data)` turns plain scene data into the text of a file. The same data always gives the same bytes. It throws on data that the reader would refuse, including NaN and Infinity.

@@ -1,6 +1,7 @@
 // The library's tiles in the browser's IndexedDB. A tile is
-// { id, name, thumb, savedAt, file }, where `file` is the text of a version 3
-// scene file. This file stores the text as it is and never reads it.
+// { id, name, thumb, savedAt, file }, where `file` is the text of a scene
+// file: version 4, or version 3 in older tiles, which the reader upgrades on
+// open. This file stores the text as it is and never reads it.
 
 // Version 1 of this database held the old app's tiles in the store `shapes`.
 // Version 2 drops them, because the app reads only version 3 files.

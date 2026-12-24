@@ -87,7 +87,7 @@ describe('save and open', () => {
   it('a file the reader refuses changes nothing and says why', () => {
     const { document, actions } = setUp();
     const message = actions.openText('{"format": "line-cube-scene", "version": 2}', 'old.json');
-    expect(message).toEqual(errorText('Could not open old.json: version: must be 3, not 2'));
+    expect(message).toEqual(errorText('Could not open old.json: version: must be 4, not 2'));
     expect(document.canUndo).toBe(false);
   });
 

@@ -134,7 +134,7 @@ describe('draw tool: the edit', () => {
     const setup = drawSetup('box.json', { lineDirection: 'x', handWobble: 1, strokeSegments: 24, maximumStrokePoints: 5 }, BOX_OBJECT);
     drag(setup, [2, 0, 0], [3, 0, 0], { wobble: WOBBLE_SHARE });
     const edge = lastEdge(setup.doc);
-    expect(edge.curve.type).toBe('stroke');
+    expect(edge.curve.type).toBe('path');
     expect(edge.segments).toBe(24);
     expect(edge.curve.points.length).toBeLessThanOrEqual(5);
   });
@@ -303,7 +303,7 @@ describe('draw tool: on the chosen face', () => {
     const setup = topFaceSetup({ lineDirection: 'free', handWobble: 1 });
     drag(setup, ON_TOP_START, ON_TOP_END, { wobble: WOBBLE_SHARE });
     const edge = lastEdge(setup.doc);
-    expect(edge.curve.type).toBe('stroke');
+    expect(edge.curve.type).toBe('path');
     expect(Math.abs(edge.curve.n[1])).toBe(1);
   });
 });
@@ -406,5 +406,90 @@ describe('draw tool: a line that touches an object with nothing open', () => {
     const edge = lastEdge(setup.doc, TILE_OBJECT);
     expect([edge.a, edge.b]).toEqual([TILE_START_POINT, TILE_END_POINT]);
     expect(setup.session.openObjectId).toBe(TILE_OBJECT);
+  });
+});
+
+// Presses at the first world point, moves through the rest and lifts at the
+// last one.
+function dragThrough(setup, worldPoints) {
+  const screens = worldPoints.map((point) => setup.viewport.toScreen(point));
+  setup.tool.down(event(setup, screens[0], true));
+  for (const screen of screens.slice(1)) setup.tool.move(event(setup, screen, true));
+  setup.tool.up(event(setup, screens[screens.length - 1], false));
+}
+
+// `count` + 1 points of `at(angle)`, with the angle running from `from` to `to`.
+function round(count, at, from = 0, to = 2 * Math.PI) {
+  return Array.from({ length: count + 1 }, (unused, index) => at(from + ((to - from) * index) / count));
+}
+
+const PEN_STEPS = 48;
+const CIRCLE_RADIUS = 0.5;
+// A circle on the wall plane that faces the camera, from (0, 0, 0) round
+// a center at (0.5, 0, 0) and back.
+const circle = (angle) => [CIRCLE_RADIUS + CIRCLE_RADIUS * Math.cos(angle + Math.PI), CIRCLE_RADIUS * Math.sin(angle + Math.PI), 0];
+// A figure 8 from (1, 0, 0) that crosses itself at the origin.
+const figureEight = (angle) => [Math.cos(angle), Math.sin(angle) * Math.cos(angle), 0];
+const FREE_HAND = { lineDirection: 'free', handWobble: 1, snapToGrid: false };
+
+function onlyShape(doc) {
+  return doc.toData().model.shapes[0];
+}
+
+describe('draw tool: closed loops and lines that turn back', () => {
+  it('closes a circle that ends on its start into one line with a face', () => {
+    const setup = drawSetup(null, FREE_HAND);
+    dragThrough(setup, round(PEN_STEPS, circle));
+    const shape = onlyShape(setup.doc);
+    expect(shape.points).toHaveLength(1);
+    expect(shape.edges).toHaveLength(1);
+    const [edge] = shape.edges;
+    expect(edge.a).toBe(edge.b);
+    expect(edge.curve.type).toBe('path');
+    expect(edge.curve.u).toBeDefined();
+    expect(edge.segments).toBe(32);
+    expect(shape.faces.map((face) => face.loops)).toEqual([[[edge.id]]]);
+  });
+
+  it('leaves a circle open when it ends near its start but not on it', () => {
+    const setup = drawSetup(null, FREE_HAND);
+    dragThrough(setup, round(PEN_STEPS, circle, 0, (7 * Math.PI) / 4));
+    const shape = onlyShape(setup.doc);
+    expect(shape.points).toHaveLength(2);
+    expect(shape.edges[0].curve.type).toBe('path');
+    expect(shape.faces).toEqual([]);
+  });
+
+  it('does not close a loop while hand wobble is 0', () => {
+    const setup = drawSetup(null, { ...FREE_HAND, handWobble: 0 });
+    dragThrough(setup, round(PEN_STEPS, circle));
+    const shape = onlyShape(setup.doc);
+    expect(shape.edges).toHaveLength(1);
+    expect(shape.edges[0].a).not.toBe(shape.edges[0].b);
+    expect(shape.faces).toEqual([]);
+  });
+
+  it('keeps a rainbow that bulges past both of its ends, with no face', () => {
+    // Three quarters of a circle from (0, 0, 0) over the top to (1, 0, 0).
+    const radius = Math.SQRT1_2;
+    const rainbow = (angle) => [CIRCLE_RADIUS + radius * Math.cos(angle), CIRCLE_RADIUS + radius * Math.sin(angle), 0];
+    const setup = drawSetup(null, FREE_HAND);
+    dragThrough(setup, round(PEN_STEPS, rainbow, (5 * Math.PI) / 4, -Math.PI / 4));
+    const shape = onlyShape(setup.doc);
+    const [edge] = shape.edges;
+    expect(edge.a).not.toBe(edge.b);
+    const alongs = edge.curve.points.map(([along]) => along);
+    expect(Math.min(...alongs)).toBeLessThan(0);
+    expect(Math.max(...alongs)).toBeGreaterThan(1);
+    expect(shape.faces).toEqual([]);
+  });
+
+  it('keeps a closed figure 8 as one line with no face', () => {
+    const setup = drawSetup(null, FREE_HAND);
+    dragThrough(setup, round(PEN_STEPS, figureEight));
+    const shape = onlyShape(setup.doc);
+    expect(shape.edges).toHaveLength(1);
+    expect(shape.edges[0].a).toBe(shape.edges[0].b);
+    expect(shape.faces).toEqual([]);
   });
 });

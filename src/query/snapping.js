@@ -36,6 +36,9 @@ export function createSnapping({ picking, viewport }) {
   //   noSnap       true while Shift is held: the position stays on the guide
   //   from         the world position the line starts at, or null. Targets
   //                on it are skipped, so a line never ends where it starts.
+  //   closingPoint { tag, position } of the line's start, or null. It can
+  //                pull like a point even though it is `from`, so a drawn
+  //                line can close on its own start. Nothing lines up with it.
   //   exclude      point tags to skip, such as the point being moved
   //   extraPoints  world positions that snap like points, such as cut line ends
   //   lines        also snap onto lines, on their drawn curve
@@ -66,10 +69,11 @@ export function createSnapping({ picking, viewport }) {
 
   // What every rule reads, worked out once per call.
   function rulesFor(screen, options) {
-    const { settings, noSnap = false, from = null, exclude = [], extraPoints = [], lines = false, stayOnGuide = false, preferObjectId = null, onPlane = null } = options;
+    const { settings, noSnap = false, from = null, exclude = [], extraPoints = [], lines = false, stayOnGuide = false, preferObjectId = null, onPlane = null, closingPoint = null } = options;
     const reach = settings.snapDistance;
     const candidates = noSnap ? [] : targetPoints(exclude, extraPoints, from);
-    return { screen, options, settings, noSnap, from, exclude, lines, stayOnGuide, preferObjectId, onPlane, reach, candidates, near: null };
+    const pullers = closingPoint && !noSnap ? [...candidates, closingPoint] : candidates;
+    return { screen, options, settings, noSnap, from, exclude, lines, stayOnGuide, preferObjectId, onPlane, reach, candidates, pullers, near: null };
   }
 
   // Every point that can pull or line up: the scene's points and the extra
@@ -95,7 +99,7 @@ export function createSnapping({ picking, viewport }) {
     if (rules.noSnap || rules.stayOnGuide || !rules.settings.snapToPoints) return null;
     const reach = rules.reach * POINT_REACH_FACTOR;
     let best = null;
-    for (const point of rules.candidates) {
+    for (const point of rules.pullers) {
       if (!isOnPlane(point.position, rules.onPlane)) continue;
       const onScreen = viewport.toScreen(point.position);
       if (!onScreen) continue;

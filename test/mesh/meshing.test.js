@@ -1,5 +1,5 @@
 // Meshing: faces that share a line meet on the same points, each fill follows
-// "Fill and detail" in docs/format-v3.md, triangles face the front, and the
+// "Fill and detail" in docs/format-v4.md, triangles face the front, and the
 // meshes enclose the right volume.
 import { describe, expect, it } from 'vitest';
 import { closestOnSegment, newellNormal } from '../../src/core/planar.js';
@@ -24,6 +24,12 @@ const BOX_VOLUME = 1;
 const DONUT_VOLUME = 3;
 const FACE_WITH_HOLE_AREA = 3;
 const HOLE_CORNERS = [[0.5, 0.5], [1.5, 1.5]];
+// The disc's 16-cornered circle of radius 0.5: 16 triangles of r² sin(2π / 16) / 2.
+const DISC_CORNERS = 16;
+const DISC_RADIUS = 0.5;
+const DISC_AREA = (DISC_CORNERS * DISC_RADIUS ** 2 * Math.sin((2 * Math.PI) / DISC_CORNERS)) / 2;
+// The file keeps the disc's corners to 6 decimals, so its area is only this close.
+const DISC_AREA_DIGITS = 6;
 
 const PATCH_DETAIL = 16;
 // The patch next to a flat face: its bottom line has more pieces than its
@@ -45,7 +51,7 @@ const APEX = [0.5, 0.5, 1];
 const SPREAD_WIDTH = 3;
 const SPREAD_SEGMENTS = [2, 1, 5, 1];
 const SPREAD_GRID_COLUMNS = 5;
-const BENT_BOTTOM = { type: 'stroke', n: [0, 0, 1], points: [[0.25, -0.25]] };
+const BENT_BOTTOM = { type: 'path', n: [0, 0, 1], points: [[0.25, -0.25]] };
 const EVEN_PIECE_RATIO = 2;
 // Areas of the right triangle with unit legs, and of the pentagon under the
 // patch: a unit square plus a triangle 1 m wide and 0.5 m high.
@@ -328,6 +334,16 @@ describe('fan and flat fill', () => {
     const shape = patchOverPentagon();
     const pentagon = shape.faces()[1];
     expect(meshArea(meshFace(shape, pentagon))).toBeCloseTo(PENTAGON_AREA, AREA_DIGITS);
+  });
+
+  it('fills a face whose outline is one closed line flat, facing its front', () => {
+    const shape = fileShape('disc.json');
+    const mesh = meshFace(shape, shape.faces()[0]);
+    expect(meshArea(mesh)).toBeCloseTo(DISC_AREA, DISC_AREA_DIGITS);
+    for (const point of meshPoints(mesh)) expect(point[2]).toBe(0);
+    for (const triangle of meshTriangles(mesh)) expect(triangleNormal(triangle)[2]).toBeGreaterThan(0);
+    const [edge] = shape.edges();
+    for (const sample of sampleLines(shape).get(edge.id)) expect(hasExactPoint(mesh, sample)).toBe(true);
   });
 
   it('gives no triangles for a face with no area', () => {

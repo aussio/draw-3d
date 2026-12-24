@@ -51,7 +51,8 @@ export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines
   const piece = closedPart(shape, wholePiece);
   if (!piece) return { problem: NOT_CLOSED };
   const space = scene.space(objectId);
-  const objectCutLines = cutLines.map((cutLine) => toObjectSpace(cutLine, space));
+  const scale = scene.object(objectId).transform.scale[0];
+  const objectCutLines = cutLines.map((cutLine) => toObjectSpace(cutLine, space, scale));
   const faces = piece.faceIds.map((faceId) => flatFace(shape, faceId)).filter(Boolean);
   placeCutLines(faces, objectCutLines);
   const outline = cutOutline(faces, bendGrowth(faces));
@@ -122,9 +123,18 @@ function isClosed(shape, faceIds) {
   return [...usedEdges].every((edgeId) => shape.facesUsingEdge(edgeId).filter((faceId) => faceSet.has(faceId)).length === 2);
 }
 
-function toObjectSpace({ index, a, b, curve = { type: 'line' } }, space) {
-  const objectCurve = curve.type === 'stroke' ? { ...curve, n: space.directionToObject(curve.n) } : curve;
-  return { index, a: space.toObject(a), b: space.toObject(b), curve: objectCurve };
+// A path's directions turn into the object. Open path points are fractions
+// of the line's length, which stay; a closed path's meters shrink by the
+// object's scale, which is the same on every axis.
+function toObjectSpace({ index, a, b, curve = { type: 'line' } }, space, scale) {
+  return { index, a: space.toObject(a), b: space.toObject(b), curve: curveToObject(curve, space, scale) };
+}
+
+function curveToObject(curve, space, scale) {
+  if (curve.type !== 'path') return curve;
+  const turned = { ...curve, n: space.directionToObject(curve.n) };
+  if (curve.u === undefined) return turned;
+  return { ...turned, u: space.directionToObject(curve.u), points: curve.points.map((point) => point.map((value) => value / scale)) };
 }
 
 // --- faces and the cut lines on them --------------------------------------------

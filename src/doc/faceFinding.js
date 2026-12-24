@@ -3,12 +3,17 @@
 // shape point outward, and faces that share a line use it in opposite directions.
 import { Vector3 } from 'three';
 import { curves } from '../core/curves.js';
-import { newellNormal, planeFrame, pointInLoops, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
+import { loopCrossesItself, newellNormal, planeFrame, pointInLoops, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { faceFields } from './shape.js';
 
-// A loop needs three entries to hold an area.
+// A loop of straight lines needs three entries to hold an area. A loop with
+// a curved line can hold one with fewer: one closed line, such as a drawn
+// circle, or two lines between the same two points, such as a rainbow and
+// its base.
 const MIN_LOOP_LENGTH = 3;
+const MIN_CURVED_LOOP_LENGTH = 1;
+const STRAIGHT_TYPE = 'line';
 // A loop of 4 entries fills as a patch, so a new one takes the detail
 // argument. Other new faces fill flat or as a fan, which ignores detail.
 const PATCH_LOOP_LENGTH = 4;
@@ -74,7 +79,7 @@ function splitPieces(shape, face, edge) {
   // other, then back along the line, so the two pieces use it in opposite directions.
   const first = [...cyclicSlice(loop, startIndex, endIndex), -edge.id];
   const second = [...cyclicSlice(loop, endIndex, startIndex), edge.id];
-  if (first.length < MIN_LOOP_LENGTH || second.length < MIN_LOOP_LENGTH) return null;
+  if (!holdsArea(shape, first) || !holdsArea(shape, second)) return null;
   return arrangePieces(shape, face, loopIndex, [first, second], frame);
 }
 
@@ -143,15 +148,15 @@ function runsInside(shape, edgeId, frame, flatLoops) {
 
 // New faces for the loops that the line closes. Flat loops of any length are
 // found by walking around the line in each plane it lies in. Loops of 3 or 4
-// lines may also be bent, because they fill as a fan or a patch. A loop
-// whose every line already had 2 faces before this fill gets no face: it
-// sits inside a closed solid, and a face there would be a wall inside. A
+// lines may also be bent, because they fill as a fan or a patch. A closed
+// line is a loop on its own when it is flat and does not cross itself. A
+// loop whose every line already had 2 faces before this fill gets no face:
+// it sits inside a closed solid, and a face there would be a wall inside. A
 // newly drawn line has no face yet, so this never stops the faces of a
 // drawn line. Returns the ids of the new faces.
 export function fillFacesAround(shape, edgeId, { detail = DEFAULT_DETAIL } = {}) {
   const edge = shape.edge(edgeId);
-  if (edge.a === edge.b) return [];
-  const found = [...flatLoopsAround(shape, edgeId), ...bentLoopsAround(shape, edgeId)];
+  const found = edge.a === edge.b ? closedLineLoops(shape, edgeId) : [...flatLoopsAround(shape, edgeId), ...bentLoopsAround(shape, edgeId)];
   const known = new Set(shape.faces().map((face) => loopKey(face.loops[0])));
   const inside = found.map((loop) => isInsideSolid(shape, loop));
   const added = [];
@@ -168,6 +173,14 @@ export function fillFacesAround(shape, edgeId, { detail = DEFAULT_DETAIL } = {})
 // Whether every line of the loop already has the 2 faces of a closed solid.
 function isInsideSolid(shape, loop) {
   return loop.every((entry) => shape.facesUsingEdge(Math.abs(entry)).length >= SOLID_FACE_COUNT);
+}
+
+// The loop of a closed line on its own, when it is flat and bounds an area.
+function closedLineLoops(shape, edgeId) {
+  const path = entryPath(shape, edgeId);
+  const plane = planeThrough(path);
+  if (!plane || !isOnPlane(path, plane) || !isSimpleLoop(shape, [edgeId])) return [];
+  return [[edgeId]];
 }
 
 function flatLoopsAround(shape, edgeId) {
@@ -468,13 +481,32 @@ export function isOnPlane(points, plane) {
   return points.every((point) => Math.abs(new Vector3(...point).sub(origin).dot(normal)) <= ON_SURFACE_TOLERANCE);
 }
 
-// A loop that can bound a face: at least 3 entries, no line twice and no
-// point twice.
+// A loop that can bound a face: enough entries to hold an area, no line
+// twice and no point twice. A loop with a curved line must also not cross
+// itself, judged on its best-fit plane. A loop of straight lines that meet
+// only at their ends cannot cross itself in a way the walk would find.
 export function isSimpleLoop(shape, loop) {
-  if (loop.length < MIN_LOOP_LENGTH) return false;
+  if (!holdsArea(shape, loop)) return false;
   const edgeIds = new Set(loop.map(Math.abs));
   const points = new Set(shape.loopPoints(loop));
-  return edgeIds.size === loop.length && points.size === loop.length;
+  if (edgeIds.size !== loop.length || points.size !== loop.length) return false;
+  return !hasCurvedLine(shape, loop) || !crossesItself(shape, loop);
+}
+
+function holdsArea(shape, loop) {
+  return loop.length >= (hasCurvedLine(shape, loop) ? MIN_CURVED_LOOP_LENGTH : MIN_LOOP_LENGTH);
+}
+
+function hasCurvedLine(shape, loop) {
+  return loop.some((entry) => shape.edge(Math.abs(entry)).curve.type !== STRAIGHT_TYPE);
+}
+
+function crossesItself(shape, loop) {
+  const path = loopPath(shape, loop);
+  const plane = planeThrough(path);
+  if (!plane) return true;
+  const frame = planeFrame(plane.normal, plane.origin);
+  return loopCrossesItself(path.map((point) => toFlat(point, frame)));
 }
 
 // The same set of lines, whatever the start or direction.

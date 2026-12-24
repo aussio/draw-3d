@@ -27,7 +27,7 @@ It keeps the points, from `a` to `b`, and drops the t values. A face reads its e
 
 ## How each face fills
 
-The rules are "Fill and detail" in [docs/format-v3.md](../../docs/format-v3.md).
+The rules are "Fill and detail" in [docs/format-v4.md](../../docs/format-v4.md).
 
 - **4 entries, no holes: a patch.** A Coons patch, a grid stretched between the 4 sides. Corner (0, 0) is the start of the first entry, u runs along the first entry, and v runs back along the last entry. The grid count in each direction is the largest of `detail` and the piece counts of the two sides that run that way. A side with fewer pieces keeps all its samples and gets extra points on its sampled pieces, spread by length. Grid points on the outline come straight from the samples, so they match bit for bit.
 - **3 entries, no holes: a fan.** Triangles from the start of the first entry to every piece of the outline. Along a straight side with several pieces, the fan makes slivers with no area. They stay, so every sample is a corner of the mesh.

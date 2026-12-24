@@ -79,7 +79,7 @@ describe('shape data', () => {
     const first = shape.addPoint([0, 0, 0]);
     const second = shape.addPoint([1, 0, 0]);
     const straight = shape.addEdge({ a: first, b: second });
-    const bent = shape.addEdge({ a: second, b: first, curve: { type: 'stroke', n: [0, 0, 1], points: [[0.5, 0.1]] } });
+    const bent = shape.addEdge({ a: second, b: first, curve: { type: 'path', n: [0, 0, 1], points: [[0.5, 0.1]] } });
     expect(shape.edgesBetween(first, second)).toEqual([straight, bent]);
   });
 

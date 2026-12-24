@@ -14,7 +14,7 @@ const SHAPE_FILES = readdirSync(SHAPES_FOLDER).filter((name) => name.endsWith('.
 function baseFile() {
   return {
     format: 'line-cube-scene',
-    version: 3,
+    version: 4,
     model: {
       shapes: [
         {
@@ -42,7 +42,11 @@ const exactly = (message) => new RegExp(`^${message.replace(/[.*+?^${}()|[\]\\]/
 
 const shape = (file) => file.model.shapes[0];
 const firstEdge = (file) => shape(file).edges[0];
-const STROKE = { type: 'stroke', n: [0, 0, 1], points: [[0.5, 0.1]] };
+const PATH = { type: 'path', n: [0, 0, 1], points: [[0.5, 0.1]] };
+// A closed square path from point 1, for a line whose a and b are point 1.
+const CLOSED_PATH = { type: 'path', n: [0, 0, 1], u: [1, 0, 0], points: [[0.5, 0], [0.5, 0.5], [0, 0.5]] };
+const BUG_FOLDER = join(SHAPES_FOLDER, 'bugs');
+const OLD_FILE = 'cut-did-not-work.json';
 
 describe('readScene and writeScene on the test shapes', () => {
   it('finds the test shapes', () => {
@@ -128,6 +132,21 @@ describe('plain scene data', () => {
     expect(writeScene(readScene(JSON.stringify(file)))).toBe(writeScene(readScene(JSON.stringify(baseFile()))));
   });
 
+  it('accepts path points that leave the line, turn back and cross', () => {
+    const file = baseFile();
+    firstEdge(file).curve = { ...PATH, points: [[-0.2, 0.3], [0.6, 0.3], [0.4, -0.2], [1.3, 0]] };
+    expect(readScene(JSON.stringify(file)).model.shapes[0].edges[0].curve.points).toHaveLength(4);
+  });
+
+  it('accepts a closed path line, and a face whose outline is that one line', () => {
+    const file = baseFile();
+    shape(file).edges.push({ id: 10, a: 1, b: 1, curve: CLOSED_PATH });
+    shape(file).faces.push({ id: 11, loops: [[10]] });
+    const data = readScene(JSON.stringify(file));
+    expect(data.model.shapes[0].edges[4].curve).toEqual(CLOSED_PATH);
+    expect(readScene(writeScene(data))).toEqual(data);
+  });
+
   it('accepts a seam: one edge twice in opposite directions', () => {
     const file = baseFile();
     shape(file).faces.push({ id: 10, loops: [[5, -5]] });
@@ -151,7 +170,7 @@ describe('writeScene', () => {
           {
             extras: {},
             faces: [],
-            edges: [{ extras: {}, curve: STROKE, smooth: true, segments: 1, b: 2, a: 1, id: 3 }],
+            edges: [{ extras: {}, curve: PATH, smooth: true, segments: 1, b: 2, a: 1, id: 3 }],
             points: [{ position: [1, 0, 0], id: 2 }, { position: [0, 0, 0], id: 1 }],
             nextId: 4,
             name: '',
@@ -165,7 +184,7 @@ describe('writeScene', () => {
       [
         '{',
         '  "format": "line-cube-scene",',
-        '  "version": 3,',
+        '  "version": 4,',
         '  "model": {',
         '    "shapes": [',
         '      {',
@@ -175,7 +194,7 @@ describe('writeScene', () => {
         '          [2, 1, 0, 0]',
         '        ],',
         '        "edges": [',
-        '          {"id": 3, "a": 1, "b": 2, "smooth": true, "curve": {"type": "stroke", "n": [0, 0, 1], "points": [[0.5, 0.1]]}}',
+        '          {"id": 3, "a": 1, "b": 2, "smooth": true, "curve": {"type": "path", "n": [0, 0, 1], "points": [[0.5, 0.1]]}}',
         '        ]',
         '      }',
         '    ],',
@@ -346,9 +365,9 @@ describe('readScene refuses', () => {
   it('a file of another format or version', () => {
     expect(readBroken((file) => delete file.format)).toThrow(exactly('format: is missing'));
     expect(readBroken((file) => (file.format = 'other'))).toThrow(exactly('format: must be "line-cube-scene", not "other"'));
-    expect(readBroken((file) => (file.version = 2))).toThrow(exactly('version: must be 3, not 2'));
-    expect(readBroken((file) => (file.version = 4))).toThrow(exactly('version: must be 3, not 4'));
-    expect(readBroken((file) => (file.version = '3'))).toThrow(exactly('version: must be 3, not "3"'));
+    expect(readBroken((file) => (file.version = 2))).toThrow(exactly('version: must be 4, not 2'));
+    expect(readBroken((file) => (file.version = 5))).toThrow(exactly('version: must be 4, not 5'));
+    expect(readBroken((file) => (file.version = '4'))).toThrow(exactly('version: must be 4, not "4"'));
   });
 
   it('keys that the version does not know, outside extras', () => {
@@ -438,30 +457,35 @@ describe('readScene refuses', () => {
   });
 
   it('a closed edge whose curve type does not allow it', () => {
-    expect(readBroken((file) => Object.assign(firstEdge(file), { b: 1, curve: STROKE }))).toThrow(exactly('model.shapes[0].edges[0].b: ends where the line starts, and a stroke curve cannot be closed'));
     expect(readBroken((file) => (firstEdge(file).b = 1))).toThrow(exactly('model.shapes[0].edges[0].b: ends where the line starts, and a line curve cannot be closed'));
     expect(readBroken((file) => (file.view.cuts[0].b = [0, 0, 0]))).toThrow(exactly('view.cuts[0].b: ends where the line starts, and a line curve cannot be closed'));
   });
 
-  it('stroke t values that do not rise strictly inside 0 to 1', () => {
-    const points = (value) => (file) => (firstEdge(file).curve = { ...STROKE, points: value });
-    expect(readBroken(points([[0.5, 0.1], [0.4, 0]]))).toThrow(exactly('model.shapes[0].edges[0].curve.points[1]: t must be above 0.5'));
-    expect(readBroken(points([[0.5, 0.1], [0.5, 0]]))).toThrow(exactly('model.shapes[0].edges[0].curve.points[1]: t must be above 0.5'));
-    expect(readBroken(points([[0, 0.1]]))).toThrow(exactly('model.shapes[0].edges[0].curve.points[0]: t must be above 0'));
-    expect(readBroken(points([[1, 0.1]]))).toThrow(exactly('model.shapes[0].edges[0].curve.points[0]: t must be below 1'));
-    expect(readBroken(points([]))).toThrow(exactly('model.shapes[0].edges[0].curve.points: must be a list with at least one point'));
+  it('a closed path without u, or with too few points', () => {
+    const closed = (curve) => (file) => Object.assign(firstEdge(file), { b: 1, curve });
+    expect(readBroken(closed(PATH))).toThrow(exactly('model.shapes[0].edges[0].curve.u: is missing, and a closed line needs it'));
+    expect(readBroken(closed({ ...CLOSED_PATH, u: [0, 0, 1] }))).toThrow(exactly('model.shapes[0].edges[0].curve.u: must not be parallel to n'));
+    expect(readBroken(closed({ ...CLOSED_PATH, points: [[0.5, 0]] }))).toThrow(exactly('model.shapes[0].edges[0].curve.points: must be a list with at least 2 points'));
+    expect(readBroken((file) => (firstEdge(file).curve = CLOSED_PATH))).toThrow(exactly('model.shapes[0].edges[0].curve.u: only a closed line has u'));
   });
 
-  it('a stroke normal of zero length, or parallel to its line', () => {
-    expect(readBroken((file) => (firstEdge(file).curve = { ...STROKE, n: [0, 0, 0] }))).toThrow(exactly('model.shapes[0].edges[0].curve.n: must not have zero length'));
-    expect(readBroken((file) => (firstEdge(file).curve = { ...STROKE, n: [1, 0, 0] }))).toThrow(exactly('model.shapes[0].edges[0].curve.n: must not be parallel to its line'));
-    expect(readBroken((file) => (file.view.cuts[0].curve = { ...STROKE, n: [-1, 0, 0] }))).toThrow(exactly('view.cuts[0].curve.n: must not be parallel to its line'));
+  it('path points that are not pairs of numbers', () => {
+    const points = (value) => (file) => (firstEdge(file).curve = { ...PATH, points: value });
+    expect(readBroken(points([[0.5, 0.1], [0.4]]))).toThrow(exactly('model.shapes[0].edges[0].curve.points[1]: must be two numbers'));
+    expect(readBroken(points([]))).toThrow(exactly('model.shapes[0].edges[0].curve.points: must be a list with at least 1 point'));
+  });
+
+  it('a path normal of zero length, or parallel to its line', () => {
+    expect(readBroken((file) => (firstEdge(file).curve = { ...PATH, n: [0, 0, 0] }))).toThrow(exactly('model.shapes[0].edges[0].curve.n: must not have zero length'));
+    expect(readBroken((file) => (firstEdge(file).curve = { ...PATH, n: [1, 0, 0] }))).toThrow(exactly('model.shapes[0].edges[0].curve.n: must not be parallel to its line'));
+    expect(readBroken((file) => (file.view.cuts[0].curve = { ...PATH, n: [-1, 0, 0] }))).toThrow(exactly('view.cuts[0].curve.n: must not be parallel to its line'));
   });
 
   it('a curve type that the version does not know', () => {
     expect(readBroken((file) => (firstEdge(file).curve = { type: 'arc' }))).toThrow(exactly('model.shapes[0].edges[0].curve.type: unknown curve type "arc"'));
     expect(readBroken((file) => (firstEdge(file).curve = {}))).toThrow(exactly('model.shapes[0].edges[0].curve.type: is missing'));
-    expect(readBroken((file) => (firstEdge(file).curve = { type: 'stroke', n: [0, 0, 1] }))).toThrow(exactly('model.shapes[0].edges[0].curve.points: is missing'));
+    expect(readBroken((file) => (firstEdge(file).curve = { type: 'path', n: [0, 0, 1] }))).toThrow(exactly('model.shapes[0].edges[0].curve.points: is missing'));
+    expect(readBroken((file) => (firstEdge(file).curve = { ...PATH, type: 'stroke' }))).toThrow(exactly('model.shapes[0].edges[0].curve.type: unknown curve type "stroke"'));
   });
 
   it('a transform rotation that is not a unit quaternion, or has w below 0', () => {
@@ -489,8 +513,8 @@ describe('readScene refuses', () => {
     expect(() => readScene(withCamera)).toThrow(exactly('view.camera.position[1]: must be a finite number, not -Infinity'));
     const withExtras = text.replace('"objects":', '"extras":{"big":[1e400]},"objects":');
     expect(() => readScene(withExtras)).toThrow(exactly('model.extras.big[0]: must be a finite number, not Infinity'));
-    const withStroke = text.replace('{"id":5,"a":1,"b":2}', '{"id":5,"a":1,"b":2,"curve":{"type":"stroke","n":[0,0,1],"points":[[0.5,1e400]]}}');
-    expect(() => readScene(withStroke)).toThrow(exactly('model.shapes[0].edges[0].curve.points[0][1]: must be a finite number, not Infinity'));
+    const withPath = text.replace('{"id":5,"a":1,"b":2}', '{"id":5,"a":1,"b":2,"curve":{"type":"path","n":[0,0,1],"points":[[0.5,1e400]]}}');
+    expect(() => readScene(withPath)).toThrow(exactly('model.shapes[0].edges[0].curve.points[0][1]: must be a finite number, not Infinity'));
   });
 
   it('values over the limits', () => {
@@ -500,7 +524,7 @@ describe('readScene refuses', () => {
     expect(readBroken((file) => (firstEdge(file).segments = 0))).toThrow(exactly('model.shapes[0].edges[0].segments: must be a whole number from 1 to 256'));
     expect(readBroken((file) => (shape(file).faces[0].detail = 257))).toThrow(exactly('model.shapes[0].faces[0].detail: must be a whole number from 1 to 256'));
     const tooMany = Array.from({ length: STROKE_POINT_LIMIT + 1 }, (unused, index) => [(index + 1) / (STROKE_POINT_LIMIT + 2), 0]);
-    expect(readBroken((file) => (firstEdge(file).curve = { ...STROKE, points: tooMany }))).toThrow(exactly('model.shapes[0].edges[0].curve.points: must hold at most 1024 points'));
+    expect(readBroken((file) => (firstEdge(file).curve = { ...PATH, points: tooMany }))).toThrow(exactly('model.shapes[0].edges[0].curve.points: must hold at most 1024 points'));
   });
 
   it('accepts values right at the limits', () => {
@@ -509,5 +533,50 @@ describe('readScene refuses', () => {
     firstEdge(file).segments = 256;
     shape(file).faces[0].detail = 256;
     expect(() => readScene(JSON.stringify(file))).not.toThrow();
+  });
+});
+
+describe('version 3 files', () => {
+  // Builds the old text of the small file: version 3, with a stroke on an
+  // edge and on a cut line.
+  function oldText() {
+    const file = baseFile();
+    file.version = 3;
+    firstEdge(file).curve = { ...PATH, type: 'stroke' };
+    file.view.cuts[0].curve = { ...PATH, type: 'stroke' };
+    return JSON.stringify(file);
+  }
+
+  it('open as version 4, with each stroke as a path of the same numbers', () => {
+    const data = readScene(oldText());
+    expect(data.model.shapes[0].edges[0].curve).toEqual(PATH);
+    expect(data.view.cuts[0].curve).toEqual(PATH);
+    const text = writeScene(data);
+    expect(text).toContain('  "version": 4,');
+    expect(text).not.toContain('stroke');
+  });
+
+  it('save as version 4, and that file opens to the same data', () => {
+    const data = readScene(oldText());
+    expect(readScene(writeScene(data))).toEqual(data);
+  });
+
+  it('still refuse what version 3 refused', () => {
+    const file = JSON.parse(oldText());
+    firstEdge(file).b = 1;
+    expect(() => readScene(JSON.stringify(file))).toThrow(/^model\.shapes\[0\]\.edges\[0\]\./);
+  });
+
+  it('include a saved bug file, which opens and saves as version 4', () => {
+    const text = readFileSync(join(BUG_FOLDER, OLD_FILE), 'utf8');
+    expect(JSON.parse(text).version).toBe(3);
+    expect(text).toContain('"stroke"');
+    const data = readScene(text);
+    const types = data.model.shapes.flatMap((item) => item.edges.map((edge) => edge.curve.type));
+    expect(types).toContain('path');
+    expect(types).not.toContain('stroke');
+    const saved = writeScene(data);
+    expect(saved).toContain('  "version": 4,');
+    expect(readScene(saved)).toEqual(data);
   });
 });

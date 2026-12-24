@@ -1,5 +1,5 @@
 // A line drag: a fixed start and a snapped end. It picks the axis or the
-// drawing plane the end moves along, keeps the pen path for the stroke, and
+// drawing plane the end moves along, keeps the pen path for a drawn line, and
 // gives the data the drawing plane needs. Draw, Cut and Move use it, each
 // with its own snapping options. On a chosen face the end stays on the
 // face's plane.
@@ -17,7 +17,7 @@ const AXIS_STICKINESS = 0.08;
 // Screen pixels: how long a step along each axis is when the drag compares
 // the pen's direction with the axes on screen.
 const AXIS_PROBE_PIXELS = 50;
-// A stroke needs the press, at least one pen spot between and the last spot.
+// A drawn line needs the press, at least one pen spot between and the last spot.
 const STROKE_SAMPLE_MINIMUM = 3;
 
 export const AXES = Object.freeze({
@@ -41,7 +41,10 @@ const AUTO_AXES_MINIMUM = 2;
 //             space, or null. The end then moves on that plane. A line can
 //             lie along an axis only when the axis lies on the plane; other
 //             lines are free on the plane.
-export function createLineDrag({ viewport, snapping, start, downAt, options = {}, facePlane = null }) {
+//   canClose  the end may snap back onto the start, which closes the line,
+//             such as a drawn circle. Only a hand-drawn line can close, so
+//             it never happens while hand wobble is 0.
+export function createLineDrag({ viewport, snapping, start, downAt, options = {}, facePlane = null, canClose = false }) {
   const axisNames = facePlane ? axesOnPlane(facePlane.normal) : AXIS_NAMES;
   const faceDrawingPlane = facePlane && drawingPlaneOnFace(facePlane, axisNames);
   const penScreens = [downAt];
@@ -62,8 +65,10 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
     const axis = axisFor(direction, event.screen);
     if (axis === undefined) return false;
     const planeAxis = facePlane ? null : drawingPlaneAxis(axis);
+    const closing = canClose && event.settings.handWobble !== 0;
     const found = snapping.snap(event.screen, {
       ...options,
+      closingPoint: closing ? { tag: start.point ?? null, position: start.position } : null,
       settings: event.settings,
       guide: guideFor(axis, planeAxis),
       noSnap: event.keys.shift,
@@ -71,8 +76,10 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
       stayOnGuide: axis !== null && LOCKED_DIRECTIONS.has(direction),
       onPlane: facePlane,
     });
-    if (!found || distance(found.position, start.position) < POINT_JOIN_DISTANCE) return false;
-    end = { ...found, axis, planeAxis };
+    if (!found) return false;
+    const onStart = distance(found.position, start.position) < POINT_JOIN_DISTANCE;
+    if (onStart && !(closing && found.snap === 'point')) return false;
+    end = { ...found, axis, planeAxis, closed: onStart };
     return true;
   }
 
@@ -140,20 +147,24 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
     return {
       start: start.position,
       end: end.position,
-      ...(faceDrawingPlane ?? axisDrawingPlane(end.planeAxis)),
+      ...(faceDrawingPlane ?? axisDrawingPlane(end.closed ? facingAxis() : end.planeAxis)),
       rail,
       railDirection: rail ? AXES[rail] : null,
     };
   }
 
-  // The pen path as world points for a stroke from start to end, with its
-  // stroke normal, or null for a straight line. The path lies on a plane
+  // The pen path as world points for a drawn line from start to end, with
+  // its plane's normal, or null for a straight line. The path lies on a plane
   // that holds the line and faces the camera, or on the plane with
   // `planeNormal` when one is given, as Cut does so a cut line's wobble
   // stays on its face. It is stretched so its two ends land on the line's
-  // ends, and its side offsets scale by `handWobble`.
+  // ends, and its side offsets scale by `handWobble`. A closed line lies on
+  // `planeNormal`'s plane or on the axis plane that faces the camera most,
+  // through the start. It keeps the pen's size, and only moves so the pen's
+  // first spot lands on the start.
   function strokePath(handWobble, planeNormal = null) {
     if (!end || handWobble === 0 || penScreens.length < STROKE_SAMPLE_MINIMUM) return null;
+    if (end.closed) return closedPath(planeNormal);
     const startVector = new Vector3(...start.position);
     const chord = new Vector3(...end.position).sub(startVector);
     const normal = planeNormal ? acrossLine(new Vector3(...planeNormal), chord) : facingNormal(startVector, chord);
@@ -172,6 +183,23 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
       return startVector.clone().addScaledVector(chord, t).addScaledVector(lineSide, side * chord.length()).toArray();
     });
     return { points, normal: normal.toArray() };
+  }
+
+  function closedPath(planeNormal) {
+    const startVector = new Vector3(...start.position);
+    const normal = new Vector3(...(planeNormal ?? AXES[facingAxis()])).normalize();
+    const onPlane = penOnPlane(normal, startVector);
+    if (onPlane.length < STROKE_SAMPLE_MINIMUM) return null;
+    const shift = startVector.clone().sub(onPlane[0]);
+    const points = onPlane.slice(1, -1).map((spot) => spot.clone().add(shift).toArray());
+    return { points, normal: normal.toArray() };
+  }
+
+  // The axis whose plane faces the camera most at the start, named by its
+  // normal axis.
+  function facingAxis() {
+    const view = viewport.viewDirectionAt(start.position);
+    return AXIS_NAMES.reduce((best, name, index) => (Math.abs(view[index]) > Math.abs(view[AXIS_NAMES.indexOf(best)]) ? name : best));
   }
 
   // The normal of the plane that holds the line and faces the camera most.

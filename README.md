@@ -105,7 +105,7 @@ The code is in layers. A file imports only from layers below its own, and `test/
 - [test/shapes/](test/shapes/README.md): the scene files that the tests use.
 - [test/browser/](test/browser/README.md): the check that runs in a real browser.
 
-[docs/architecture.md](docs/architecture.md) explains the design, the names and where new code goes. [docs/format-v3.md](docs/format-v3.md) describes the scene file format.
+[docs/architecture.md](docs/architecture.md) explains the design, the names and where new code goes. [docs/format-v4.md](docs/format-v4.md) describes the scene file format.
 
 ## License
 

@@ -2,7 +2,7 @@
 // only what its caller needs. Edits never read settings: values such as
 // `segments` and `detail` come in as arguments. Positions are in object space.
 import { Vector3 } from 'three';
-import { curves, strokeNormal } from '../core/curves.js';
+import { curveInSpace, curves, isClosedPath } from '../core/curves.js';
 import { closestOnSegment } from '../core/planar.js';
 import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
 import { POINT_DECIMALS, POINT_JOIN_DISTANCE, roundToDecimals } from '../core/tolerances.js';
@@ -42,8 +42,11 @@ const LOWEST_COUNT = 1;
 // position reuses a point closer than POINT_JOIN_DISTANCE. With no objectId,
 // the line goes into a new object with a new shape. A line over a line that
 // already joins the same two points gives that line the new curve and keeps
-// its id and faces. Returns { objectId, edgeId }, or null for a line with no
-// length, which changes nothing.
+// its id and faces. A line whose two ends are one point is closed, which
+// only a closed path can be, such as a drawn circle. A closed line never
+// replaces another; a flat one that does not cross itself becomes a face.
+// Returns { objectId, edgeId }, or null for a line with no length or a
+// closed line that is not a good closed path, which changes nothing.
 export function drawLine(scene, args) {
   const { objectId = null, start, end, curve = STRAIGHT_CURVE, segments = DEFAULT_SEGMENTS, smooth = false, detail = DEFAULT_DETAIL } = args;
   checkCount('segments', segments, SEGMENTS_LIMIT);
@@ -52,12 +55,13 @@ export function drawLine(scene, args) {
   const shape = objectId === null ? null : scene.shapeOfObject(objectId);
   const startEnd = resolveEnd(shape, start);
   const endEnd = resolveEnd(shape, end);
-  if (isZeroLength(startEnd, endEnd)) return null;
+  const closed = isZeroLength(startEnd, endEnd);
+  if (closed && !isGoodClosedCurve(curves[curve.type].round(curve), startEnd.position)) return null;
   const target = objectId === null ? newObject(scene) : { objectId, shape };
   const a = startEnd.pointId ?? target.shape.addPoint(startEnd.position);
-  const b = endEnd.pointId ?? target.shape.addPoint(endEnd.position);
+  const b = closed ? a : (endEnd.pointId ?? target.shape.addPoint(endEnd.position));
   const drawnCurve = workingCurve(curves[curve.type].round(curve), target.shape.pointPosition(a), target.shape.pointPosition(b));
-  const existing = target.shape.edgesBetween(a, b);
+  const existing = closed ? [] : target.shape.edgesBetween(a, b);
   if (existing.length) {
     const edgeId = existing[0];
     const runsBackward = target.shape.edge(edgeId).a !== a;
@@ -86,6 +90,11 @@ function resolveEnd(shape, end) {
 function isZeroLength(first, second) {
   if (first.pointId !== null && first.pointId === second.pointId) return true;
   return distance(first.position, second.position) < POINT_JOIN_DISTANCE;
+}
+
+// Whether a curve can be a closed line at this point.
+function isGoodClosedCurve(curve, position) {
+  return curves[curve.type].closedAllowed && isClosedPath(curve) && !curves[curve.type].check(curve, position, position);
 }
 
 // After drawing makes faces, faces that the new faces close inside a solid
@@ -236,7 +245,9 @@ function joinPointsInShape(shape, from, into, detail) {
   for (const edgeId of shape.edgesAt(from)) {
     const edge = shape.edge(edgeId);
     const other = edge.a === from ? edge.b : edge.a;
-    if (other === into) replaced.set(edgeId, null);
+    // A closed line moves with its point as a whole.
+    if (edge.a === edge.b) moveEnd(shape, edgeId, from, into);
+    else if (other === into) replaced.set(edgeId, null);
     else {
       const twin = shape.edgesBetween(into, other)[0];
       if (twin !== undefined) {
@@ -258,7 +269,7 @@ function joinPointsInShape(shape, from, into, detail) {
 // fits its new ends becomes straight.
 function moveEnd(shape, edgeId, from, into) {
   const edge = shape.edge(edgeId);
-  const ends = edge.a === from ? { a: into } : { b: into };
+  const ends = edge.a === edge.b ? { a: into, b: into } : edge.a === from ? { a: into } : { b: into };
   shape.updateEdge(edgeId, ends);
   straightenIfBroken(shape, edgeId);
 }
@@ -303,8 +314,9 @@ function removeIfOlderTwin(shape, faceId, replaced) {
 // ---------------------------------------------------------------------------
 // Move points.
 
-// Moves points to new positions, each rounded to the file's 6 decimals. A
-// stroke that no longer fits its moved ends becomes straight. `moves` is a
+// Moves points to new positions, each rounded to the file's 6 decimals. An
+// open path stretches with its moved ends, and a closed path moves with its
+// point. A path that no longer fits its moved ends becomes straight. `moves` is a
 // list of { pointId, position }.
 export function movePoints(scene, { objectId, moves }) {
   const shape = scene.shapeOfObject(objectId);
@@ -320,7 +332,8 @@ export function movePoints(scene, { objectId, moves }) {
 // Splits a line in two at t (0 < t < 1) along its curve. The first half
 // keeps the line's id and the second half gets a new one. Both keep the
 // curve, `segments`, `smooth` and extras, and faces that used the
-// line use both halves. Returns { pointId } for the new point.
+// line use both halves. A closed line splits into two lines between its
+// point and the new one. Returns { pointId } for the new point.
 export function splitLine(scene, { objectId, edgeId, t }) {
   if (!(t > 0 && t < 1)) throw new Error(`a line splits at a t above 0 and below 1, not at ${t}`);
   const { pointId } = splitEdge(scene.shapeOfObject(objectId), edgeId, t);
@@ -517,24 +530,19 @@ function copyInto(scene, fromObjectId, intoObjectId) {
   const intoSpace = scene.space(intoObjectId);
   const position = (point) => intoSpace.toObject(fromSpace.toWorld(point));
   const direction = (vector) => intoSpace.directionToObject(fromSpace.directionToWorld(vector));
+  // Scale is the same on every axis, so one number gives the length change.
+  const scale = scene.object(fromObjectId).transform.scale[0] / scene.object(intoObjectId).transform.scale[0];
   const ids = new Map();
   for (const point of source.points()) ids.set(point.id, target.addPoint(position(point.position)));
   for (const edge of source.edges()) {
     const { id, a, b, curve, ...fields } = edge;
-    ids.set(id, target.addEdge({ ...structuredClone(fields), a: ids.get(a), b: ids.get(b), curve: turnedCurve(curve, direction) }));
+    ids.set(id, target.addEdge({ ...structuredClone(fields), a: ids.get(a), b: ids.get(b), curve: curveInSpace(curve, direction, scale) }));
   }
   for (const face of source.faces()) {
     const loops = face.loops.map((loop) => loop.map((entry) => Math.sign(entry) * ids.get(Math.abs(entry))));
     ids.set(face.id, target.addFace({ ...faceFields(face), loops }));
   }
   return ids;
-}
-
-// A stroke's normal is a direction, so it turns with the object. Its points
-// are fractions of the line's length, which every object keeps.
-function turnedCurve(curve, direction) {
-  if (!curve.n) return structuredClone(curve);
-  return { ...structuredClone(curve), n: strokeNormal(direction(curve.n)) };
 }
 
 // Joins each point with an id from `firstNewId` up into the closest older
@@ -573,7 +581,7 @@ function lineThrough(shape, pointId, join) {
   const pointOwners = join.owners.get(pointId) ?? new Set();
   let best = null;
   for (const edge of shape.edges()) {
-    if (edge.a === pointId || edge.b === pointId || edge.a === edge.b) continue;
+    if (edge.a === pointId || edge.b === pointId) continue;
     const lineOwners = join.owners.get(edge.id) ?? new Set();
     if (![...pointOwners].some((owner) => !lineOwners.has(owner))) continue;
     const hit = landingOn(shape, edge, position);
@@ -588,15 +596,24 @@ function landingOn(shape, edge, position) {
   const a = shape.pointPosition(edge.a);
   const b = shape.pointPosition(edge.b);
   if (distance(position, a) < POINT_JOIN_DISTANCE || distance(position, b) < POINT_JOIN_DISTANCE) return null;
-  // A curve stays within its largest side offset of the straight line, so
-  // a point farther than that cannot be on it.
-  const reach = Math.max(0, ...(edge.curve.points ?? []).map(([, side]) => Math.abs(side))) * distance(a, b);
-  if (closestOnSegment(position, a, b).distance >= reach + POINT_JOIN_DISTANCE) return null;
+  // A curve stays within its reach of the straight line, so a point
+  // farther than that cannot be on it.
+  if (closestOnSegment(position, a, b).distance >= reachOf(edge.curve, a, b) + POINT_JOIN_DISTANCE) return null;
   const table = curves[edge.curve.type];
   const t = table.closestT(edge.curve, a, b, position);
   if (!(t > 0 && t < 1)) return null;
   const gap = distance(position, table.pointAt(edge.curve, a, b, t));
   return gap < POINT_JOIN_DISTANCE ? { t, distance: gap } : null;
+}
+
+// The farthest a curve gets from the straight line between its ends: 0 for
+// a straight line. Open path points are fractions of the line's length;
+// closed path points are meters from its point.
+function reachOf(curve, a, b) {
+  if (!curve.points) return 0;
+  if (isClosedPath(curve)) return Math.max(0, ...curve.points.map(([x, y]) => Math.hypot(x, y)));
+  const outside = (along) => Math.max(0, -along, along - 1);
+  return Math.max(0, ...curve.points.map(([along, side]) => Math.hypot(outside(along), side))) * distance(a, b);
 }
 
 // Splits the line and joins the split point with the landed point. Returns
@@ -689,7 +706,7 @@ function takePiece(shape, piece) {
 // Shared helpers.
 
 // The curve, or a straight line when the curve breaks a rule for these ends
-// (for example, a stroke whose ends have come together).
+// (for example, an open path whose ends have come together).
 function workingCurve(curve, a, b) {
   return curves[curve.type].check(curve, a, b) ? STRAIGHT_CURVE : curve;
 }

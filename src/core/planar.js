@@ -98,6 +98,41 @@ export function segmentCrossings(start, end, loop) {
   return crossings.sort((first, second) => first.t - second.t);
 }
 
+// Whether a flat closed loop crosses itself: two of its sides that are not
+// next to each other meet. Sides that only touch end to end with their
+// neighbors do not count. The loop must not repeat its first point at the end.
+export function loopCrossesItself(loop) {
+  const count = loop.length;
+  for (let first = 0; first < count; first++) {
+    for (let second = first + 1; second < count; second++) {
+      const neighbors = second === first + 1 || (first === 0 && second === count - 1);
+      if (neighbors) continue;
+      if (sidesMeet(loop[first], loop[(first + 1) % count], loop[second], loop[(second + 1) % count])) return true;
+    }
+  }
+  return false;
+}
+
+// Whether the flat segments p1–p2 and q1–q2 share any point.
+function sidesMeet(p1, p2, q1, q2) {
+  const d1 = turn(q1, q2, p1);
+  const d2 = turn(q1, q2, p2);
+  const d3 = turn(p1, p2, q1);
+  const d4 = turn(p1, p2, q2);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+  return (d1 === 0 && onSegment(q1, q2, p1)) || (d2 === 0 && onSegment(q1, q2, p2)) || (d3 === 0 && onSegment(p1, p2, q1)) || (d4 === 0 && onSegment(p1, p2, q2));
+}
+
+// Twice the signed area of the triangle a, b, c: above 0 when c is to the
+// left of a to b.
+function turn(a, b, c) {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
+function onSegment(start, end, point) {
+  return Math.min(start[0], end[0]) <= point[0] && point[0] <= Math.max(start[0], end[0]) && Math.min(start[1], end[1]) <= point[1] && point[1] <= Math.max(start[1], end[1]);
+}
+
 // The closest spot to `point` on the segment from `start` to `end`. `t` is
 // the fraction along the segment. Flat [x, y] points work too, and then the
 // closest point comes back with z = 0.
