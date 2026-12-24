@@ -82,17 +82,17 @@ A shape is the points, lines and faces. An object places one shape in the scene 
 - The user decides what is one object. The rules follow SketchUp groups and Blender edit mode:
   1. At most one object is open. Every new line goes into the open object.
   2. Points join only with points of the open object.
-  3. Other objects are solid to the pen. A line can start on, end on and line up with their points and lines, but never joins them. Two crates can share a corner spot without sharing a point.
-  4. If no object is open, the first line makes a new object and opens it.
+  3. While an object is open, other objects are solid to the pen. A line can start on, end on and line up with their points and lines, but never joins them. Two crates can share a corner spot without sharing a point.
+  4. If no object is open, a line that starts on a point of an object goes into that object, joins that point and opens the object. If the start is on nothing and the end is on a point of an object, the line goes into the end's object. If the start and the end are on points of two different objects, the start's object wins, and the end gets a new point of its own in that object at the same spot. A line with both ends on nothing makes a new object and opens it. Each case is one undo step. Undo takes back the line, but it does not close the object again.
   5. A double-tap on an object opens it. "Done", or a tap on empty space with Select, closes it. "New object" closes the open object, so the next line starts a new one.
   6. Objects merge only through a "Join" command. Join also welds points that sit in the same spot.
   7. Erasing never splits an object. A "Separate" command splits the loose pieces of an object into their own objects.
   8. A library tile comes in as its own closed object.
   9. If several objects use one shape, opening one of them edits all of them, with a label such as "3 copies". "Make unique" gives one object its own copy.
-  10. If a new line touches nothing in the open object, a small "Make new object" button shows next to it. One tap moves the line into its own object. Undo takes that back. The app never decides this by itself.
+  10. If a new line touches nothing in the open object, a small "Make new object" button shows next to it. One tap moves the line into its own object. Undo takes that back. With an object open, the app never moves a line into another object by itself. Rule 4 is the only time the app picks the object, and that is only when nothing is open.
   11. Inside the open object, a tap with Select selects only the point, line or face under the pen. A face selected on its own becomes the chosen face. Draw and Cut then keep their lines on that face's plane. Any other selection, or closing the object, leaves no face chosen. The chosen face is not saved.
   12. Shift-tap with Select adds to the selection, or takes out what is all selected already. Inside the open object it adds or takes out one point, line or face. Outside it, it adds or takes out a whole connected piece. That is how Join gets two objects.
-- On screen, the open object shows inside a dotted box, and other objects fade. A bar says "Drawing in: Crate", with "Done" and "New object". A snap to a point of the open object shows the orange "point" label, which means the ends join. A snap to a point of another object shows a grey "point · Table" label, which means the line only lines up with it.
+- On screen, the open object shows inside a dotted box, and other objects fade. A bar says "Drawing in: Crate", with "Done" and "New object". A snap to a point of the open object shows the orange "point" label, which means the ends join. A snap to a point of another object shows a grey "point · Table" label, which means the line only lines up with it. With nothing open, the label follows rule 4: a point of the object the line goes into shows orange.
 
 ## Transforms
 

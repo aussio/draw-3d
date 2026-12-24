@@ -29,7 +29,12 @@ export function viewportLookingAt(position, target) {
 
 // A document from a test shape file, with picking and snapping on it.
 export function queryParts(fileName, cameraPosition, cameraTarget) {
-  const doc = createDocument(fileName ? { model: readShapeFile(fileName).model } : {});
+  return queryPartsForModel(fileName ? readShapeFile(fileName).model : null, cameraPosition, cameraTarget);
+}
+
+// The same for a model in memory, or an empty scene for null.
+export function queryPartsForModel(model, cameraPosition, cameraTarget) {
+  const doc = createDocument(model ? { model } : {});
   const meshCache = createMeshCache({ shapeVersion: doc.shapeVersion });
   const viewport = viewportLookingAt(cameraPosition, cameraTarget);
   const picking = createPicking({ document: doc, meshCache, viewport });

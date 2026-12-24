@@ -208,7 +208,7 @@ export const COMMANDS = deepFreeze([
     label: 'New object',
     key: null,
     group: 'objectBar',
-    tooltip: 'Close the open object. The next line you draw starts a new object.',
+    tooltip: 'Close the open object. The next line you draw starts a new object, unless it starts or ends on a point of an object.',
   },
   {
     name: 'makeNewObject',

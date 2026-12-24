@@ -7,7 +7,8 @@ import { createPrefs } from '../../src/storage/prefs.js';
 import { createDrawTool } from '../../src/tools/drawTool.js';
 import { sceneCounts } from '../../src/ui/status.js';
 import { memoryStorage } from '../app/fakes.js';
-import { queryParts } from '../query/viewHelpers.js';
+import { readShapeFile } from '../doc/shapeChecks.js';
+import { queryParts, queryPartsForModel } from '../query/viewHelpers.js';
 
 const CAMERA = [3, 4, 5];
 const TARGET = [0.5, 0.5, 0.5];
@@ -21,7 +22,11 @@ const WOBBLE_SHARE = 0.1;
 
 // `openObject` is the object that is open before the tool starts, or null.
 function drawSetup(fileName, settingChanges = {}, openObject = null) {
-  const parts = queryParts(fileName, CAMERA, TARGET);
+  return drawSetupOn(queryParts(fileName, CAMERA, TARGET), settingChanges, openObject);
+}
+
+// The same on parts that a test made itself.
+function drawSetupOn(parts, settingChanges = {}, openObject = null) {
   const session = createSession({ prefs: createPrefs({ openStorage: () => memoryStorage() }), document: parts.doc });
   for (const [name, value] of Object.entries({ handWobble: 0, ...settingChanges })) session.setSetting(name, value);
   if (openObject) session.setOpenObject(openObject);
@@ -155,7 +160,7 @@ describe('draw tool: the edit', () => {
 });
 
 describe('draw tool: the open object', () => {
-  it('makes a new object for a line when nothing is open, and opens it, in one undo step', () => {
+  it('makes a new object for a line with both ends on nothing when nothing is open, and opens it, in one undo step', () => {
     const setup = drawSetup('box.json', { lineDirection: 'x' });
     drag(setup, [2, 0, 0], [3, 0, 0]);
     const objectIds = setup.doc.scene.objects().map((object) => object.id);
@@ -177,8 +182,10 @@ describe('draw tool: the open object', () => {
     expect(setup.doc.scene.shapeOfObject(openId).points()).toHaveLength(3);
   });
 
-  it('only lines up with a point of a closed object, and does not join it', () => {
-    const setup = drawSetup('box.json');
+  it('only lines up with a point of a closed object while another object is open, and does not join it', () => {
+    const setup = drawSetup('box.json', { lineDirection: 'x' });
+    drag(setup, [3, 0, 1], [2, 0, 1]);
+    setup.session.setSetting('lineDirection', 'auto');
     const feedback = drag(setup, [2, 0, 1], [1, 0, 1]);
     expect(feedback.markers.at(-1)).toEqual({ position: [1, 0, 1], kind: 'snapped', label: 'point · Box', tone: 'lineUp' });
     expect(feedback.status).toBe('Line to a point · 1.00 long · lined up with a point of Box');
@@ -187,6 +194,7 @@ describe('draw tool: the open object', () => {
     expect(box.edges()).toHaveLength(12);
     const newObject = setup.doc.scene.shapeOfObject(setup.session.openObjectId);
     expect(newObject.points().map((point) => newObject.pointPosition(point.id))).toEqual([
+      [3, 0, 1],
       [2, 0, 1],
       [1, 0, 1],
     ]);
@@ -297,5 +305,106 @@ describe('draw tool: on the chosen face', () => {
     const edge = lastEdge(setup.doc);
     expect(edge.curve.type).toBe('stroke');
     expect(Math.abs(edge.curve.n[1])).toBe(1);
+  });
+});
+
+// Both points of the first line of o4 in the tile "want to join". They are
+// points of o2, and o4's line ran between them.
+const TILE_START_POINT = 109;
+const TILE_END_POINT = 102;
+const TILE_OBJECT = 'o2';
+const TILE_DUPLICATE_OBJECT = 'o4';
+const TILE_CAMERA = Object.freeze([2.5, 3.5, 5]);
+const TILE_TARGET = Object.freeze([0.3, 1.2, 2]);
+
+// Another object at (2, 0, 2) to (3, 0, 2), drawn and then closed, so the
+// box and it are both closed.
+const OTHER_START = Object.freeze([2, 0, 2]);
+const OTHER_END = Object.freeze([3, 0, 2]);
+
+function withOtherObject() {
+  const setup = drawSetup('box.json', { lineDirection: 'x' });
+  drag(setup, OTHER_START, OTHER_END);
+  const otherId = setup.session.openObjectId;
+  setup.session.setOpenObject(null);
+  setup.session.setSetting('lineDirection', 'free');
+  return { setup, otherId };
+}
+
+function pointPositions(shape) {
+  return shape.points().map((point) => shape.pointPosition(point.id));
+}
+
+describe('draw tool: a line that touches an object with nothing open', () => {
+  it('goes into the object of the point it starts on, joins that point and opens the object, in one undo step', () => {
+    const setup = drawSetup('box.json', { lineDirection: 'x' });
+    setup.tool.move(event(setup, setup.viewport.toScreen([1, 0, 1]), false));
+    expect(setup.tool.feedback().markers).toEqual([{ position: [1, 0, 1], kind: 'snapped', label: 'point' }]);
+    drag(setup, [1, 0, 1], [2, 0, 1]);
+    expect(setup.doc.scene.objects()).toHaveLength(1);
+    expect(lastEdge(setup.doc).a).toBe(GROUND_POINT);
+    expect(setup.doc.scene.shapeOfObject(BOX_OBJECT).points()).toHaveLength(9);
+    expect(setup.session.openObjectId).toBe(BOX_OBJECT);
+    expect(setup.session.looseLine).toBeNull();
+    setup.doc.undo();
+    expect(setup.doc.canUndo).toBe(false);
+    expect(setup.doc.scene.shapeOfObject(BOX_OBJECT).points()).toHaveLength(8);
+  });
+
+  it('goes into the object of the point it ends on when it starts on nothing', () => {
+    const setup = drawSetup('box.json');
+    const feedback = drag(setup, [2, 0, 1], [1, 0, 1]);
+    expect(feedback.markers.at(-1)).toEqual({ position: [1, 0, 1], kind: 'snapped', label: 'point' });
+    expect(feedback.status).toBe('Line to a point · 1.00 long · joined to a point');
+    expect(setup.doc.scene.objects()).toHaveLength(1);
+    const edge = lastEdge(setup.doc);
+    expect(edge.b).toBe(GROUND_POINT);
+    const box = setup.doc.scene.shapeOfObject(BOX_OBJECT);
+    expect(box.pointPosition(edge.a)).toEqual([2, 0, 1]);
+    expect(setup.session.openObjectId).toBe(BOX_OBJECT);
+  });
+
+  it('goes into the start object when the start and the end are on two objects, with a new point at the end', () => {
+    const { setup, otherId } = withOtherObject();
+    drag(setup, OTHER_START, [1, 0, 1]);
+    expect(setup.doc.scene.objects()).toHaveLength(2);
+    expect(setup.session.openObjectId).toBe(otherId);
+    expect(pointPositions(setup.doc.scene.shapeOfObject(otherId))).toEqual([[...OTHER_START], [...OTHER_END], [1, 0, 1]]);
+    const box = setup.doc.scene.shapeOfObject(BOX_OBJECT);
+    expect(box.points()).toHaveLength(8);
+    expect(box.edges()).toHaveLength(12);
+  });
+
+  it('goes into the box when it starts on the box and ends on the other object', () => {
+    const { setup, otherId } = withOtherObject();
+    drag(setup, [1, 0, 1], OTHER_START);
+    expect(setup.session.openObjectId).toBe(BOX_OBJECT);
+    expect(lastEdge(setup.doc).a).toBe(GROUND_POINT);
+    expect(setup.doc.scene.shapeOfObject(BOX_OBJECT).points()).toHaveLength(9);
+    expect(setup.doc.scene.shapeOfObject(otherId).points()).toHaveLength(2);
+  });
+
+  it('still goes into the open object when it starts on a point of another object', () => {
+    const { setup, otherId } = withOtherObject();
+    setup.session.setOpenObject(otherId);
+    drag(setup, [1, 0, 1], OTHER_START);
+    expect(setup.session.openObjectId).toBe(otherId);
+    expect(pointPositions(setup.doc.scene.shapeOfObject(otherId))).toEqual([[...OTHER_START], [...OTHER_END], [1, 0, 1]]);
+    expect(setup.doc.scene.shapeOfObject(BOX_OBJECT).points()).toHaveLength(8);
+  });
+
+  it('redraws the first line of o4 in the tile "want to join" into o2, with no new object and no new points', () => {
+    const { model } = readShapeFile('bugs/want-to-join.json');
+    const objects = model.objects.filter((object) => object.id !== TILE_DUPLICATE_OBJECT);
+    const shapes = model.shapes.filter((shape) => objects.some((object) => object.shape === shape.id));
+    const setup = drawSetupOn(queryPartsForModel({ ...model, objects, shapes }, TILE_CAMERA, TILE_TARGET), { lineDirection: 'free' });
+    const shape = setup.doc.scene.shapeOfObject(TILE_OBJECT);
+    const pointCount = shape.points().length;
+    drag(setup, shape.pointPosition(TILE_START_POINT), shape.pointPosition(TILE_END_POINT));
+    expect(setup.doc.scene.objects().map((object) => object.id)).toEqual([TILE_OBJECT]);
+    expect(setup.doc.scene.shapeOfObject(TILE_OBJECT).points()).toHaveLength(pointCount);
+    const edge = lastEdge(setup.doc, TILE_OBJECT);
+    expect([edge.a, edge.b]).toEqual([TILE_START_POINT, TILE_END_POINT]);
+    expect(setup.session.openObjectId).toBe(TILE_OBJECT);
   });
 });
