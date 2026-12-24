@@ -3,6 +3,7 @@
 // `segments` and `detail` come in as arguments. Positions are in object space.
 import { Vector3 } from 'three';
 import { curves, strokeNormal } from '../core/curves.js';
+import { closestOnSegment } from '../core/planar.js';
 import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
 import { POINT_DECIMALS, POINT_JOIN_DISTANCE, roundToDecimals } from '../core/tolerances.js';
 import {
@@ -16,6 +17,7 @@ import {
   orientClosedSurfaces,
   reversedLoop,
 } from './faceFinding.js';
+import { closedInByDrawing, closedInByJoin, openLines, removeInsideFaces } from './insideFaces.js';
 import { idNumber } from './scene.js';
 import { faceFields } from './shape.js';
 
@@ -63,7 +65,9 @@ export function drawLine(scene, args) {
     return { objectId: target.objectId, edgeId };
   }
   const edgeId = target.shape.addEdge({ a, b, curve: drawnCurve, segments, smooth });
-  facesForNewEdge(target.shape, edgeId, { detail });
+  const openBefore = openLines(target.shape);
+  const madeFaceIds = facesForNewEdge(target.shape, edgeId, { detail });
+  removeFacesClosedInByDrawing(target.shape, madeFaceIds, openBefore);
   return { objectId: target.objectId, edgeId };
 }
 
@@ -82,6 +86,13 @@ function resolveEnd(shape, end) {
 function isZeroLength(first, second) {
   if (first.pointId !== null && first.pointId === second.pointId) return true;
   return distance(first.position, second.position) < POINT_JOIN_DISTANCE;
+}
+
+// After drawing makes faces, faces that the new faces close inside a solid
+// go, in the same edit (see insideFaces.js).
+function removeFacesClosedInByDrawing(shape, madeFaceIds, openBefore) {
+  if (!madeFaceIds.length) return;
+  removeInsideFaces(shape, { madeFaceIds, closedIn: closedInByDrawing(shape, openBefore) });
 }
 
 // A new object for the first line: its shape takes an id first, then the object.
@@ -296,7 +307,13 @@ export function movePoints(scene, { objectId, moves }) {
 // line use both halves. Returns { pointId } for the new point.
 export function splitLine(scene, { objectId, edgeId, t }) {
   if (!(t > 0 && t < 1)) throw new Error(`a line splits at a t above 0 and below 1, not at ${t}`);
-  const shape = scene.shapeOfObject(objectId);
+  const { pointId } = splitEdge(scene.shapeOfObject(objectId), edgeId, t);
+  return { pointId };
+}
+
+// Splits a line of a shape at t. Returns { pointId, secondId }: the new
+// point and the line that runs from it to the old end b.
+function splitEdge(shape, edgeId, t) {
   const edge = shape.edge(edgeId);
   const a = shape.pointPosition(edge.a);
   const b = shape.pointPosition(edge.b);
@@ -315,7 +332,7 @@ export function splitLine(scene, { objectId, edgeId, t }) {
   for (const faceId of shape.facesUsingEdge(edgeId)) {
     shape.updateFace(faceId, { loops: shape.face(faceId).loops.map((loop) => loop.flatMap(halves)) });
   }
-  return { pointId };
+  return { pointId, secondId };
 }
 
 // ---------------------------------------------------------------------------
@@ -351,7 +368,9 @@ export function boxFromThreeLines(scene, { objectId, pointId, detail = DEFAULT_D
     return shape.addEdge({ a: start, b: end, curve, segments: style.segments, smooth: style.smooth });
   });
   // Faces wait until every line exists, so each face finds all four sides.
-  added.forEach((edgeId) => facesForNewEdge(shape, edgeId, { detail }));
+  const openBefore = openLines(shape);
+  const madeFaceIds = added.flatMap((edgeId) => facesForNewEdge(shape, edgeId, { detail }));
+  removeFacesClosedInByDrawing(shape, madeFaceIds.filter((faceId) => shape.hasFace(faceId)), openBefore);
   return true;
 }
 
@@ -406,29 +425,36 @@ function addOffset(translation, offset) {
 
 // Joins objects into the first one listed. Each other object's points, lines
 // and faces move into its shape, through world space, with new ids. Points
-// that land within POINT_JOIN_DISTANCE of an older point join it. The other
-// objects and their shapes go. Returns { objectId, moved }: for each old
-// object, a map from its old ids to { objectId, id }, or to null for an item
-// that a weld removed.
+// that land within POINT_JOIN_DISTANCE of an older point join it. A point
+// of one object that lands that close to the middle of another object's
+// line splits the line there, and the faces that use the line take the
+// point into their loops. Faces that the join closes inside a solid then go
+// (see insideFaces.js). The other objects and their shapes go. Returns
+// { objectId, moved }: for each old object, a map from its old ids to
+// { objectId, id }, or to null for an item that the join removed.
 export function joinObjects(scene, { objectIds, detail = DEFAULT_DETAIL }) {
   checkCount('detail', detail, DETAIL_LIMIT);
   const [objectId, ...others] = [...new Set(objectIds)];
   checkOwnShapes(scene, [objectId, ...others]);
   const shape = scene.shapeOfObject(objectId);
-  const firstNewId = shape.nextId;
+  const join = createJoinRecord(shape, objectId);
   const copied = new Map();
   for (const otherId of others) {
-    copied.set(otherId, copyInto(scene, otherId, objectId));
+    const ids = copyInto(scene, otherId, objectId);
+    copied.set(otherId, ids);
+    for (const newId of ids.values()) join.owners.set(newId, new Set([otherId]));
     const otherShapeId = scene.object(otherId).shape;
     scene.removeObject(otherId);
     scene.removeShape(otherShapeId);
   }
-  const replaced = weldNewPoints(shape, firstNewId, detail);
+  weldNewPoints(shape, join, detail);
+  splitLinesAtPoints(shape, join, detail);
+  removeFacesClosedInByJoin(shape, join);
   const moved = new Map();
   for (const [otherId, ids] of copied) {
     const follow = (id) => {
-      while (replaced.has(id)) {
-        id = replaced.get(id);
+      while (join.replaced.has(id)) {
+        id = join.replaced.get(id);
         if (id === null) return null;
       }
       return { objectId, id };
@@ -436,6 +462,24 @@ export function joinObjects(scene, { objectIds, detail = DEFAULT_DETAIL }) {
     moved.set(otherId, new Map([...ids].map(([oldId, newId]) => [oldId, follow(newId)])));
   }
   return { objectId, moved };
+}
+
+// What a join keeps track of. `owners` maps each point, line and face id to
+// the objects it came from: a point that a weld joins stands for both.
+// `replaced` maps each removed id to the id that took its place, or to null.
+// Ids from `firstNewId` up are new in the first object's shape.
+function createJoinRecord(shape, objectId) {
+  const owners = new Map();
+  for (const item of [...shape.points(), ...shape.edges(), ...shape.faces()]) owners.set(item.id, new Set([objectId]));
+  const replaced = new Map();
+  const record = (changes) => {
+    changes.forEach((value, key) => {
+      replaced.set(key, value);
+      if (value === null || !owners.has(key)) return;
+      owners.set(value, new Set([...(owners.get(value) ?? []), ...owners.get(key)]));
+    });
+  };
+  return { owners, replaced, record, firstNewId: shape.nextId };
 }
 
 // Join and Separate move items between shapes, which is only safe when each
@@ -478,17 +522,90 @@ function turnedCurve(curve, direction) {
 }
 
 // Joins each point with an id from `firstNewId` up into the closest older
-// point within POINT_JOIN_DISTANCE. Returns what replaced each removed id.
-function weldNewPoints(shape, firstNewId, detail) {
-  const replaced = new Map();
-  const newPoints = shape.points().filter((point) => point.id >= firstNewId);
+// point within POINT_JOIN_DISTANCE.
+function weldNewPoints(shape, join, detail) {
+  const newPoints = shape.points().filter((point) => point.id >= join.firstNewId);
   for (const point of newPoints) {
     if (!shape.hasPoint(point.id)) continue;
     const older = shape.points().filter((other) => other.id < point.id);
     const into = closestWithin(older, point.position);
-    if (into !== null) joinPointsInShape(shape, point.id, into, detail).forEach((value, key) => replaced.set(key, value));
+    if (into !== null) join.record(joinPointsInShape(shape, point.id, into, detail));
   }
-  return replaced;
+}
+
+// Splits each line where a point of another object lands in its middle,
+// closer than POINT_JOIN_DISTANCE. Join treats a point that close to a line
+// the same way as a point that close to another point: as touching. Snapping
+// puts a point on a line to within the 6-decimal rounding, far inside this
+// distance, while a point that the user set apart from a line by eye sits
+// much farther away. The split point and the landed point then join. An
+// older point stays where it is, so the first object's points never move.
+function splitLinesAtPoints(shape, join, detail) {
+  for (const point of shape.points()) {
+    let pointId = point.id;
+    if (!shape.hasPoint(pointId)) continue;
+    for (let hit = lineThrough(shape, pointId, join); hit; hit = lineThrough(shape, pointId, join)) {
+      pointId = splitAtPoint(shape, pointId, hit, join, detail);
+    }
+  }
+}
+
+// The closest line from another object that runs within POINT_JOIN_DISTANCE
+// of the point, away from both its ends, as { edgeId, t }. Null when none.
+function lineThrough(shape, pointId, join) {
+  const position = shape.pointPosition(pointId);
+  const pointOwners = join.owners.get(pointId) ?? new Set();
+  let best = null;
+  for (const edge of shape.edges()) {
+    if (edge.a === pointId || edge.b === pointId || edge.a === edge.b) continue;
+    const lineOwners = join.owners.get(edge.id) ?? new Set();
+    if (![...pointOwners].some((owner) => !lineOwners.has(owner))) continue;
+    const hit = landingOn(shape, edge, position);
+    if (hit && (!best || hit.distance < best.distance)) best = { edgeId: edge.id, ...hit };
+  }
+  return best && { edgeId: best.edgeId, t: best.t };
+}
+
+// Where a position lands on a line's curve, as { t, distance }, when it is
+// within POINT_JOIN_DISTANCE of the curve and of neither end. Else null.
+function landingOn(shape, edge, position) {
+  const a = shape.pointPosition(edge.a);
+  const b = shape.pointPosition(edge.b);
+  if (distance(position, a) < POINT_JOIN_DISTANCE || distance(position, b) < POINT_JOIN_DISTANCE) return null;
+  // A curve stays within its largest side offset of the straight line, so
+  // a point farther than that cannot be on it.
+  const reach = Math.max(0, ...(edge.curve.points ?? []).map(([, side]) => Math.abs(side))) * distance(a, b);
+  if (closestOnSegment(position, a, b).distance >= reach + POINT_JOIN_DISTANCE) return null;
+  const table = curves[edge.curve.type];
+  const t = table.closestT(edge.curve, a, b, position);
+  if (!(t > 0 && t < 1)) return null;
+  const gap = distance(position, table.pointAt(edge.curve, a, b, t));
+  return gap < POINT_JOIN_DISTANCE ? { t, distance: gap } : null;
+}
+
+// Splits the line and joins the split point with the landed point. Returns
+// the id of the point that stays.
+function splitAtPoint(shape, pointId, { edgeId, t }, join, detail) {
+  const lineOwners = join.owners.get(edgeId) ?? new Set();
+  const { pointId: splitId, secondId } = splitEdge(shape, edgeId, t);
+  join.owners.set(splitId, new Set(lineOwners));
+  join.owners.set(secondId, new Set(lineOwners));
+  const keepLanded = pointId < join.firstNewId;
+  const [from, into] = keepLanded ? [splitId, pointId] : [pointId, splitId];
+  join.record(joinPointsInShape(shape, from, into, detail));
+  return into;
+}
+
+// Faces that the join closed inside a solid go. A face the join made, by
+// closing a loop at a weld, has no owner, and it stays.
+function removeFacesClosedInByJoin(shape, join) {
+  const ownerOf = (faceId) => (join.owners.has(faceId) ? [...join.owners.get(faceId)][0] : null);
+  const madeFaceIds = shape
+    .faces()
+    .filter((face) => !join.owners.has(face.id))
+    .map((face) => face.id);
+  const removed = removeInsideFaces(shape, { madeFaceIds, closedIn: closedInByJoin(shape, ownerOf) });
+  removed.forEach((faceId) => join.replaced.set(faceId, null));
 }
 
 // The id of the closest point within POINT_JOIN_DISTANCE, or null. On a tie

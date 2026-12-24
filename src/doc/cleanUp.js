@@ -19,6 +19,13 @@ const SPARE_POINT_LINES = 2;
 // Each round of steps either changes the shape or ends the clean up. The cap
 // stops a loop if two steps ever undo each other's work.
 const MAX_ROUNDS = 100;
+// A point is on a line, for folding a spike or removing a spare point, when
+// it is closer than this many weld distances, and never less than
+// ON_SURFACE_TOLERANCE. Cuts leave slivers a hair wider than the weld
+// distance, because the solid math and the 6-decimal rounding each add a
+// little. Half again the weld distance catches those. With Cut's own small
+// weld distance the limit stays at ON_SURFACE_TOLERANCE, so Cut stays strict.
+const ON_LINE_WELD_SHARE = 1.5;
 
 // Cleans up one object, as one edit. Points closer than `weldDistance` weld
 // into the older point. With `pointIds`, only those points and the lines and
@@ -30,13 +37,16 @@ export function cleanUp(scene, { objectId, weldDistance = POINT_JOIN_DISTANCE, p
   if (pointIds) pointIds.forEach((pointId) => shape.point(pointId));
   const scope = pointIds ? new Set(pointIds) : null;
   const inScope = (pointId) => !scope || scope.has(pointId);
+  // A point this close to a line is on it.
+  const onLineDistance = Math.max(weldDistance * ON_LINE_WELD_SHARE, ON_SURFACE_TOLERANCE);
   // A face this thin has no area. Each step moves points by up to the weld
-  // distance, or by up to ON_SURFACE_TOLERANCE onto a line.
+  // distance, or by up to onLineDistance onto a line.
   const work = {
     shape,
     weldDistance,
     inScope,
-    flatWidth: Math.max(weldDistance, ON_SURFACE_TOLERANCE),
+    onLineDistance,
+    flatWidth: Math.max(weldDistance, onLineDistance),
     linesWithFaces: new Set(shape.edges().filter((edge) => shape.facesUsingEdge(edge.id).length).map((edge) => edge.id)),
     pointsWithLines: new Set(shape.points().filter((point) => shape.edgesAt(point.id).length).map((point) => point.id)),
   };
@@ -221,7 +231,7 @@ function removeSparePoint(work, pointId) {
   const near = otherEnd(keep, pointId);
   const far = otherEnd(drop, pointId);
   if (near === far || !inScope(work, near) || !inScope(work, far)) return false;
-  if (!runsOnInOneLine(shape.pointPosition(near), shape.pointPosition(pointId), shape.pointPosition(far))) return false;
+  if (!runsOnInOneLine(shape.pointPosition(near), shape.pointPosition(pointId), shape.pointPosition(far), work.onLineDistance)) return false;
   const faceIds = shape.facesUsingEdge(keep.id);
   if (!faceIds.length || faceIds.join() !== shape.facesUsingEdge(drop.id).join()) return false;
   if (!faceIds.every((faceId) => usesOnce(shape.face(faceId), keep.id) && usesOnce(shape.face(faceId), drop.id))) return false;
@@ -245,10 +255,10 @@ function removeSparePoint(work, pointId) {
 }
 
 // Whether the middle point sits on the straight line between the other two,
-// between them, with the line not bending there.
-function runsOnInOneLine(start, middle, end) {
+// within `onLineDistance`, between them, with the line not bending there.
+function runsOnInOneLine(start, middle, end, onLineDistance) {
   const closest = closestOnSegment(middle, start, end);
-  if (!(closest.t > 0 && closest.t < 1) || closest.distance > ON_SURFACE_TOLERANCE) return false;
+  if (!(closest.t > 0 && closest.t < 1) || closest.distance > onLineDistance) return false;
   return directionCosine(start, middle, end) >= SAME_DIRECTION_COSINE;
 }
 
@@ -317,7 +327,7 @@ function foldLine(work, faceId, long, tip, at, short) {
   const { shape } = work;
   const other = otherEnd(long, tip);
   const closest = closestOnSegment(shape.pointPosition(at), shape.pointPosition(other), shape.pointPosition(tip));
-  if (!(closest.t > 0 && closest.t < 1) || closest.distance > ON_SURFACE_TOLERANCE) return false;
+  if (!(closest.t > 0 && closest.t < 1) || closest.distance > work.onLineDistance) return false;
   const faceIds = shape.facesUsingEdge(long.id);
   // Another face that already passes through `at` would touch itself there.
   if (faceIds.some((id) => id !== faceId && shape.face(id).loops.some((loop) => shape.loopPoints(loop).includes(at)))) return false;

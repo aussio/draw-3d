@@ -1,6 +1,7 @@
 // Each edit in doc/edits.js, on the test shapes and on shapes built here.
 import { describe, expect, it } from 'vitest';
 import { writeScene } from '../../src/format/sceneFormat.js';
+import { POINT_JOIN_DISTANCE } from '../../src/core/tolerances.js';
 import { createScene } from '../../src/doc/scene.js';
 import {
   boxFromThreeLines,
@@ -25,6 +26,19 @@ const BOX_OBJECT = 'o2';
 const BOX_LINE = 9;
 const BOX_FRONT = 13;
 const BOX_BOTTOM = 26;
+// The box's faces at x = 1 and at x = 0.
+const BOX_RIGHT = 21;
+const BOX_LEFT = 24;
+// The box's top line at x = 1 is line 10, from point 6 (1, 0, 1) to point 7
+// (1, 1, 1). In a copy of the box moved 1 along X, line 12 lies on it.
+const BOX_RIGHT_TOP = 10;
+const BOX_LEFT_TOP = 12;
+const BOX_RIGHT_TOP_ENDS = [6, 7];
+const SPLIT_POSITION = [1, 0.5, 1];
+// A point this far off a line lands on it, and a point this far off stays
+// apart.
+const LANDING_GAP = POINT_JOIN_DISTANCE / 2;
+const APART_GAP = POINT_JOIN_DISTANCE * 2;
 const SQUARE = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
 const GENTLE_STROKE = { type: 'stroke', n: [0, 0, 1], points: [[0.25, 0.04], [0.5, -0.03], [0.75, 0.02]] };
 // Closer than POINT_JOIN_DISTANCE to the origin.
@@ -357,16 +371,69 @@ describe('join objects', () => {
     expect(shape.pointPosition(newCorner.id)).toEqual([3, 0, 1]);
   });
 
-  it('welds points in the same spot and keeps the older line and face', () => {
+  it('welds points in the same spot, keeps the older line, and removes the wall the two boxes share', () => {
     const scene = sceneFromFile('box.json');
     const { objectIds } = insertSceneData(scene, { model: readShapeFile('box.json').model, offset: [1, 0, 0] });
     const { moved } = joinObjects(scene, { objectIds: [BOX_OBJECT, objectIds[0]] });
     const shape = scene.shapeOfObject(BOX_OBJECT);
-    expect([shape.points().length, shape.edges().length, shape.faces().length]).toEqual([12, 20, 11]);
+    // The shared wall is inside the solid now, so the join removes it.
+    expect([shape.points().length, shape.edges().length, shape.faces().length]).toEqual([12, 20, 10]);
+    expect(shape.hasFace(BOX_RIGHT)).toBe(false);
+    expectOutwardClosed(shape, 2);
     const ids = moved.get(objectIds[0]);
     // The second box's corner 1 sits on the first box's corner 2.
     expect(ids.get(1)).toEqual({ objectId: BOX_OBJECT, id: 2 });
     expect(ids.get(7)).not.toBeNull();
+    // The second box's left face doubled the wall, so it is gone too.
+    expect(ids.get(BOX_LEFT)).toBeNull();
+  });
+
+  // Two boxes side by side. The line where they meet is split in one box,
+  // `gap` off the line along X, away from that box.
+  function twoBoxesWithSplit(splitInSecond, gap = 0) {
+    const scene = sceneFromFile('box.json');
+    const { objectIds } = insertSceneData(scene, { model: readShapeFile('box.json').model, offset: [1, 0, 0] });
+    const [objectId, edgeId, side] = splitInSecond ? [objectIds[0], BOX_LEFT_TOP, -1] : [BOX_OBJECT, BOX_RIGHT_TOP, 1];
+    const { pointId } = splitLine(scene, { objectId, edgeId, t: 0.5 });
+    const [x, y, z] = scene.shapeOfObject(objectId).pointPosition(pointId);
+    movePoints(scene, { objectId, moves: [{ pointId, position: [x + side * gap, y, z] }] });
+    const { moved } = joinObjects(scene, { objectIds: [BOX_OBJECT, objectIds[0]] });
+    const shape = scene.shapeOfObject(BOX_OBJECT);
+    const split = splitInSecond ? moved.get(objectIds[0]).get(pointId).id : pointId;
+    return { shape, split };
+  }
+
+  function facesWithPoint(shape, pointId) {
+    return shape.faces().filter((face) => face.loops.some((loop) => shape.loopPoints(loop).includes(pointId)));
+  }
+
+  it('splits the second object\'s line where a point of the first lands on it', () => {
+    const { shape, split } = twoBoxesWithSplit(false);
+    // The first box's point stays, and both top faces run through it.
+    expect(shape.pointPosition(split)).toEqual(SPLIT_POSITION);
+    expect(facesWithPoint(shape, split)).toHaveLength(2);
+    expect(shape.edgesBetween(...BOX_RIGHT_TOP_ENDS)).toEqual([]);
+    expect([shape.points().length, shape.edges().length, shape.faces().length]).toEqual([13, 21, 10]);
+    expectOutwardClosed(shape, 2);
+  });
+
+  it('splits the first object\'s line where a point of the second lands on it', () => {
+    const { shape, split } = twoBoxesWithSplit(true);
+    expect(shape.pointPosition(split)).toEqual(SPLIT_POSITION);
+    expect(facesWithPoint(shape, split)).toHaveLength(2);
+    expect(shape.edgesBetween(...BOX_RIGHT_TOP_ENDS)).toEqual([]);
+    expect([shape.points().length, shape.edges().length, shape.faces().length]).toEqual([13, 21, 10]);
+    expectOutwardClosed(shape, 2);
+  });
+
+  it('splits a line at a point closer than the join distance, and not at one farther away', () => {
+    for (const splitInSecond of [false, true]) {
+      const near = twoBoxesWithSplit(splitInSecond, LANDING_GAP);
+      expect(near.shape.edgesBetween(...BOX_RIGHT_TOP_ENDS)).toEqual([]);
+      expect(facesWithPoint(near.shape, near.split)).toHaveLength(2);
+      const far = twoBoxesWithSplit(splitInSecond, APART_GAP);
+      expect(far.shape.edgesBetween(...BOX_RIGHT_TOP_ENDS)).toHaveLength(1);
+    }
   });
 
   it('turns a stroke normal with its object', () => {
