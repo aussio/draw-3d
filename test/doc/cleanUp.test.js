@@ -16,7 +16,7 @@ const FAR_SIDE = [0.6, 0.8];
 // Twice the surface tolerance: a point this far off a straight line is a
 // real bend.
 const BEND_GAP = ON_SURFACE_TOLERANCE * 2;
-const STROKE = { type: 'stroke', n: [0, 0, 1], points: [[0.5, 0.05]] };
+const STROKE = { type: 'path', n: [0, 0, 1], points: [[0.5, 0.05]] };
 
 // The user's empty cube: a hollow box after many cuts. Its object and the
 // leftovers in it, found by hand in the file.

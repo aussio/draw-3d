@@ -134,7 +134,7 @@ describe('draw tool: the edit', () => {
     const setup = drawSetup('box.json', { lineDirection: 'x', handWobble: 1, strokeSegments: 24, maximumStrokePoints: 5 }, BOX_OBJECT);
     drag(setup, [2, 0, 0], [3, 0, 0], { wobble: WOBBLE_SHARE });
     const edge = lastEdge(setup.doc);
-    expect(edge.curve.type).toBe('stroke');
+    expect(edge.curve.type).toBe('path');
     expect(edge.segments).toBe(24);
     expect(edge.curve.points.length).toBeLessThanOrEqual(5);
   });
@@ -303,7 +303,7 @@ describe('draw tool: on the chosen face', () => {
     const setup = topFaceSetup({ lineDirection: 'free', handWobble: 1 });
     drag(setup, ON_TOP_START, ON_TOP_END, { wobble: WOBBLE_SHARE });
     const edge = lastEdge(setup.doc);
-    expect(edge.curve.type).toBe('stroke');
+    expect(edge.curve.type).toBe('path');
     expect(Math.abs(edge.curve.n[1])).toBe(1);
   });
 });

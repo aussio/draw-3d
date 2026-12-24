@@ -79,7 +79,7 @@ function addBox(shape, { min, max, wobble, turn, faceFields }) {
 function strokeCurve(axis, wobble) {
   const normal = [0, 0, 0];
   normal[(axis + 1) % 3] = 1;
-  return { type: 'stroke', n: normal, points: STROKE_POINTS.map(([t, sign]) => [t, sign * wobble]) };
+  return { type: 'path', n: normal, points: STROKE_POINTS.map(([t, sign]) => [t, sign * wobble]) };
 }
 
 export function turned(position, turn) {

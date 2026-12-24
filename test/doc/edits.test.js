@@ -1,5 +1,6 @@
 // Each edit in doc/edits.js, on the test shapes and on shapes built here.
 import { describe, expect, it } from 'vitest';
+import { curves } from '../../src/core/curves.js';
 import { writeScene } from '../../src/format/sceneFormat.js';
 import { POINT_JOIN_DISTANCE } from '../../src/core/tolerances.js';
 import { createScene } from '../../src/doc/scene.js';
@@ -40,7 +41,7 @@ const SPLIT_POSITION = [1, 0.5, 1];
 const LANDING_GAP = POINT_JOIN_DISTANCE / 2;
 const APART_GAP = POINT_JOIN_DISTANCE * 2;
 const SQUARE = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
-const GENTLE_STROKE = { type: 'stroke', n: [0, 0, 1], points: [[0.25, 0.04], [0.5, -0.03], [0.75, 0.02]] };
+const GENTLE_STROKE = { type: 'path', n: [0, 0, 1], points: [[0.25, 0.04], [0.5, -0.03], [0.75, 0.02]] };
 // Closer than POINT_JOIN_DISTANCE to the origin.
 const NEAR_ORIGIN = [0.00004, 0, 0];
 
@@ -126,7 +127,7 @@ describe('draw line', () => {
     const result = drawLine(scene, { objectId: BOX_OBJECT, start: { pointId: 6 }, end: { pointId: 5 }, curve: GENTLE_STROKE, segments: STROKE_SEGMENTS });
     expect(result.edgeId).toBe(BOX_LINE);
     const edge = shape.edge(BOX_LINE);
-    expect([edge.a, edge.b, edge.segments, edge.curve.type]).toEqual([5, 6, STROKE_SEGMENTS, 'stroke']);
+    expect([edge.a, edge.b, edge.segments, edge.curve.type]).toEqual([5, 6, STROKE_SEGMENTS, 'path']);
     // Drawn from 6 to 5, so the stored curve runs the other way.
     expect(edge.curve.points[0]).toEqual([0.25, -0.02]);
     expect(shape.faces()).toEqual(faces);
@@ -134,7 +135,7 @@ describe('draw line', () => {
 
   it('makes a curve that does not fit its ends straight', () => {
     const scene = createScene();
-    const alongTheLine = { type: 'stroke', n: [1, 0, 0], points: [[0.5, 0.1]] };
+    const alongTheLine = { type: 'path', n: [1, 0, 0], points: [[0.5, 0.1]] };
     const { objectId, edgeId } = drawLine(scene, { start: at([0, 0, 0]), end: at([1, 0, 0]), curve: alongTheLine });
     expect(scene.shapeOfObject(objectId).edge(edgeId).curve).toEqual({ type: 'line' });
   });
@@ -267,13 +268,15 @@ describe('split line', () => {
     expectOutwardClosed(shape, 1);
   });
 
-  it('keeps the wobble on both halves of a stroke', () => {
+  it('keeps the wobble on both halves of a drawn path', () => {
     const scene = createScene();
     const { objectId, edgeId } = drawLine(scene, { start: at([0, 0, 0]), end: at([1, 0, 0]), curve: GENTLE_STROKE, segments: STROKE_SEGMENTS });
     const shape = scene.shapeOfObject(objectId);
-    const { pointId } = splitLine(scene, { objectId, edgeId, t: 0.5 });
+    // t is a share of the drawn length, so the middle corner is near, not at, 0.5.
+    const t = curves.path.closestT(GENTLE_STROKE, [0, 0, 0], [1, 0, 0], [0.5, -0.03, 0]);
+    const { pointId } = splitLine(scene, { objectId, edgeId, t });
     const halves = shape.edgesAt(pointId).map((id) => shape.edge(id));
-    expect(halves.map((edge) => [edge.curve.type, edge.segments])).toEqual([['stroke', STROKE_SEGMENTS], ['stroke', STROKE_SEGMENTS]]);
+    expect(halves.map((edge) => [edge.curve.type, edge.segments])).toEqual([['path', STROKE_SEGMENTS], ['path', STROKE_SEGMENTS]]);
     expect(shape.pointPosition(pointId)[1]).toBeCloseTo(-0.03, POSITION_DIGITS);
   });
 
@@ -315,7 +318,7 @@ describe('box from three lines', () => {
     drawLine(scene, { objectId, start: at([0, 0, 0]), end: at([0, 0, 1]) });
     boxFromThreeLines(scene, { objectId, pointId: 1 });
     const shape = scene.shapeOfObject(objectId);
-    const strokes = shape.edges().filter((edge) => edge.curve.type === 'stroke');
+    const strokes = shape.edges().filter((edge) => edge.curve.type === 'path');
     expect(strokes).toHaveLength(4);
     for (const edge of strokes) expect(edge.curve).toEqual(GENTLE_STROKE);
   });
@@ -442,7 +445,7 @@ describe('join objects', () => {
     const { objectId: second } = drawLine(scene, { start: at([5, 0, 0]), end: at([6, 0, 0]), curve: GENTLE_STROKE });
     scene.updateObject(second, { transform: { rotation: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] } });
     joinObjects(scene, { objectIds: [first, second] });
-    const stroke = scene.shapeOfObject(first).edges().find((edge) => edge.curve.type === 'stroke');
+    const stroke = scene.shapeOfObject(first).edges().find((edge) => edge.curve.type === 'path');
     expect(stroke.curve.n).toEqual([0, -1, 0]);
   });
 });

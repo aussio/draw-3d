@@ -45,7 +45,7 @@ const FRONT_SLOT = [
   { a: [0.4, 0.5, 1], b: [0.6, 0.5, 1] },
   { a: [0.6, 0.5, 1], b: [0.6, -0.5, 1] },
 ];
-const STROKE_CUT = { a: [0.5, -0.5, 1], b: [0.5, 1.5, 1], curve: { type: 'stroke', n: [0, 0, 1], points: [[0.4, 0.05], [0.6, -0.05]] } };
+const STROKE_CUT = { a: [0.5, -0.5, 1], b: [0.5, 1.5, 1], curve: { type: 'path', n: [0, 0, 1], points: [[0.4, 0.05], [0.6, -0.05]] } };
 // Cut lines too short to close any area, or with no length at all.
 const SHORT_OUTLINES = {
   'a triangle smaller than the surface tolerance': [
@@ -210,7 +210,7 @@ describe('cuts with a depth line', () => {
     expect(counts(shapeOf(document))).toEqual([14, 21, 9]);
     expectSoundShape(shapeOf(document));
     // Nine lines stay whole and three are cut short; all twelve keep a wobble.
-    expect(shapeOf(document).edges().filter((edge) => edge.curve.type === 'stroke')).toHaveLength(12);
+    expect(shapeOf(document).edges().filter((edge) => edge.curve.type === 'path')).toHaveLength(12);
   });
 });
 
@@ -218,7 +218,7 @@ describe('what new lines and faces carry', () => {
   it('gives a stroke cut line its wobble on both new lines along it', async () => {
     const document = boxDocument();
     await cutWith(document, cutPlansFor(document), [STROKE_CUT]);
-    const strokes = shapeOf(document).edges().filter((edge) => edge.curve.type === 'stroke');
+    const strokes = shapeOf(document).edges().filter((edge) => edge.curve.type === 'path');
     expect(strokes).toHaveLength(2);
     expect(strokes[0].curve.points).toEqual(strokes[1].curve.points);
     expect(enclosedVolume(shapeOf(document))).toBeCloseTo(0.5, VOLUME_DIGITS);

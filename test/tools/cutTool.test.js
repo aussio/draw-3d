@@ -136,7 +136,7 @@ describe('cut tool: cut lines', () => {
     const setup = cutSetup({ handWobble: 1, lineDirection: 'x' });
     drag(setup, SQUARE[0], SQUARE[1], { wobble: WOBBLE_SHARE });
     const [cutLine] = setup.doc.cuts();
-    expect(cutLine.curve.type).toBe('stroke');
+    expect(cutLine.curve.type).toBe('path');
     expect(Math.abs(cutLine.curve.n[1])).toBe(1);
   });
 
@@ -249,7 +249,7 @@ describe('cut tool: on the chosen face', () => {
     const setup = backFaceSetup({ handWobble: 1 });
     drag(setup, FRONT_FACE_START, FRONT_FACE_END, { wobble: WOBBLE_SHARE });
     const [cutLine] = setup.doc.cuts();
-    expect(cutLine.curve.type).toBe('stroke');
+    expect(cutLine.curve.type).toBe('path');
     expect(Math.abs(cutLine.curve.n[2])).toBe(1);
   });
 });

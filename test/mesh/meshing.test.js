@@ -45,7 +45,7 @@ const APEX = [0.5, 0.5, 1];
 const SPREAD_WIDTH = 3;
 const SPREAD_SEGMENTS = [2, 1, 5, 1];
 const SPREAD_GRID_COLUMNS = 5;
-const BENT_BOTTOM = { type: 'stroke', n: [0, 0, 1], points: [[0.25, -0.25]] };
+const BENT_BOTTOM = { type: 'path', n: [0, 0, 1], points: [[0.25, -0.25]] };
 const EVEN_PIECE_RATIO = 2;
 // Areas of the right triangle with unit legs, and of the pentagon under the
 // patch: a unit square plus a triangle 1 m wide and 0.5 m high.
