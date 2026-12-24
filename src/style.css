@@ -102,6 +102,45 @@ section {
   margin-bottom: 4px;
 }
 
+/* A section title is a button that hides or shows the section (made in
+   src/ui/panel.js). Its arrow points right while the section is closed and
+   down while it is open. */
+button.fold {
+  --fold-arrow-gap: 4px;
+  --fold-arrow-turn: 90deg;
+  display: flex;
+  align-items: center;
+  gap: var(--fold-arrow-gap);
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 0;
+}
+
+button.fold:hover {
+  background: none;
+  color: #2b2925;
+}
+
+/* The empty text after the slash keeps screen readers from reading the
+   arrow; aria-expanded already says whether the section is open. */
+button.fold::before {
+  content: '\25B8';
+  content: '\25B8' / '';
+  display: inline-block;
+  transition: transform 0.12s;
+}
+
+button.fold[aria-expanded='true']::before {
+  transform: rotate(var(--fold-arrow-turn));
+}
+
+button.fold[aria-expanded='false'] {
+  margin-bottom: 0;
+}
+
 /* Option tooltips: every control in the panel has a data-tip text. Hovering
    anywhere on its row shows the text in one shared box (#tip, made in
    src/ui/tooltips.js), placed just to the right of the panel. */

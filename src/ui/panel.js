@@ -1,6 +1,7 @@
 // The panel on the left. It builds its sections from the command table and
 // the settings table, sends each click or change on by name, and shows the
-// current settings again after each change.
+// current settings again after each change. A click on a section's title
+// hides or shows the section, and the panel remembers which ones are closed.
 import { CLEAN_UP_DISTANCE_MAX, CLEAN_UP_DISTANCE_MIN, SETTINGS } from '../core/settings.js';
 import { COMMANDS, keyHint } from './commands.js';
 
@@ -80,14 +81,31 @@ const LAYOUT = Object.freeze([
   { title: 'Tool', items: [{ group: 'tool' }] },
   { title: 'Line direction', items: [{ group: 'lineDirection', exceptSettings: ['showDrawingPlane'] }, { command: 'showDrawingPlane' }] },
   { title: 'Snapping', items: [{ command: 'snapToGrid' }, { setting: 'gridSize', indent: true }, { command: 'snapToPoints' }, { setting: 'snapDistance' }] },
-  { title: 'Shape', items: [{ command: 'showFaces' }, { command: 'boxFromThreeLines' }, { command: 'cleanUpAfterCut' }, { setting: 'handWobble' }] },
-  { title: 'Objects', items: [{ group: 'objects' }, { setting: 'cleanUpDistance' }, { command: 'showOpenings' }] },
+  { title: 'Shape', items: [{ command: 'showFaces' }, { command: 'boxFromThreeLines' }, { setting: 'handWobble' }] },
+  { title: 'Objects', items: [{ group: 'objects' }] },
+  {
+    title: 'Clean up',
+    items: [
+      { group: 'cleanUp', exceptSettings: ['cleanUpAfterCut', 'showOpenings'] },
+      { setting: 'cleanUpDistance' },
+      { command: 'showOpenings' },
+      { command: 'cleanUpAfterCut' },
+    ],
+  },
   { title: 'Line detail', items: [{ setting: 'strokeTolerance' }, { setting: 'maximumStrokePoints' }, { setting: 'strokeSegments' }, { setting: 'patchDetail' }] },
   { title: 'View', items: [{ group: 'view' }] },
   { row: 'history' },
   { row: 'file' },
   { row: 'library' },
 ]);
+
+// The start of the id of each section's contents, which its title button
+// names in aria-controls. The section's place in LAYOUT follows it.
+const SECTION_ID_PREFIX = 'panel-section-';
+// The keys that open or close a section from its focused title. The app's
+// own keys never see them there: Enter saves a library tile and Space turns
+// the view.
+const TOGGLE_KEYS = Object.freeze(['Enter', ' ']);
 
 // Buttons for these line directions carry the axis color.
 const AXIS_CLASSES = Object.freeze({ x: 'ax-x', y: 'ax-y', z: 'ax-z' });
@@ -100,9 +118,14 @@ const SETTING_BY_NAME = new Map(SETTINGS.map((setting) => [setting.name, setting
 //   session    from app/session.js, for the current settings
 //   onCommand  called with a command name when a button is pressed
 //   onSetting  called with (name, value) when a control changes a setting
-export function createPanel({ element, page, session, onCommand, onSetting }) {
+//   prefs      { load(), save(values) } from storage/prefs.js, for the
+//              titles of the closed sections. Without it, every section
+//              starts open and nothing is kept.
+export function createPanel({ element, page, session, onCommand, onSetting, prefs = null }) {
   // Every control, with a function that shows the current settings in it.
   const syncs = [];
+  // The titles of the closed sections.
+  const closed = closedSectionTitles(prefs?.load());
 
   function make(tag, className, text) {
     const made = page.createElement(tag);
@@ -220,14 +243,45 @@ export function createPanel({ element, page, session, onCommand, onSetting }) {
     return settingControl(item);
   }
 
-  function section(entry) {
+  function section(entry, index) {
     if (entry.row) {
       const holder = make('section', 'row');
       holder.append(...COMMANDS.filter((row) => row.group === entry.row).map(commandButton));
       return holder;
     }
     const holder = make('section');
-    holder.append(make('div', 'label', entry.title), ...entry.items.map(sectionItem));
+    const title = make('button', 'label fold', entry.title);
+    title.type = 'button';
+    const body = make('div', 'fold-body');
+    body.id = `${SECTION_ID_PREFIX}${index}`;
+    title.setAttribute('aria-controls', body.id);
+    body.append(...entry.items.map(sectionItem));
+
+    function show(open) {
+      title.setAttribute('aria-expanded', String(open));
+      body.hidden = !open;
+    }
+    function flip() {
+      const open = closed.has(entry.title);
+      if (open) closed.delete(entry.title);
+      else closed.add(entry.title);
+      show(open);
+      prefs?.save({ closed: [...closed] });
+    }
+    title.addEventListener('click', (event) => {
+      flip();
+      // A mouse or pen click lets go of the focus, as the other buttons do.
+      // A click from the keyboard keeps it, so the user can press again.
+      if (event.detail > 0) title.blur();
+    });
+    title.addEventListener('keydown', (keyEvent) => {
+      if (!TOGGLE_KEYS.includes(keyEvent.key)) return;
+      keyEvent.preventDefault();
+      keyEvent.stopPropagation();
+      if (!keyEvent.repeat) flip();
+    });
+    show(!closed.has(entry.title));
+    holder.append(title, body);
     return holder;
   }
 
@@ -241,6 +295,21 @@ export function createPanel({ element, page, session, onCommand, onSetting }) {
   sync();
 
   return { sync };
+}
+
+// The titles of the closed sections from the saved preferences, as a set.
+// Saved values that are not a list leave every section open, and names that
+// are not a section title are dropped.
+export function closedSectionTitles(saved) {
+  const titles = saved?.closed;
+  if (!Array.isArray(titles)) return new Set();
+  const known = panelSectionTitles();
+  return new Set(titles.filter((title) => known.includes(title)));
+}
+
+// The section titles from top to bottom.
+export function panelSectionTitles() {
+  return LAYOUT.filter((entry) => entry.title).map((entry) => entry.title);
 }
 
 // How a slider's position maps to its setting's value. A plain slider's

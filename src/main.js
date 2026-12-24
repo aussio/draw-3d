@@ -43,6 +43,8 @@ import { createDebug } from './debug.js';
 const ORBIT_CURSOR = 'grab';
 // Where the saved preferences keep whether the library column is open.
 const LIBRARY_PREFS_KEY = 'lineCube.library';
+// Where the saved preferences keep which panel sections are closed.
+const PANEL_SECTIONS_PREFS_KEY = 'lineCube.panelSections';
 
 // The tool while the library save frame is up: the pen draws nothing and
 // leaves no marks, and a plain drag turns the view instead.
@@ -145,7 +147,14 @@ const status = createStatus({
   countsElement: page.getElementById('counts'),
 });
 const panelElement = page.getElementById('panel');
-const panel = createPanel({ element: panelElement, page, session, onCommand: run, onSetting: changeSetting });
+const panel = createPanel({
+  element: panelElement,
+  page,
+  session,
+  onCommand: run,
+  onSetting: changeSetting,
+  prefs: createPrefs({ key: PANEL_SECTIONS_PREFS_KEY }),
+});
 createTooltips({ panel: panelElement, page, view });
 // While the pointer is over the Clean up button or the Clean up distance
 // slider, or the slider moves, the scene shows what Clean up would change.
