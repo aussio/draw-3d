@@ -22,8 +22,8 @@ On a computer that is not a Mac, use Ctrl in place of ⌘. Most buttons in the p
 ### Tools
 
 - Draw (D): drag to draw a line. Start on the grid or on a point. End on a point to join the two lines. With a face chosen, lines start and stay on that face.
-- Select (S): tap a point, line or face to select the whole shape. Double-tap an object to open it, so new lines go into it. In the open object, tap a face to choose it: only that face is selected, and Draw and Cut then work on it. Tap empty space to select nothing and close the open object.
-- Move (V): drag a point to move it. The lines and faces that use it bend with it. Drop it on another point to join the two points.
+- Select (S): tap a point, line or face to select the whole shape. Double-tap an object to open it, so new lines go into it. In the open object, a tap selects only the point, line or face under the pen. A face selected on its own is the chosen face, and Draw and Cut then work on it. Hold Shift and tap to add to the selection, or to take out what is selected already. In the open object that adds one point, line or face. Anywhere else it adds the whole shape. Tap empty space to select nothing and close the open object.
+- Move (V): drag a point to move it. The lines and faces that use it bend with it. Drop it on another point to join the two points. In the open object, drag a selected point, line or face to move everything that is selected there together.
 - Cut (C): draw cut lines on the faces of a closed shape. When they close off an area of a face, a pink preview shows the piece that the cut takes out. Lines on another side make the cut smaller. Tap the pink part to cut. With a face chosen, cut lines start and stay on that face, even where another face is nearer the pen. The cut still goes through the whole shape.
 - Erase (E): tap or scrub over lines and points to erase them.
 
@@ -48,7 +48,7 @@ On a computer that is not a Mac, use Ctrl in place of ⌘. Most buttons in the p
 
 ### Objects
 
-- Join (J): join the objects that hold the selection into one object.
+- Join (J): join the objects that hold the selection into one object. To select two objects, tap one with Select, then hold Shift and tap the other.
 - Separate: split the open or selected object into one object for each piece that does not touch the rest.
 - Clean up (K): tidy the open object in one undo step. Points less than 1 mm apart become one point. A point in the middle of a straight line goes, and its two lines become one. Faces with no area and thin spikes go. Clean up never removes a line that you drew across a face, never joins two faces, and leaves curved lines curved.
 - Done and New object, in the bar of the open object: close the open object. After New object, the next line starts a new object.

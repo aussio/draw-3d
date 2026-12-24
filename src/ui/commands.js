@@ -36,7 +36,7 @@ export const COMMANDS = deepFreeze([
     setting: 'tool',
     value: 'select',
     tooltip:
-      'Tap a point, line or face to select the whole shape. Double-tap an object to open it, so new lines go into it. Tap empty space to select nothing and close the open object. Esc selects nothing.',
+      'Tap a point, line or face to select the whole shape. Double-tap an object to open it, so new lines go into it. In the open object, a tap selects only the point, line or face under the pen. Hold Shift and tap to add to the selection or take out of it. Tap empty space to select nothing and close the open object. Esc selects nothing.',
   },
   {
     name: 'moveTool',
@@ -45,7 +45,8 @@ export const COMMANDS = deepFreeze([
     group: 'tool',
     setting: 'tool',
     value: 'move',
-    tooltip: 'Drag a point to move it. Lines and faces that use the point bend with it. Drop it on another point to join the two points.',
+    tooltip:
+      'Drag a point to move it. Lines and faces that use the point bend with it. Drop it on another point to join the two points. In the open object, drag a selected point, line or face to move all of the selection together.',
   },
   {
     name: 'cutTool',
