@@ -81,7 +81,7 @@ const LAYOUT = Object.freeze([
   { title: 'Line direction', items: [{ group: 'lineDirection', exceptSettings: ['showDrawingPlane'] }, { command: 'showDrawingPlane' }] },
   { title: 'Snapping', items: [{ command: 'snapToGrid' }, { setting: 'gridSize', indent: true }, { command: 'snapToPoints' }, { setting: 'snapDistance' }] },
   { title: 'Shape', items: [{ command: 'showFaces' }, { command: 'boxFromThreeLines' }, { command: 'cleanUpAfterCut' }, { setting: 'handWobble' }] },
-  { title: 'Objects', items: [{ group: 'objects' }, { setting: 'cleanUpDistance' }] },
+  { title: 'Objects', items: [{ group: 'objects' }, { setting: 'cleanUpDistance' }, { command: 'showOpenings' }] },
   { title: 'Line detail', items: [{ setting: 'strokeTolerance' }, { setting: 'maximumStrokePoints' }, { setting: 'strokeSegments' }, { setting: 'patchDetail' }] },
   { title: 'View', items: [{ group: 'view' }] },
   { row: 'history' },

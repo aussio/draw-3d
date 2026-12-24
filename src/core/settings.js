@@ -35,6 +35,9 @@ export const SETTINGS = deepFreeze([
   // Meters: the Clean up button and its key join points closer than this.
   // Cut's own clean up keeps its small distance.
   { name: 'cleanUpDistance', default: CLEAN_UP_DISTANCE_DEFAULT, type: 'number', range: [CLEAN_UP_DISTANCE_MIN, CLEAN_UP_DISTANCE_MAX] },
+  // Draw the lines with 1 face (openings) and with 3 or more faces (extra
+  // faces) in their own colors, and count them in the status line.
+  { name: 'showOpenings', default: false, type: 'boolean' },
   // How much of the pen's wobble a new line keeps: 0 is straight, 1 is as drawn.
   { name: 'handWobble', default: 1, type: 'number', range: [0, 2] },
   // A fraction of the line length. Stroke fit keeps every pen point within it.

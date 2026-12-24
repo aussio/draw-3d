@@ -1,7 +1,7 @@
 // The command table: every button and key as plain data, and the panel's
 // place for every setting.
 import { describe, expect, it } from 'vitest';
-import { SETTINGS, checkSettings } from '../../src/core/settings.js';
+import { SETTINGS, checkSettings, defaultSettings } from '../../src/core/settings.js';
 import { COMMANDS, command, findCommand, keyHint, keysOf, settingValueAfter } from '../../src/ui/commands.js';
 import { panelSettingNames } from '../../src/ui/panel.js';
 
@@ -37,6 +37,16 @@ describe('command table', () => {
   it('has K for Clean up', () => {
     expect(findCommand(press('k')).name).toBe('cleanUp');
     expect(command('cleanUpAfterCut').setting).toBe('cleanUpAfterCut');
+  });
+
+  it('has O for Show openings, a switch that starts off', () => {
+    expect(findCommand(press('o')).name).toBe('showOpenings');
+    expect(findCommand(press('o', { metaKey: true })).name).toBe('openFile');
+    expect(command('showOpenings').setting).toBe('showOpenings');
+    expect(command('showOpenings').value).toBeUndefined();
+    expect(defaultSettings().showOpenings).toBe(false);
+    expect(settingValueAfter(command('showOpenings'), false)).toBe(true);
+    expect(panelSettingNames()).toContain('showOpenings');
   });
 
   it('has Delete and Backspace for Delete, which never runs while the user types', () => {
