@@ -1,15 +1,20 @@
 // The Cut tool: where a cut line may start, the cut line a drag adds, the
 // tap on a cut plan that cuts, and Escape that removes the cut lines.
 import { describe, expect, it } from 'vitest';
+import { createDocument } from '../../src/app/document.js';
 import { createSession } from '../../src/app/session.js';
 import { createCutPlans } from '../../src/cut/cutPlans.js';
 import { toolEvent } from '../../src/input/pointer.js';
 import { createPrefs } from '../../src/storage/prefs.js';
 import { createCutTool } from '../../src/tools/cutTool.js';
 import { sceneCounts } from '../../src/ui/status.js';
+import { createMeshCache } from '../../src/mesh/meshCache.js';
+import { createPicking } from '../../src/query/picking.js';
+import { createSnapping } from '../../src/query/snapping.js';
 import { memoryStorage } from '../app/fakes.js';
 import { loadManifold } from '../cut/cutHelpers.js';
-import { queryParts } from '../query/viewHelpers.js';
+import { readShapeFile } from '../doc/shapeChecks.js';
+import { queryParts, viewportLookingAt } from '../query/viewHelpers.js';
 
 const CAMERA = [3, 4, 5];
 const TARGET = [0.5, 0.5, 0.5];
@@ -163,5 +168,105 @@ describe('cut tool: cutting', () => {
     drag(setup, SQUARE[0], SQUARE[1]);
     await setup.cutPlans.find();
     expect(hover(setup, SQUARE_MIDDLE).status).toBe('Cut needs a closed shape: every side needs a face.');
+  });
+});
+
+// The box's back face, z = 0, faces away from the camera. The front face
+// z = 1 is nearer the pen everywhere the back face shows through.
+// Spots on the front face, away from the box's hidden lines on screen.
+const FRONT_FACE_START = Object.freeze([0.6, 0.25, 1]);
+const FRONT_FACE_END = Object.freeze([0.85, 0.25, 1]);
+const BACK_FACE_DEPTH = 0;
+
+// The box open, with its back face chosen.
+function backFaceSetup(settingChanges = {}) {
+  const setup = cutSetup({ lineDirection: 'free', ...settingChanges });
+  const shape = setup.doc.scene.shapeOfObject('o2');
+  const backFace = shape.faces().find((face) => shape.face(face.id).loops[0].every((entry) => {
+    const edge = shape.edge(Math.abs(entry));
+    return shape.pointPosition(edge.a)[2] === BACK_FACE_DEPTH && shape.pointPosition(edge.b)[2] === BACK_FACE_DEPTH;
+  }));
+  setup.session.setOpenObject('o2');
+  setup.session.setSelection([{ objectId: 'o2', kind: 'face', id: backFace.id }]);
+  return setup;
+}
+
+describe('cut tool: on the chosen face', () => {
+  it('says so in the status while no cut line is drawn', () => {
+    expect(backFaceSetup().tool.feedback().status).toBe('On the chosen face');
+  });
+
+  it('starts and ends on the chosen face when another face is nearer the pen', () => {
+    const plain = cutSetup({ lineDirection: 'free' });
+    drag(plain, FRONT_FACE_START, FRONT_FACE_END);
+    expect(plain.doc.cuts()[0].a[2]).toBe(1);
+
+    const setup = backFaceSetup();
+    drag(setup, FRONT_FACE_START, FRONT_FACE_END);
+    const [cutLine] = setup.doc.cuts();
+    expect(cutLine.a[2]).toBe(BACK_FACE_DEPTH);
+    expect(cutLine.b[2]).toBe(BACK_FACE_DEPTH);
+  });
+
+  it('keeps a hand-drawn wobble on the chosen face', () => {
+    const setup = backFaceSetup({ handWobble: 1 });
+    drag(setup, FRONT_FACE_START, FRONT_FACE_END, { wobble: WOBBLE_SHARE });
+    const [cutLine] = setup.doc.cuts();
+    expect(cutLine.curve.type).toBe('stroke');
+    expect(Math.abs(cutLine.curve.n[2])).toBe(1);
+  });
+});
+
+// A user's file from a bug report: four cut lines draw a U on the front of
+// a box with wobbly lines. The front face bends, and the removed piece is
+// flat, so it sits a few millimeters behind the drawn face.
+const CUT_DID_NOT_WORK_FILE = 'bugs/cut-did-not-work.json';
+const CUT_DID_NOT_WORK_OBJECT = 'o2';
+const CUT_DID_NOT_WORK_FRONT_FACE = 22;
+// Spots inside the U, on the cut lines' plane, where a tap found no plan
+// before the fix.
+const INSIDE_THE_U = Object.freeze([
+  [0.4, 0.2, 1.490264],
+  [0.6, 0.4, 1.490264],
+  [0.5, 0.7, 1.490264],
+  [0.45, 1, 1.490264],
+]);
+
+// The bug file as the user saw it: its model, its cut lines and its camera.
+async function bugFileSetup() {
+  const { model, view } = readShapeFile(CUT_DID_NOT_WORK_FILE);
+  const doc = createDocument({ model, cuts: view.cuts });
+  const meshCache = createMeshCache({ shapeVersion: doc.shapeVersion });
+  const viewport = viewportLookingAt(view.camera.position, view.camera.target);
+  const picking = createPicking({ document: doc, meshCache, viewport });
+  const snapping = createSnapping({ picking, viewport });
+  const session = createSession({ prefs: createPrefs({ openStorage: () => memoryStorage() }), document: doc });
+  const cutPlans = createCutPlans({ doc, loadManifold });
+  const tool = createCutTool({ document: doc, session, viewport, picking, snapping, cutPlans });
+  await cutPlans.find();
+  return { doc, viewport, picking, session, cutPlans, tool };
+}
+
+describe('cut tool: the tap on a bent face', () => {
+  it('finds the plan everywhere inside the U of cut-did-not-work.json', async () => {
+    const setup = await bugFileSetup();
+    const [plan] = setup.cutPlans.current().plans;
+    expect(plan.outlineFaceIds).toEqual([CUT_DID_NOT_WORK_FRONT_FACE]);
+    for (const spot of INSIDE_THE_U) {
+      // The drawn front face is nearer the pen than the removed piece.
+      const screen = setup.viewport.toScreen(spot);
+      expect(setup.picking.faceAt(screen).tag.id).toBe(CUT_DID_NOT_WORK_FRONT_FACE);
+      expect(hover(setup, spot).highlight).toEqual([plan]);
+    }
+  });
+
+  it('finds it with the front face chosen too, and cuts on a tap', async () => {
+    const setup = await bugFileSetup();
+    setup.session.setOpenObject(CUT_DID_NOT_WORK_OBJECT);
+    setup.session.setSelection([{ objectId: CUT_DID_NOT_WORK_OBJECT, kind: 'face', id: CUT_DID_NOT_WORK_FRONT_FACE }]);
+    for (const spot of INSIDE_THE_U) expect(hover(setup, spot).highlight).toHaveLength(1);
+    tap(setup, INSIDE_THE_U[0]);
+    expect(setup.doc.status.message).toBe('Cut it out. Undo puts it back.');
+    expect(setup.doc.cuts()).toEqual([]);
   });
 });

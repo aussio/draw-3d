@@ -3,11 +3,13 @@
 // Every line goes into the open object, and its ends join only points of
 // that object. Other objects are solid: a line can start on, end on and line
 // up with their points, but never joins them. With no object open, the line
-// makes a new object, which then opens.
+// makes a new object, which then opens. With a face chosen, lines start and
+// stay on that face's plane in place of the ground.
 import { curves } from '../core/curves.js';
 import { strokeFromWorldPoints } from '../core/strokeFit.js';
 import { createScene } from '../doc/scene.js';
 import { boxFromThreeLines, drawLine } from '../doc/edits.js';
+import { chosenFacePlane } from './facePlanes.js';
 import { createLineDrag } from './lineDrag.js';
 import { dragStatus, goesToPoint, joinsOnly, snapMarkers } from './snapFeedback.js';
 
@@ -18,6 +20,7 @@ const STRAIGHT_SEGMENTS = 1;
 
 const DRAW_LABEL = 'Draw line';
 const BOX_LABEL = 'Finished the box from three lines';
+const CHOSEN_FACE_STATUS = 'On the chosen face';
 
 const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [], highlight: [], status: '', cursor: 'crosshair' });
 
@@ -31,22 +34,25 @@ export function createDrawTool({ document, session, viewport, snapping }) {
   // The settings of the last event, for the feedback.
   let settings = session.settings;
 
-  function snapStart(event) {
-    return snapping.snap(event.screen, { settings: event.settings, guide: GROUND, noSnap: event.keys.shift, preferObjectId: session.openObjectId });
+  // The start snaps on the chosen face's plane, or on the ground.
+  function snapStart(event, facePlane) {
+    const guide = facePlane ? { origin: facePlane.origin, normal: facePlane.normal } : GROUND;
+    return snapping.snap(event.screen, { settings: event.settings, guide, noSnap: event.keys.shift, preferObjectId: session.openObjectId, onPlane: facePlane });
   }
 
   function down(event) {
     settings = event.settings;
     if (drag) return;
-    const start = snapStart(event);
+    const facePlane = chosenFacePlane(document.scene, session);
+    const start = snapStart(event, facePlane);
     hover = start;
-    if (start) drag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: { preferObjectId: session.openObjectId } });
+    if (start) drag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: { preferObjectId: session.openObjectId }, facePlane });
   }
 
   function move(event) {
     settings = event.settings;
     if (drag) drag.move(event);
-    else hover = snapStart(event);
+    else hover = snapStart(event, chosenFacePlane(document.scene, session));
   }
 
   function up(event) {
@@ -121,8 +127,9 @@ export function createDrawTool({ document, session, viewport, snapping }) {
   }
 
   // The stroke from the pen path, fitted in object space, or a straight line.
+  // On a chosen face the wobble lies on the face.
   function lineCurve(finished, lineSettings, space, a, b) {
-    const path = finished.strokePath(lineSettings.handWobble);
+    const path = finished.strokePath(lineSettings.handWobble, finished.facePlane?.normal ?? null);
     if (!path) return { type: 'line' };
     const toObject = (position) => (space ? space.toObject(position) : position);
     const normal = space ? space.directionToObject(path.normal) : path.normal;
@@ -151,8 +158,9 @@ export function createDrawTool({ document, session, viewport, snapping }) {
   function feedback() {
     if (drag?.end) return dragFeedback(drag);
     const shown = drag ? drag.start : hover;
-    if (!shown) return EMPTY_FEEDBACK;
-    return { ...EMPTY_FEEDBACK, markers: snapMarkers(shown, joins()) };
+    const status = session.chosenFace ? CHOSEN_FACE_STATUS : '';
+    if (!shown) return { ...EMPTY_FEEDBACK, status };
+    return { ...EMPTY_FEEDBACK, markers: snapMarkers(shown, joins()), status };
   }
 
   // For the snap labels: the line joins only points of the open object.

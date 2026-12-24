@@ -231,3 +231,71 @@ describe('draw tool: the "Make new object" button', () => {
     expect(setup.session.looseLine).toBeNull();
   });
 });
+
+// The middle of the box's top face, y = 1, and spots on it.
+const TOP_FACE_MIDDLE = Object.freeze([0.5, 1, 0.5]);
+const TOP_FACE_HEIGHT = 1;
+const ON_TOP_START = Object.freeze([0.25, 1, 0.25]);
+const ON_TOP_END = Object.freeze([0.75, 1, 0.75]);
+// Box point 7 sits at (1, 1, 1), a corner of the top face.
+const TOP_CORNER = Object.freeze([1, 1, 1]);
+const TOP_CORNER_POINT = 7;
+const POSITION_DIGITS = 6;
+
+// The box open, with its top face chosen.
+function topFaceSetup(settingChanges = {}) {
+  const setup = drawSetup('box.json', { snapToGrid: false, ...settingChanges }, BOX_OBJECT);
+  setup.session.setSelection([setup.picking.faceAt(setup.viewport.toScreen(TOP_FACE_MIDDLE)).tag]);
+  return setup;
+}
+
+function lastLineEnds(setup) {
+  const shape = setup.doc.scene.shapeOfObject(BOX_OBJECT);
+  const edge = shape.edge(lastEdge(setup.doc).id);
+  return [shape.pointPosition(edge.a), shape.pointPosition(edge.b)];
+}
+
+describe('draw tool: on the chosen face', () => {
+  it('says so in the status while no line is drawn', () => {
+    const setup = topFaceSetup();
+    expect(setup.tool.feedback().status).toBe('On the chosen face');
+  });
+
+  it('puts both ends of the line on the face plane, in the open object', () => {
+    const setup = topFaceSetup({ lineDirection: 'free' });
+    drag(setup, ON_TOP_START, ON_TOP_END);
+    for (const end of lastLineEnds(setup)) expect(end[1]).toBeCloseTo(TOP_FACE_HEIGHT, POSITION_DIGITS);
+    const [start, end] = lastLineEnds(setup);
+    expect(start[0]).toBeCloseTo(ON_TOP_START[0], POSITION_DIGITS);
+    expect(end[2]).toBeCloseTo(ON_TOP_END[2], POSITION_DIGITS);
+    expect(setup.doc.scene.objects()).toHaveLength(1);
+  });
+
+  it('keeps an axis that lies on the face, and makes a line free when its axis leaves the face', () => {
+    const alongX = topFaceSetup({ lineDirection: 'x' });
+    expect(drag(alongX, ON_TOP_START, ON_TOP_END).status).toMatch(/^Line along X/);
+    const xEnd = lastLineEnds(alongX)[1];
+    expect([xEnd[1], xEnd[2]]).toEqual([TOP_FACE_HEIGHT, ON_TOP_START[2]]);
+    const alongY = topFaceSetup({ lineDirection: 'y' });
+    expect(drag(alongY, ON_TOP_START, ON_TOP_END).status).toMatch(/^Line freely/);
+    expect(lastLineEnds(alongY)[1][1]).toBeCloseTo(TOP_FACE_HEIGHT, POSITION_DIGITS);
+  });
+
+  it('joins a point on the face, and no point off it can pull the end away', () => {
+    const setup = topFaceSetup({ lineDirection: 'free' });
+    drag(setup, ON_TOP_START, TOP_CORNER);
+    expect(lastEdge(setup.doc).b).toBe(TOP_CORNER_POINT);
+    // On screen, ground point 6 at (1, 0, 1) is under the pen, but it is off the face.
+    const feedback = drag(setup, ON_TOP_START, [1, 0, 1]);
+    expect(feedback.markers.at(-1).kind).toBe('free');
+    expect(lastLineEnds(setup)[1][1]).toBeCloseTo(TOP_FACE_HEIGHT, POSITION_DIGITS);
+  });
+
+  it('keeps a hand-drawn wobble on the face', () => {
+    const setup = topFaceSetup({ lineDirection: 'free', handWobble: 1 });
+    drag(setup, ON_TOP_START, ON_TOP_END, { wobble: WOBBLE_SHARE });
+    const edge = lastEdge(setup.doc);
+    expect(edge.curve.type).toBe('stroke');
+    expect(Math.abs(edge.curve.n[1])).toBe(1);
+  });
+});

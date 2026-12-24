@@ -194,3 +194,38 @@ describe('the loose line', () => {
     expect(session.looseLine).toBeNull();
   });
 });
+
+describe('the chosen face', () => {
+  const frontFaceTag = { objectId: BOX_OBJECT, kind: 'face', id: FRONT_FACE };
+
+  it('is the one selected face of the open object', () => {
+    const { session } = setUp();
+    session.setOpenObject(BOX_OBJECT);
+    session.setSelection([frontFaceTag]);
+    expect(session.chosenFace).toEqual({ objectId: BOX_OBJECT, faceId: FRONT_FACE });
+  });
+
+  it('is null with no object open, or with any other selection', () => {
+    const { session } = setUp();
+    session.setSelection([frontFaceTag]);
+    expect(session.chosenFace).toBeNull();
+    session.setOpenObject(BOX_OBJECT);
+    session.setSelection([]);
+    expect(session.chosenFace).toBeNull();
+    session.setSelection([{ objectId: BOX_OBJECT, kind: 'point', id: BOX_POINT }]);
+    expect(session.chosenFace).toBeNull();
+    session.setSelection([frontFaceTag, { objectId: BOX_OBJECT, kind: 'edge', id: BOX_LINE }]);
+    expect(session.chosenFace).toBeNull();
+  });
+
+  it('goes when the object closes or the face is erased', () => {
+    const { document, session } = setUp();
+    session.setOpenObject(BOX_OBJECT);
+    session.setSelection([frontFaceTag]);
+    session.setOpenObject(null);
+    expect(session.chosenFace).toBeNull();
+    session.setOpenObject(BOX_OBJECT);
+    document.edit('Erase', (scene) => erase(scene, { objectId: BOX_OBJECT, pointIds: [BOX_POINT] }));
+    expect(session.chosenFace).toBeNull();
+  });
+});

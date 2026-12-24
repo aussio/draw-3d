@@ -43,6 +43,9 @@ export function createSnapping({ picking, viewport }) {
   //                cannot pull
   //   preferObjectId  where points of several objects share one spot, the
   //                point of this object wins, such as the open object's
+  //   onPlane      a plane { origin, normal, reach } that the guide lies on,
+  //                such as the chosen face's. Only points and lines within
+  //                `reach` meters of it can pull, so the position stays on it.
   // Returns { position, snap, point, edge, alignedWith, near }, or null when
   // the guide cannot be reached from this screen position:
   //   snap         'point', 'line', 'align', 'grid' or null
@@ -63,10 +66,10 @@ export function createSnapping({ picking, viewport }) {
 
   // What every rule reads, worked out once per call.
   function rulesFor(screen, options) {
-    const { settings, noSnap = false, from = null, exclude = [], extraPoints = [], lines = false, stayOnGuide = false, preferObjectId = null } = options;
+    const { settings, noSnap = false, from = null, exclude = [], extraPoints = [], lines = false, stayOnGuide = false, preferObjectId = null, onPlane = null } = options;
     const reach = settings.snapDistance;
     const candidates = noSnap ? [] : targetPoints(exclude, extraPoints, from);
-    return { screen, options, settings, noSnap, from, exclude, lines, stayOnGuide, preferObjectId, reach, candidates, near: null };
+    return { screen, options, settings, noSnap, from, exclude, lines, stayOnGuide, preferObjectId, onPlane, reach, candidates, near: null };
   }
 
   // Every point that can pull or line up: the scene's points and the extra
@@ -86,12 +89,14 @@ export function createSnapping({ picking, viewport }) {
 
   // --- rule 1: grab a point -----------------------------------------------------
 
-  // A point within reach pulls the position off the guide onto itself.
+  // A point within reach pulls the position off the guide onto itself. With
+  // `onPlane`, only points on that plane can pull.
   function grabPoint(rules) {
     if (rules.noSnap || rules.stayOnGuide || !rules.settings.snapToPoints) return null;
     const reach = rules.reach * POINT_REACH_FACTOR;
     let best = null;
     for (const point of rules.candidates) {
+      if (!isOnPlane(point.position, rules.onPlane)) continue;
       const onScreen = viewport.toScreen(point.position);
       if (!onScreen) continue;
       const pixels = screenDistance(onScreen, rules.screen);
@@ -150,7 +155,7 @@ export function createSnapping({ picking, viewport }) {
     if (!hit) return null;
     const guide = rules.options.guide;
     const spot = guide.direction ? crossingWithAxis(hit, guide) : hit;
-    if (!spot) return null;
+    if (!spot || !isOnPlane(spot.position, rules.onPlane)) return null;
     if (rules.from && distance(spot.position, rules.from) < POINT_JOIN_DISTANCE) return null;
     const onScreen = viewport.toScreen(spot.position);
     if (!onScreen) return null;
@@ -257,10 +262,23 @@ function closestAlongLine(start, direction, otherStart, otherDirection) {
 
 // The grid spot nearest a position on the guide. The guide's own axis (an
 // axis guide) or the plane's normal axis (a plane guide) decides which
-// coordinates round.
+// coordinates round. On a slanted plane the rounding moves the spot off the
+// plane, so the normal axis slides it back on.
 function gridSpot(position, guide, gridSize) {
   const roundAxes = guide.direction ? [mainAxis(guide.direction)] : [0, 1, 2].filter((axis) => axis !== mainAxis(guide.normal));
-  return position.map((value, axis) => (roundAxes.includes(axis) ? Math.round(value / gridSize) * gridSize : value));
+  const spot = position.map((value, axis) => (roundAxes.includes(axis) ? Math.round(value / gridSize) * gridSize : value));
+  if (guide.direction) return spot;
+  const normal = new Vector3(...guide.normal);
+  const slideAxis = mainAxis(guide.normal);
+  spot[slideAxis] += new Vector3(...guide.origin).sub(new Vector3(...spot)).dot(normal) / guide.normal[slideAxis];
+  return spot;
+}
+
+// Whether a position is within the plane's reach, or there is no plane.
+function isOnPlane(position, plane) {
+  if (!plane) return true;
+  const offset = new Vector3(...position).sub(new Vector3(...plane.origin));
+  return Math.abs(offset.dot(new Vector3(...plane.normal).normalize())) <= plane.reach;
 }
 
 // The axis a direction runs closest to: 0 for X, 1 for Y, 2 for Z.

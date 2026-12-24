@@ -127,3 +127,38 @@ describe('select tool: the open object', () => {
     expect(setup.session.openObjectId).toBe('o2');
   });
 });
+
+describe('select tool: a face of the open object', () => {
+  it('selects only the tapped face, which becomes the chosen face', () => {
+    const setup = toolSetup('box.json', createSelectTool);
+    setup.session.setOpenObject('o2');
+    tapAt(setup, FRONT_FACE_MIDDLE);
+    const frontFace = setup.picking.faceAt(setup.viewport.toScreen(FRONT_FACE_MIDDLE)).tag;
+    expect(setup.session.selection).toEqual([frontFace]);
+    expect(setup.session.chosenFace).toEqual({ objectId: 'o2', faceId: frontFace.id });
+  });
+
+  it('still selects the whole piece from a point or a line of the open object', () => {
+    const setup = toolSetup('box.json', createSelectTool);
+    setup.session.setOpenObject('o2');
+    tapAt(setup, [1, 1, 1]);
+    expect(kindsOf(setup.session.selection)).toEqual({ point: 8, edge: 12, face: 6 });
+    expect(setup.session.chosenFace).toBeNull();
+  });
+
+  it('still selects the whole piece from a face of an object that is not open', () => {
+    const setup = toolSetup('box.json', createSelectTool);
+    const other = setup.doc.edit('Draw a line', (scene) => drawLine(scene, { objectId: null, start: { position: [3, 0, 0] }, end: { position: [4, 0, 0] } }));
+    setup.session.setOpenObject(other.objectId);
+    tapAt(setup, FRONT_FACE_MIDDLE);
+    expect(kindsOf(setup.session.selection)).toEqual({ point: 8, edge: 12, face: 6 });
+    expect(setup.session.chosenFace).toBeNull();
+  });
+
+  it('still opens an object on a double-tap on a face', () => {
+    const setup = toolSetup('box.json', createSelectTool);
+    tapAtTime(setup, FRONT_FACE_MIDDLE, 0);
+    tapAtTime(setup, FRONT_FACE_MIDDLE, QUICK_MILLISECONDS);
+    expect(setup.session.openObjectId).toBe('o2');
+  });
+});

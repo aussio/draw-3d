@@ -1,6 +1,6 @@
 // The Select tool: tap a point, line or face to select the whole connected
-// shape it belongs to. A double-tap on an object opens it, so new lines go
-// into it. A tap on nothing empties the selection and closes the open
+// shape it belongs to. In the open object, a tap on a face selects only that
+// face. A double-tap on an object opens it, so new lines go into it. A tap on nothing empties the selection and closes the open
 // object. The selection and the open object live in the session, so they
 // are not part of undo.
 
@@ -38,7 +38,13 @@ export function createSelectTool({ document, session, picking }) {
       return;
     }
     lastTap = { objectId, screen: event.screen, time: event.time };
-    session.setSelection(pieceTags(hit.tag));
+    session.setSelection(isOpenFace(hit.tag) ? [hit.tag] : pieceTags(hit.tag));
+  }
+
+  // Inside the open object a face is picked on its own, so it can be the
+  // chosen face that Draw and Cut work on.
+  function isOpenFace({ objectId, kind }) {
+    return kind === 'face' && objectId === session.openObjectId;
   }
 
   function isDoubleTap(objectId, event) {
