@@ -53,11 +53,29 @@ export function createLibraryDB({ databases = globalThis.indexedDB, name = DATAB
     return (await run(READ_ONLY, (store) => store.get(id))) ?? null;
   }
 
+  // Gives the tile with this id a new name and returns the renamed tile. It
+  // reads the tile and writes it back in one step, so its id, picture, date
+  // and file stay as they are. Fails if no tile has this id.
+  async function rename(id, name) {
+    let renamed = null;
+    await run(READ_WRITE, (store) => {
+      const reading = store.get(id);
+      reading.onsuccess = () => {
+        if (!reading.result) return;
+        renamed = { ...reading.result, name };
+        store.put(renamed);
+      };
+      return reading;
+    });
+    if (!renamed) throw new Error('that shape is no longer in the library');
+    return renamed;
+  }
+
   async function deleteTile(id) {
     await run(READ_WRITE, (store) => store.delete(id));
   }
 
-  return { list, save, get, delete: deleteTile };
+  return { list, save, get, rename, delete: deleteTile };
 }
 
 function openDatabase(databases, name) {

@@ -82,6 +82,7 @@ Click a section title in the panel, such as Snapping or Clean up, to hide or sho
 - Drop a file anywhere on the window to add its objects to the scene.
 - Save to library (⌘S) shows a square frame for the picture. Set up the view, type a name, and press Enter to save, or Esc to cancel.
 - The library column on the right holds the saved shapes. You can search them by name and delete them. Tap a shape to add it to the scene as its own object.
+- To rename a shape, press the pencil button on its tile, type the new name, and press Enter or click somewhere else. Esc keeps the old name. A name cannot be empty, and two shapes may have the same name.
 
 ### Panel settings
 

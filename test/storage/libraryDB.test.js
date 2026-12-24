@@ -1,5 +1,5 @@
 // The library database, on fake-indexeddb: tiles in and out, newest first,
-// and the upgrade that drops the old app's tiles.
+// renaming, and the upgrade that drops the old app's tiles.
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import { createLibraryDB } from '../../src/storage/libraryDB.js';
@@ -35,6 +35,25 @@ describe('libraryDB', () => {
     await library.delete(older.id);
     expect(await library.get(older.id)).toBeNull();
     expect(await library.list()).toEqual([newer]);
+  });
+
+  it('renames one tile and keeps its id, picture, date and file', async () => {
+    const library = createLibraryDB({ databases: new IDBFactory() });
+    const chair = await library.save(tile('chair', '2026-12-20T10:00:00.000Z'));
+    const table = await library.save(tile('table', '2026-12-22T10:00:00.000Z'));
+    const renamed = await library.rename(chair.id, 'armchair');
+    expect(renamed).toEqual({ ...chair, name: 'armchair' });
+    expect(await library.get(chair.id)).toEqual({ ...chair, name: 'armchair' });
+    expect(await library.get(table.id)).toEqual(table);
+    expect((await library.list()).map((item) => item.name)).toEqual(['table', 'armchair']);
+  });
+
+  it('renaming a tile that is gone fails and adds nothing', async () => {
+    const library = createLibraryDB({ databases: new IDBFactory() });
+    const chair = await library.save(tile('chair', '2026-12-20T10:00:00.000Z'));
+    await library.delete(chair.id);
+    await expect(library.rename(chair.id, 'armchair')).rejects.toThrow('that shape is no longer in the library');
+    expect(await library.list()).toEqual([]);
   });
 
   it('drops the old app tiles when it upgrades the database', async () => {

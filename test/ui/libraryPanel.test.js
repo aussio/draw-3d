@@ -148,6 +148,54 @@ describe('the tile list', () => {
     expect(session.saveFrame).toBeNull();
   });
 
+  it('renaming a tile trims the name and changes only the name, in the library and the list', async () => {
+    const { library, fileActions, tileList } = setUp();
+    fileActions.openText(shapeFileText('box.json'), 'box.json');
+    tileList.startSaveFrame();
+    await tileList.saveTile({ name: 'Box', thumb: THUMB });
+    const [before] = tileList.tiles;
+    expect(await tileList.renameTile(before.id, '  Crate  ')).toBe('Renamed Box to Crate.');
+    expect(tileList.tiles).toEqual([{ ...before, name: 'Crate' }]);
+    expect(library.tiles.get(before.id)).toEqual({ ...before, name: 'Crate' });
+    expect(tilesMatching(tileList.tiles, 'cra')).toHaveLength(1);
+  });
+
+  it('an empty name is refused, and the tile keeps its old name', async () => {
+    const { library, fileActions, tileList } = setUp();
+    fileActions.openText(shapeFileText('box.json'), 'box.json');
+    tileList.startSaveFrame();
+    await tileList.saveTile({ name: 'Box', thumb: THUMB });
+    const [tile] = tileList.tiles;
+    expect(await tileList.renameTile(tile.id, '   ')).toEqual(errorText('A shape needs a name, so Box keeps its name.'));
+    expect(tileList.tiles[0].name).toBe('Box');
+    expect(library.tiles.get(tile.id).name).toBe('Box');
+  });
+
+  it('the same name changes nothing, and a name another tile has is allowed', async () => {
+    const { fileActions, tileList } = setUp();
+    fileActions.openText(shapeFileText('box.json'), 'box.json');
+    tileList.startSaveFrame();
+    await tileList.saveTile({ name: 'Box', thumb: THUMB });
+    tileList.startSaveFrame();
+    await tileList.saveTile({ name: 'Crate', thumb: THUMB });
+    const crate = tileList.tiles.find((tile) => tile.name === 'Crate');
+    expect(await tileList.renameTile(crate.id, 'Crate ')).toBeNull();
+    expect(await tileList.renameTile(crate.id, 'Box')).toBe('Renamed Crate to Box.');
+    expect(tileList.tiles.map((tile) => tile.name)).toEqual(['Box', 'Box']);
+  });
+
+  it('a failed rename keeps the old name and says why', async () => {
+    const { library, fileActions, tileList } = setUp();
+    fileActions.openText(shapeFileText('box.json'), 'box.json');
+    tileList.startSaveFrame();
+    await tileList.saveTile({ name: 'Box', thumb: THUMB });
+    library.rename = async () => {
+      throw new Error('the disk is full');
+    };
+    expect(await tileList.renameTile(tileList.tiles[0].id, 'Crate')).toEqual(errorText('Could not rename Box: the disk is full'));
+    expect(tileList.tiles[0].name).toBe('Box');
+  });
+
   it('deleting a tile takes it out of the library and the list', async () => {
     const { library, fileActions, tileList } = setUp();
     fileActions.openText(shapeFileText('box.json'), 'box.json');
