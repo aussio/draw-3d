@@ -11,6 +11,11 @@ const NEAR_PLANE = 0.05;
 const FAR_PLANE = 200;
 const START_ASPECT = 1;
 
+// How fast the camera stops after you let go of a turn, pan or zoom: the
+// share of the leftover motion used up each frame. Larger values stop
+// sooner. The library default is 0.05.
+const CAMERA_DAMPING = 0.15;
+
 const LIGHT_STRENGTH = 1.6;
 const SUN_POSITION = Object.freeze([3, 6, 4]);
 
@@ -195,6 +200,7 @@ export function createStage({ container, view, palette, session, viewport, onCam
 function createControls(camera, canvas) {
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
+  controls.dampingFactor = CAMERA_DAMPING;
   controls.mouseButtons = { LEFT: null, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.ROTATE };
   controls.touches = { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN };
   return controls;
