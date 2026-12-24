@@ -1,6 +1,7 @@
 // The library panel: a narrow column on the right edge with one picture
 // (tile) per saved shape, and the save frame that takes the picture. Tap a
-// tile to add its shape to the scene. The tile list and its actions are
+// tile to add its shape to the scene. Each tile has buttons to rename and
+// delete it. The tile list and its actions are
 // plain logic in createTileList; createLibraryPanel puts them on screen.
 //
 // Saving (⌘S or "Save to library") does not open a dialog. It puts the
@@ -88,7 +89,8 @@ function boxesNear(first, second) {
 // message for the status line.
 //
 // needs:
-//   library      { list(), delete(id) } from storage/libraryDB.js
+//   library      { list(), rename(id, name), delete(id) } from
+//                storage/libraryDB.js
 //   fileActions  from app/fileActions.js: the save frame, saveTile, addTile
 //   document     from app/document.js, to read the scene
 //   session      from app/session.js, for the save frame and the selection
@@ -150,6 +152,26 @@ export function createTileList({ library, fileActions, document, session }) {
     return `Deleted ${name} from the library.`;
   }
 
+  // Gives the tile a new name, with the spaces at its ends trimmed. An empty
+  // name is refused, and so the tile keeps its old name, as it does when the
+  // library fails. Two tiles may share a name, as tiles go by id. Resolves to
+  // the message for the status line, or null when the name did not change.
+  async function renameTile(tileId, newName) {
+    const tile = tiles.find((item) => item.id === tileId);
+    if (!tile) return errorText('That shape is no longer in the library.');
+    const name = newName.trim();
+    if (!name) return errorText(`A shape needs a name, so ${tile.name} keeps its name.`);
+    if (name === tile.name) return null;
+    let renamed;
+    try {
+      renamed = await library.rename(tileId, name);
+    } catch (error) {
+      return errorText(`Could not rename ${tile.name}: ${error.message}`);
+    }
+    tiles = tiles.map((item) => (item.id === tileId ? renamed : item));
+    return `Renamed ${tile.name} to ${name}.`;
+  }
+
   return {
     get tiles() {
       return tiles;
@@ -158,6 +180,7 @@ export function createTileList({ library, fileActions, document, session }) {
     startSaveFrame,
     saveTile,
     addTile,
+    renameTile,
     deleteTile,
     defaultName: () => defaultTileName(tiles),
   };
@@ -235,17 +258,55 @@ export function createLibraryPanel({ page, view, frameAfter, tileList, session, 
     holder.title = `Tap to add "${tile.name}" to the scene`;
     const picture = make('img');
     Object.assign(picture, { src: tile.thumb, alt: '', draggable: false });
+    const name = make('div', 'lib-name', tile.name);
+    const renameButton = make('button', 'lib-ren', '✎');
+    renameButton.title = 'Rename this shape';
     const deleteButton = make('button', 'lib-del', '×');
     deleteButton.title = 'Delete this shape from the library';
-    holder.append(picture, make('div', 'lib-name', tile.name), deleteButton);
+    holder.append(picture, name, renameButton, deleteButton);
     holder.addEventListener('click', () => {
-      if (!holder.classList.contains('confirm')) addTile(tile.id);
+      if (!holder.classList.contains('confirm') && !holder.classList.contains('renaming')) addTile(tile.id);
+    });
+    renameButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      startRename(holder, name, tile);
     });
     deleteButton.addEventListener('click', (event) => {
       event.stopPropagation();
       askDelete(holder, tile);
     });
     return holder;
+  }
+
+  // Renaming turns the tile's name into a text box. Enter, or leaving the
+  // box, keeps the new name, and Esc puts the old one back. The box keeps
+  // Enter and Esc to itself, so they do not also save a tile in an open save
+  // frame or select nothing. Other keys type, as in any text box.
+  function startRename(holder, nameElement, tile) {
+    holder.classList.add('renaming');
+    const box = make('input', 'lib-rename');
+    Object.assign(box, { name: 'tile-name', type: 'text', value: tile.name, maxLength: NAME_MAX_LENGTH, spellcheck: false });
+    box.title = 'The new name. Press Enter to keep it, or Esc to go back.';
+    nameElement.replaceWith(box);
+    let finished = false;
+    const finish = (keep) => {
+      if (finished) return;
+      finished = true;
+      if (keep) renameTile(tile.id, box.value);
+      else renderList();
+    };
+    box.addEventListener('keydown', (event) => {
+      // Enter while a typing helper is still choosing letters is the helper's.
+      if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      finish(event.key === 'Enter');
+    });
+    box.addEventListener('blur', () => finish(true));
+    box.addEventListener('click', (event) => event.stopPropagation());
+    box.focus();
+    box.select();
+    return box;
   }
 
   // Deleting asks first, inside the tile itself.
@@ -281,6 +342,14 @@ export function createLibraryPanel({ page, view, frameAfter, tileList, session, 
     const message = await tileList.deleteTile(tileId);
     renderList();
     showMessage(message);
+    return message;
+  }
+
+  // A failed or refused rename shows the old name again.
+  async function renameTile(tileId, name) {
+    const message = await tileList.renameTile(tileId, name);
+    renderList();
+    if (message) showMessage(message);
     return message;
   }
 
@@ -390,6 +459,7 @@ export function createLibraryPanel({ page, view, frameAfter, tileList, session, 
     saveToLibrary,
     saveTile,
     addTile,
+    renameTile,
     deleteTile,
     loaded,
     get tiles() {

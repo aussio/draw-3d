@@ -41,6 +41,12 @@ export function memoryLibrary() {
       return stored;
     },
     get: async (id) => tiles.get(id) ?? null,
+    rename: async (id, name) => {
+      if (!tiles.has(id)) throw new Error('that shape is no longer in the library');
+      const renamed = { ...tiles.get(id), name };
+      tiles.set(id, renamed);
+      return renamed;
+    },
     list: async () => [...tiles.values()],
     delete: async (id) => tiles.delete(id),
   };

@@ -299,6 +299,7 @@ body.library-open #help {
 }
 
 .lib-search,
+.lib-rename,
 .sf-name {
   font: inherit;
   color: inherit;
@@ -312,6 +313,7 @@ body.library-open #help {
 }
 
 .lib-search:focus,
+.lib-rename:focus,
 .sf-name:focus {
   border-color: #b9b2a5;
   box-shadow: 0 0 0 3px rgba(43, 41, 37, 0.07);
@@ -372,6 +374,16 @@ body.library-open #help {
   text-overflow: ellipsis;
 }
 
+/* The name's text box while the user renames the tile. */
+.lib-rename {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.lib-ren,
 .lib-del {
   position: absolute;
   top: 8px;
@@ -387,19 +399,34 @@ body.library-open #help {
   transition: opacity 0.12s;
 }
 
+/* The rename button sits left of the delete button. */
+.lib-ren {
+  right: 36px;
+  font-size: 14px;
+}
+
+.lib-tile:hover .lib-ren,
 .lib-tile:hover .lib-del {
   opacity: 1;
 }
 
-/* Without hover (fingers), the delete button always shows. */
+/* Without hover (fingers), the rename and delete buttons always show. */
 @media (hover: none) {
+  .lib-ren,
   .lib-del {
     opacity: 1;
   }
 }
 
-.lib-tile.confirm .lib-del {
+.lib-tile.confirm .lib-ren,
+.lib-tile.confirm .lib-del,
+.lib-tile.renaming .lib-ren,
+.lib-tile.renaming .lib-del {
   display: none;
+}
+
+.lib-tile.renaming {
+  cursor: default;
 }
 
 .lib-confirm {
