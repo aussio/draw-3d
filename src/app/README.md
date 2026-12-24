@@ -32,11 +32,11 @@ The open object is the one object that new lines go into, or null. The chosen fa
 
 ## The file actions
 
-`createFileActions({ document, session, fileIO, library, now })` takes the storage parts as needs, so tests pass fakes. Each action returns the message for the status line. Save writes `doc.toData()` with the session's camera and every live setting as the view. A tile holds `scene.extract(objectIds)` with no view. A dropped file and a tile come in as their own closed objects: nothing opens, and nothing joins the open object. A tile object with no name takes the tile's name.
+`createFileActions({ document, session, fileIO, library, now })` takes the storage parts as needs, so tests pass fakes. Each action returns the message for the status line. Save writes `doc.toData()` with the session's camera and every live setting as the view. A tile holds `scene.extract(objectIds)` with no view. A dropped file and a tile come in as their own closed objects: nothing opens, and nothing joins the open object. A tile object with no name takes the tile's name. A message that says the action failed, such as "Could not open ...", is an `errorText` from `core/statusText.js`, so the status line flashes orange.
 
 ## The object actions
 
-`createObjectActions({ document, session })` returns `{ openObject, done, newObject, join, separate, cleanUp, makeNewObject }`. Each returns the message for the status line.
+`createObjectActions({ document, session })` returns `{ openObject, done, newObject, join, separate, cleanUp, makeNewObject }`. Each returns the message for the status line. A refusal, such as Join with fewer than two objects, is an `errorText`, and so is the reason an edit failed.
 
 - Done and New object both close the open object. The next line then makes a new object, unless it starts or ends on a point of an object. Such a line goes into that object, and the object opens.
 - Join joins the objects that hold the selection. The open object stays if it is one of them. Otherwise the first of them in the scene stays.

@@ -10,6 +10,7 @@ import { createPrefs } from '../../src/storage/prefs.js';
 import { besideOffset, createTileList, defaultTileName, saveFrameSquare, tilesMatching, worldBox } from '../../src/ui/libraryPanel.js';
 import { shapeFileText, sceneFromFile } from '../doc/shapeChecks.js';
 import { memoryFileIO, memoryLibrary, memoryStorage } from '../app/fakes.js';
+import { errorText } from '../../src/core/statusText.js';
 
 const THUMB = 'data:image/jpeg;base64,AAAA';
 const SAVE_TIME = new Date(2026, 11, 23, 14, 5);
@@ -74,7 +75,7 @@ describe('where a tile lands', () => {
 describe('the tile list', () => {
   it('an empty scene has nothing to save and puts up no frame', () => {
     const { session, tileList } = setUp();
-    expect(tileList.startSaveFrame()).toBe('There is nothing to save yet. Draw a shape first.');
+    expect(tileList.startSaveFrame()).toEqual(errorText('There is nothing to save yet. Draw a shape first.'));
     expect(session.saveFrame).toBeNull();
   });
 
@@ -118,7 +119,7 @@ describe('the tile list', () => {
     };
     tileList.startSaveFrame();
     const result = await tileList.saveTile({ name: 'Box', thumb: THUMB });
-    expect(result).toEqual({ message: 'Could not save Box to the library: the disk is full', saved: false });
+    expect(result).toEqual({ message: errorText('Could not save Box to the library: the disk is full'), saved: false });
     expect(session.saveFrame).not.toBeNull();
   });
 

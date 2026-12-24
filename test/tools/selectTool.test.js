@@ -10,6 +10,7 @@ import { createSelectTool } from '../../src/tools/selectTool.js';
 import { toolEvent } from '../../src/input/pointer.js';
 import { readShapeFile } from '../doc/shapeChecks.js';
 import { tapAt, toolSetup } from './toolSetup.js';
+import { errorText } from '../../src/core/statusText.js';
 
 // The middle of the box's front face, z = 1, which faces the camera.
 const FRONT_FACE_MIDDLE = Object.freeze([0.5, 0.5, 1]);
@@ -274,7 +275,7 @@ describe('select tool: Shift-tap', () => {
     const setup = twoBoxSetup();
     const actions = createObjectActions({ document: setup.doc, session: setup.session });
     tapAt(setup, [1, 1, 1]);
-    expect(actions.join()).toBe('Select parts of two or more objects to join them.');
+    expect(actions.join()).toEqual(errorText('Select parts of two or more objects to join them.'));
     shiftTapAt(setup, SECOND_BOX_CORNER);
     expect(actions.join()).toBe('Joined 2 objects into Box.');
     expect(setup.doc.scene.hasObject(setup.secondBox)).toBe(false);

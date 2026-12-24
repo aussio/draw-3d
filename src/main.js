@@ -3,6 +3,7 @@
 // another on its own.
 import Module from 'manifold-3d';
 import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
+import { errorText } from './core/statusText.js';
 import { createDocument } from './app/document.js';
 import { createFileActions } from './app/fileActions.js';
 import { createObjectActions } from './app/objectActions.js';
@@ -132,7 +133,11 @@ pointer = createPointer({ element: stage.canvas, view, currentTool, session, orb
 
 // --- the panel, the status line and the tooltips --------------------------------
 
-const status = createStatus({ textElement: page.getElementById('statusText'), countsElement: page.getElementById('counts') });
+const status = createStatus({
+  barElement: page.getElementById('status'),
+  textElement: page.getElementById('statusText'),
+  countsElement: page.getElementById('counts'),
+});
 const panelElement = page.getElementById('panel');
 const panel = createPanel({ element: panelElement, page, session, onCommand: run, onSetting: changeSetting });
 createTooltips({ panel: panelElement, page, view });
@@ -155,7 +160,7 @@ function changeSetting(name, value) {
   try {
     session.setSetting(name, value);
   } catch (error) {
-    status.showMessage(error.message);
+    status.showMessage(errorText(error.message));
   }
 }
 
@@ -251,7 +256,8 @@ doc.onChanged(() => {
   cutPreview.rebuild();
   objectBar.sync();
   status.setCounts(sceneCounts(doc.scene, doc.cuts()));
-  if (doc.status.message) status.showMessage(doc.status.message);
+  // A status with an error comes from an edit that failed and was put back.
+  if (doc.status.message) status.showMessage(doc.status.error ? errorText(doc.status.message) : doc.status.message);
   pointer.replay();
 });
 
@@ -347,7 +353,7 @@ async function openStartScene() {
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
     openText(await response.text(), path.split('/').pop());
   } catch (error) {
-    status.showMessage(`Could not open ${path}: ${error.message}`);
+    status.showMessage(errorText(`Could not open ${path}: ${error.message}`));
   }
 }
 
