@@ -5,8 +5,19 @@
 // it stay the same.
 import { Box3, Vector3 } from 'three';
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
+import { facePlane, loopPath } from '../doc/faceFinding.js';
 import { FAILED_MESSAGE } from './apply.js';
 import { planCut } from './plan.js';
+
+// A cut line on a bent face lies on the face's flat plane, which can sit off
+// the face's lines by up to the face's bend. The piece's box grows by this
+// many times the most any of its faces bends, so such a cut line still
+// counts as near: once for its height off the plane, once for how far the
+// plane reaches past the lines.
+const BEND_BOX_FACTOR = 2;
+// A box has 8 corners: bit 0 picks x, bit 1 y and bit 2 z.
+const BOX_CORNERS = 8;
+const AXIS_BITS = [1, 2, 4];
 
 const NO_PLANS = Object.freeze({ plans: [], problem: null, loading: false });
 const LOADING = Object.freeze({ plans: [], problem: null, loading: true });
@@ -97,11 +108,27 @@ export function createCutPlans({ doc, loadManifold }) {
 }
 
 // The piece's box in world space, a little bigger so a cut line that lies
-// on a face still touches it.
+// on a face still touches it. The box holds the faces' lines as they bend,
+// not only their end points, and grows by the faces' bend, so a cut line on
+// a bent face's plane touches it too.
 function worldBox(shape, space, piece) {
   const box = new Box3();
-  for (const pointId of piece.pointIds) box.expandByPoint(new Vector3(...space.toWorld(shape.pointPosition(pointId))));
-  return box.expandByScalar(ON_SURFACE_TOLERANCE);
+  let bend = 0;
+  for (const faceId of piece.faceIds) {
+    const plane = facePlane(shape, faceId);
+    for (const point of shape.face(faceId).loops.flatMap((loop) => loopPath(shape, loop))) {
+      box.expandByPoint(new Vector3(...point));
+      if (plane) bend = Math.max(bend, Math.abs(new Vector3(...point).sub(new Vector3(...plane.origin)).dot(new Vector3(...plane.normal))));
+    }
+  }
+  if (box.isEmpty()) return box;
+  box.expandByScalar(BEND_BOX_FACTOR * bend);
+  const world = new Box3();
+  for (let corner = 0; corner < BOX_CORNERS; corner++) {
+    const position = [0, 1, 2].map((axis) => (corner & AXIS_BITS[axis] ? box.max : box.min).getComponent(axis));
+    world.expandByPoint(new Vector3(...space.toWorld(position)));
+  }
+  return world.expandByScalar(ON_SURFACE_TOLERANCE);
 }
 
 function touchesBox(cutLine, box) {
