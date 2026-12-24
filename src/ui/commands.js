@@ -167,15 +167,6 @@ export const COMMANDS = deepFreeze([
     setting: 'boxFromThreeLines',
     tooltip: 'Draw three lines out of one corner and the rest of the box finishes itself. The new lines copy the wobble of the three you drew.',
   },
-  {
-    name: 'cleanUpAfterCut',
-    label: 'Clean up after cut',
-    key: null,
-    group: 'shape',
-    setting: 'cleanUpAfterCut',
-    tooltip:
-      'Each cut tidies the piece it cut. A new wall that lies flat against a face next to it joins that face, and the extra points and tiny faces that the cut leaves behind go. Undo takes back the cut and the tidy up together.',
-  },
 
   // --- objects ---
   {
@@ -191,15 +182,6 @@ export const COMMANDS = deepFreeze([
     key: null,
     group: 'objects',
     tooltip: 'Split the open object, or the selected object, into one object for each piece that does not touch the rest.',
-  },
-  {
-    name: 'cleanUp',
-    label: 'Clean up',
-    key: 'k',
-    group: 'objects',
-    preview: 'cleanUp',
-    tooltip:
-      'Tidy the open object. Points closer than the Clean up distance become one point, extra points in the middle of a straight line go, and faces with no area go. A wall left inside a closed solid goes too, when the solid stays closed without it. The lines you drew across a face stay. While the pointer is here, what would change shows in blue-green.',
   },
   {
     name: 'deleteSelection',
@@ -230,6 +212,26 @@ export const COMMANDS = deepFreeze([
     key: null,
     group: 'looseLine',
     tooltip: 'This line touches nothing else in the object. Move it into an object of its own. Undo puts it back.',
+  },
+
+  // --- clean up ---
+  {
+    name: 'cleanUp',
+    label: 'Clean up',
+    key: 'k',
+    group: 'cleanUp',
+    preview: 'cleanUp',
+    tooltip:
+      'Tidy the open object. Points closer than the Clean up distance become one point, extra points in the middle of a straight line go, and faces with no area go. A wall left inside a closed solid goes too, when the solid stays closed without it. The lines you drew across a face stay. While the pointer is here, what would change shows in blue-green.',
+  },
+  {
+    name: 'cleanUpAfterCut',
+    label: 'Clean up after cut',
+    key: null,
+    group: 'cleanUp',
+    setting: 'cleanUpAfterCut',
+    tooltip:
+      'Each cut tidies the piece it cut. A new wall that lies flat against a face next to it joins that face, and the extra points and tiny faces that the cut leaves behind go. Undo takes back the cut and the tidy up together.',
   },
 
   // --- view ---

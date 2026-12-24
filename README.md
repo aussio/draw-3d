@@ -19,6 +19,8 @@ npm run dev
 
 On a computer that is not a Mac, use Ctrl in place of ⌘. Most buttons in the panel show their key next to the label, and each tooltip says what the button does.
 
+Click a section title in the panel, such as Snapping or Clean up, to hide or show that section. You can also press Enter or Space on a title. The arrow on the title points right while the section is hidden and down while it shows. The keys still work for a hidden section. Your browser remembers which sections you hid.
+
 ### Tools
 
 - Draw (D): drag to draw a line. Start on the grid or on a point. End on a point to join the two lines. When a line closes a solid around a face that was already there, that face is now inside, and it goes in the same undo step. With a face chosen, lines start and stay on that face. Each line goes into the open object. With nothing open, a line that starts on a point of an object goes into that object and opens it. If only the end is on a point of an object, the line goes into that object. A line that touches no object makes a new object.
@@ -44,17 +46,20 @@ On a computer that is not a Mac, use Ctrl in place of ⌘. Most buttons in the p
 
 - Show faces (L): fill in the faces that lines close off.
 - Box from 3 lines (B): draw three lines out of one corner, and the app draws the rest of the box.
-- Clean up after cut: each cut tidies the piece it cut, in the same undo step. A new wall that lies flat against a face next to it joins that face, and the extra points and tiny faces that the cut leaves go. It is on at first.
 
 ### Objects
 
 - Join (J): join the objects that hold the selection into one object. Points that touch become one point. A point that lands on the middle of a line from the other object splits that line. Faces that end up inside the joined solid go, in the same undo step. A face stays while removing it would leave a hole. To select two objects, tap one with Select, then hold Shift and tap the other.
 - Separate: split the open or selected object into one object for each piece that does not touch the rest.
-- Clean up (K): tidy the open object in one undo step. Points closer than the Clean up distance become one point. A point in the middle of a straight line goes, and its two lines become one. Faces with no area and thin spikes go. A thin wall inside a closed solid goes too, when the solid stays closed without it. A point less than the Clean up distance plus half a millimeter from a line counts as on the line. Clean up never removes a line that you drew across a face, never joins two faces, and leaves curved lines curved. While the pointer is on the Clean up button or the slider, what Clean up would change shows in blue-green, and the status line says how many points and lines would go.
 - Delete (Backspace or Delete): delete what is selected in the open object, in one undo step. A selected face goes on its own, and its lines stay, so you can remove a face that filled in by itself. Selected lines and points go the same way Erase removes them. The keys do nothing while you type in a text box.
-- Clean up distance: how close two points must be for Clean up to make them one point. It starts at 1 mm, which tidies only what a cut leaves. Raise it, up to 50 mm, to join a corner where a few points piled up a little apart. When two points join, the older one stays where it is, so the faces next to it can tilt a little. Cut's own clean up does not use this slider.
 - Done and New object, in the bar of the open object: close the open object. After New object, a line that touches no object starts a new object. A line that starts or ends on a point of an object goes into that object.
 - Make new object: shows when the last line touches nothing else in its object, and moves that line into an object of its own.
+
+### Clean up
+
+- Clean up (K): tidy the open object in one undo step. Points closer than the Clean up distance become one point. A point in the middle of a straight line goes, and its two lines become one. Faces with no area and thin spikes go. A thin wall inside a closed solid goes too, when the solid stays closed without it. A point less than the Clean up distance plus half a millimeter from a line counts as on the line. Clean up never removes a line that you drew across a face, never joins two faces, and leaves curved lines curved. While the pointer is on the Clean up button or the slider, what Clean up would change shows in blue-green, and the status line says how many points and lines would go.
+- Clean up distance: how close two points must be for Clean up to make them one point. It starts at 1 mm, which tidies only what a cut leaves. Raise it, up to 50 mm, to join a corner where a few points piled up a little apart. When two points join, the older one stays where it is, so the faces next to it can tilt a little. Cut's own clean up does not use this slider.
+- Clean up after cut: each cut tidies the piece it cut, in the same undo step. A new wall that lies flat against a face next to it joins that face, and the extra points and tiny faces that the cut leaves go. It is on at first.
 
 ### View
 

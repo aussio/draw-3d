@@ -32,6 +32,7 @@ describe('object bar', () => {
     const names = (group) => COMMANDS.filter((row) => row.group === group).map((row) => row.name);
     expect(names('objectBar')).toEqual(['done', 'newObject']);
     expect(names('looseLine')).toEqual(['makeNewObject']);
-    expect(names('objects')).toEqual(['join', 'separate', 'cleanUp', 'deleteSelection']);
+    expect(names('objects')).toEqual(['join', 'separate', 'deleteSelection']);
+    expect(names('cleanUp')).toEqual(['cleanUp', 'cleanUpAfterCut']);
   });
 });
