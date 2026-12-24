@@ -6,7 +6,7 @@ Status: draft 4. Three design reviews, one checklist review and three architectu
 
 The version 3 file format changes three ideas. A face becomes a loop of lines, not a loop of points. A line becomes a curve of any type, not a straight line plus wobble. A drawing becomes objects that place shapes. Almost every module reads those three ideas directly. The app is one day old, with no users and no saved work, so we rebuild it on clear layers now, before more features land. Each layer then owns one idea, and a change to that idea touches one place.
 
-The format is in [format-v3.md](format-v3.md). This plan covers the code.
+The format is in [format-v4.md](format-v4.md). Version 4 is version 3 ([format-v3.md](format-v3.md)) with the `stroke` line replaced by the `path` line. This plan covers the code.
 
 ## Decisions
 
@@ -83,8 +83,8 @@ If a lower layer needs something that a higher layer owns, `main.js` passes it i
 ### core/: pure math and plain data
 
 - `tolerances.js`. Every shared geometry tolerance, with the order rule `ROUND_STEP < POINT_JOIN_DISTANCE < ON_SURFACE_TOLERANCE` checked by a test.
-- `curves.js`. One table entry per curve type (`line` and `stroke` now, `arc` and `circle` later). Every function takes the curve and the two end positions, and knows nothing about ids. Each entry starts with `pointAt(t)`, `sample(segments)`, `piece(t0, t1)`, `reversed`, `closestT(point)`, `fromWorldPoints(points, a, b)`, `check`, `round` and `closedAllowed`. A new function joins the table at the moment a real caller needs it, and not before. For a stroke, t is the fraction along the straight line from `a` to `b`. `sample` returns points with their t values, so a hit on the drawn line maps back to the curve.
-- `strokeFit.js`. Turns world-space pen points into a stroke curve. The tool projects the pen samples onto the drawing plane first, because that needs the camera. Stroke fit converts them to `[t, side]` and drops repeats. Next it simplifies to a tolerance, a fraction of the line length. If the point count is over the maximum, it raises the tolerance until the count fits. Last, it forces t to rise inside (0, 1) and rounds. There is no smoothing, so deliberate zigzags stay.
+- `curves.js`. One table entry per curve type (`line` and `path` now, exact arcs and circles maybe later). Every function takes the curve and the two end positions, and knows nothing about ids. Each entry starts with `pointAt(t)`, `sample(segments)`, `piece(t0, t1)`, `reversed`, `closestT(point)`, `fromWorldPoints(points, a, b)`, `check`, `round` and `closedAllowed`. A new function joins the table at the moment a real caller needs it, and not before. For a path, t is the fraction of the drawn length, from 0 at `a` to 1 at `b`. A path can be open, with `[along, side]` points, or closed, with `a` equal to `b` and `[x, y]` meter points along `u` and `n × u`. `sample` returns points with their t values, so a hit on the drawn line maps back to the curve.
+- `strokeFit.js`. Turns world-space pen points into a path curve, open or closed. The tool projects the pen samples onto the drawing plane first, because that needs the camera. Path fit converts them to `[along, side]`, or to `[x, y]` meters for a closed loop, and drops repeats. Next it simplifies to a tolerance, a fraction of the line length. If the point count is over the maximum, it raises the tolerance until the count fits. Last, it rounds. Points may turn back and cross, so a rainbow or a figure 8 keeps its shape. There is no smoothing, so deliberate zigzags stay.
 - `planar.js`. `newellNormal`, `planeFrame`, `signedArea`, `pointInLoops`, `segmentCrossings`, `closestOnSegment`, `triangulateFlat`.
 - `statusText.js`. `errorText(text)`, a status line text that says the user's action did not happen or failed. The app, the tools and the panel return it, and the status line flashes orange for it. Every other status text is a plain string.
 - `settings.js`. The settings table: each setting has a name, default, type and range, plus one check function. The panel, the saved preferences and the file reader all read this table. New settings: stroke tolerance, maximum stroke points, stroke segments (default 16) and patch detail (default 16).
@@ -136,7 +136,7 @@ The only code that changes a shape. It never reads settings. A value such as `se
 - `query/viewport.js`. The viewport object: `toScreen`, `rayAt` (a ray from a screen point), `pixelSizeAt` (the size of one pixel at a depth) and `viewDirectionAt(point)`. Picking, snapping and the tools get the camera only through it.
 - `query/picking.js`. Hit tests against the scene data and the mesh cache, not the render meshes. Hidden faces then still work for Cut and Select. Every hit is a `{ objectId, kind, id }` tag.
 - `query/snapping.js`. Snaps in world space across all objects. The start and the end of a line follow one set of rules. Snapping to a line uses the drawn curve, not the straight line. Each call takes one options object, such as `{ exclude, extraPoints, lines, onPlane }`. With `onPlane`, only points and lines on that plane pull. The snapping code never knows which tool called it.
-- `tools/`. `drawTool`, `selectTool`, `moveTool`, `eraseTool` and `cutTool`, each following the tool interface below. `lineDrag.js` is "a fixed start and a snapped end" with axis lock and the drawing plane. Draw, Cut and Move share it, and each passes its own options, such as which points to leave out. With a face chosen, Draw and Cut pass that face's plane from `facePlanes.js`, and the line starts and stays on it. Draw puts each line into the open object. With nothing open, Draw picks the object itself: the object of the point under the start, else the object of the point under the end, else a new object. It then opens that object. The format's open object rules in [format-v3.md](format-v3.md) give the full list.
+- `tools/`. `drawTool`, `selectTool`, `moveTool`, `eraseTool` and `cutTool`, each following the tool interface below. `lineDrag.js` is "a fixed start and a snapped end" with axis lock and the drawing plane. Draw, Cut and Move share it, and each passes its own options, such as which points to leave out. With a face chosen, Draw and Cut pass that face's plane from `facePlanes.js`, and the line starts and stays on it. Draw puts each line into the open object. With nothing open, Draw picks the object itself: the object of the point under the start, else the object of the point under the end, else a new object. It then opens that object. The format's open object rules in [format-v4.md](format-v4.md) give the full list.
 - `input/pointer.js`. Pointer events to tool calls. It decides between drawing, panning and orbiting, and reads the pointer type for later pen and touch rules. It keeps the last pointer event. If the modifier keys, the settings or the camera change, it calls the tool's `move` again with that event. A drag then follows the change.
 - `view/`. `stage.js` holds the renderer, camera, controls and resize, and fills in the viewport. `palette.js` holds every color, read from CSS variables. `sceneView.js` turns the scene into Three.js objects. `overlay.js` draws the active tool's feedback. `cutPreview.js` draws the cut plans. `drawPlaneMaterial.js` is the drawing plane's look.
 - `ui/`. `commands.js`, `panel.js`, `status.js`, `tooltips.js`, `libraryPanel.js` and `objectBar.js`. `commands.js` is a table of plain data: each command has a name, a key and a tooltip. `main.js` attaches the actions by name. Keys, buttons and tooltips all read the table.
@@ -199,9 +199,10 @@ On screen and in the code, these words mean one thing each.
 | point | A position that lines join at. | vertex, corner |
 | line (code: `edge`) | A curve between two points. | segment |
 | curve | The type and data of a line's path. | `shape` on edges |
-| stroke | A hand-drawn curve, stored as `[t, side]` pairs. | wobble shape |
-| side | How far a stroke point sits off the straight line, as a fraction of its length. | `o` |
-| stroke normal | The normal of the plane a stroke lies in. | `n` |
+| path | A hand-drawn curve, stored as `[along, side]` pairs when open, or `[x, y]` meters when closed. It was called a stroke in version 3. | stroke, wobble shape |
+| closed line | A line whose two ends are the same point, such as a drawn circle. | loop line |
+| side | How far an open path point sits off the straight line, as a fraction of its length. | `o` |
+| path normal | The normal of the plane a path lies in. | stroke normal, `n` |
 | face | A filled area bounded by loops of lines. | |
 | loop | A closed list of signed line ids. The first loop of a face is its outline, the others are holes. | ring, outline |
 | shape | The points, lines and faces that an object uses. | model (partly) |
@@ -218,11 +219,11 @@ On screen and in the code, these words mean one thing each.
 | show faces | The setting that fills faces. | autoFaces |
 | box from three lines | The Draw setting that finishes a box from three lines. | boxMode |
 
-Function names follow the same words. Examples: `joinPoints`, `findPointNear`, `pointPosition`, `fillFacesAround`, `strokeFromWorldPoints` and `patchMesh`. Variables get full names, not single letters such as `M`, `P`, `T`, `N` and `L`.
+Function names follow the same words. Examples: `joinPoints`, `findPointNear`, `pointPosition`, `fillFacesAround`, `pathFromWorldPoints` and `patchMesh`. Variables get full names, not single letters such as `M`, `P`, `T`, `N` and `L`.
 
 ## Test shapes
 
-`test/shapes/` holds version 3 files. Tests build the first ones in code. The set is a box, a box with a tunnel (the donut) and a face with a hole. It also has a shape with several strokes, one of which doubles back, and a scene with pending cut lines. After step 6, Save writes version 3, and the user can draw more test shapes in the app.
+`test/shapes/` holds version 4 files. Tests build the first ones in code. The set is a box, a box with a tunnel (the donut) and a face with a hole. It also has a shape with several drawn paths, one of which doubles back, a disc whose outline is one closed path, and a scene with pending cut lines. Save writes version 4, and the user can draw more test shapes in the app. The bug report files in `test/shapes/bugs/` stay version 3, so the tests also open old files.
 
 ## Order of work
 

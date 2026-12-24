@@ -1,5 +1,5 @@
 // A line drag: a fixed start and a snapped end. It picks the axis or the
-// drawing plane the end moves along, keeps the pen path for the stroke, and
+// drawing plane the end moves along, keeps the pen path for a drawn line, and
 // gives the data the drawing plane needs. Draw, Cut and Move use it, each
 // with its own snapping options. On a chosen face the end stays on the
 // face's plane.
@@ -17,7 +17,7 @@ const AXIS_STICKINESS = 0.08;
 // Screen pixels: how long a step along each axis is when the drag compares
 // the pen's direction with the axes on screen.
 const AXIS_PROBE_PIXELS = 50;
-// A stroke needs the press, at least one pen spot between and the last spot.
+// A drawn line needs the press, at least one pen spot between and the last spot.
 const STROKE_SAMPLE_MINIMUM = 3;
 
 export const AXES = Object.freeze({
@@ -153,8 +153,8 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
     };
   }
 
-  // The pen path as world points for a stroke from start to end, with its
-  // stroke normal, or null for a straight line. The path lies on a plane
+  // The pen path as world points for a drawn line from start to end, with
+  // its plane's normal, or null for a straight line. The path lies on a plane
   // that holds the line and faces the camera, or on the plane with
   // `planeNormal` when one is given, as Cut does so a cut line's wobble
   // stays on its face. It is stretched so its two ends land on the line's

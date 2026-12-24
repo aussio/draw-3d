@@ -1,13 +1,14 @@
 # Test shapes
 
-Version 3 scene files for the Node tests and for the browser check in `test/browser/`. Code in `buildShapes.js` builds each one, and `writeShapes.js` saves them with `writeScene`. Do not edit the `.json` files by hand.
+Version 4 scene files for the Node tests and for the browser check in `test/browser/`. Code in `buildShapes.js` builds each one, and `writeShapes.js` saves them with `writeScene`. Do not edit the `.json` files by hand.
 
 | File | What it is |
 |---|---|
 | `box.json` | A 1 m cube with 6 four-sided faces. |
 | `donut.json` | A 2 by 2 by 1 m block with a 1 m square tunnel from front to back. The front and back faces each have the tunnel as a hole, and 4 walls line the tunnel. |
 | `faceWithHole.json` | One flat 2 m square face that fronts +Z, with a 1 m square hole. |
-| `strokes.json` | Four lines around a square with no face: three strokes and one straight line. The second stroke doubles back in a sharp zigzag, and it is smooth. |
+| `strokes.json` | Four lines around a square with no face: three drawn paths and one straight line. The second path doubles back in a sharp zigzag, and it is smooth. |
+| `disc.json` | A flat disc of radius 0.5 m that fronts +Z: one closed path of 16 corners, with 32 pieces, that starts and ends on point 1, and one face inside it. |
 | `cutLines.json` | The box, plus a view with a camera, two cut lines (one straight, one drawn) and two settings. |
 
 The box and the donut are closed: their faces point outward, outlines run counterclockwise and holes clockwise from the front, and faces that share a line use it in opposite directions. `test/format/testShapes.test.js` checks this.
@@ -24,7 +25,7 @@ Then commit the changed `.json` files. A test fails if a saved file no longer ma
 
 ## Files from bug reports
 
-`bugs/` holds scene files exactly as users saved them for a bug report. No builder makes them, so do not rebuild them, and the builder check above skips the folder.
+`bugs/` holds scene files exactly as users saved them for a bug report. No builder makes them, so do not rebuild them, and the builder check above skips the folder. They stay version 3, so the tests also open old files and upgrade them.
 
 | File | What it is |
 |---|---|
