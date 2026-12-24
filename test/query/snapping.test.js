@@ -134,3 +134,26 @@ describe('snapping: two objects with a point at one spot', () => {
     expect([BOX_OBJECT, secondBox]).toContain(found.point.objectId);
   });
 });
+
+describe('snapping: on a plane', () => {
+  const { snapping, viewport } = queryParts('box.json', CAMERA, BOX_MIDDLE);
+  // A roof that slopes up toward -Z, through the ground's grid spot.
+  const slope = { origin: GRID_SPOT, normal: [0, Math.SQRT1_2, Math.SQRT1_2] };
+
+  it('keeps a grid spot on a slanted plane', () => {
+    const found = snapping.snap(nudged(viewport.toScreen(GRID_SPOT)), { settings: settingsWith({ gridSize: 0.5 }), guide: slope });
+    expect(found.snap).toBe('grid');
+    const height = found.position.reduce((sum, value, axis) => sum + (value - GRID_SPOT[axis]) * slope.normal[axis], 0);
+    expect(height).toBeCloseTo(0, CLOSE);
+  });
+
+  it('lets only points on `onPlane` pull', () => {
+    const top = { origin: [0, 1, 0], normal: [0, 1, 0], reach: 0.001 };
+    const settings = settingsWith({ snapToGrid: false });
+    const offPlane = snapping.snap(nudged(viewport.toScreen(GROUND_POINT_POSITION)), { settings, guide: top, onPlane: top });
+    expect(offPlane.snap).toBeNull();
+    expect(offPlane.position[1]).toBeCloseTo(1, CLOSE);
+    const onPlane = snapping.snap(nudged(viewport.toScreen([1, 1, 1])), { settings, guide: top, onPlane: top });
+    expect(onPlane.snap).toBe('point');
+  });
+});

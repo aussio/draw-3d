@@ -34,7 +34,7 @@ Every piece of state answers two questions: does Undo bring it back, and does Sa
 |---|---|---|---|
 | The model and the cut lines | yes | yes | `app/document.js` |
 | Settings and the camera | no | yes, in the file's `view` | `app/session.js` |
-| Selection, the open object, the library save frame | no | no | `app/session.js` |
+| Selection, the open object, the chosen face, the library save frame | no | no | `app/session.js` |
 | Hover, the live line, the drag start | no | no | the tool itself |
 
 If a new piece of state appears, ask the two questions and put it with that owner. Nothing else holds a copy.
@@ -124,6 +124,7 @@ The only code that changes a shape. It never reads settings. A value such as `se
   - Undo keeps plain data in memory and never writes or checks file text.
 - `session.js`. Holds the live settings, the camera as plain `{ position, target }`, the selection, the open object and the library save frame. It loads the settings from the saved preferences and lays a file's settings over them for this session only. Only a change that the user makes in the panel goes back to the preferences. After an orbit stops, the stage writes the camera into the session. After Open, the stage reads it back. Every change sends `changed`.
 - The selection holds `{ objectId, kind, id }` tags, the same tag shape that picking returns.
+- The chosen face is `{ objectId, faceId }` when the selection is exactly one face of the open object, and null otherwise. The session works it out from the selection, so it has no state of its own.
 - `fileActions.js`. Save writes `doc.toData()` plus the session's camera and settings as `view`. A library tile writes `scene.extract([objectId])` with no `view`. Open replaces the document. Dropping a file and adding a tile both run the insert scene data edit. The library save frame sets the session's save frame to the tile's object ids. The scene view then hides everything else, and nothing replaces the document.
 - `objectActions.js`. Done and New object close the open object. Join, Separate and "Make new object" are one undo step each, and they move the selection to the new ids through the maps that the edits return.
 
@@ -131,8 +132,8 @@ The only code that changes a shape. It never reads settings. A value such as `se
 
 - `query/viewport.js`. The viewport object: `toScreen`, `rayAt` (a ray from a screen point), `pixelSizeAt` (the size of one pixel at a depth) and `viewDirectionAt(point)`. Picking, snapping and the tools get the camera only through it.
 - `query/picking.js`. Hit tests against the scene data and the mesh cache, not the render meshes. Hidden faces then still work for Cut and Select. Every hit is a `{ objectId, kind, id }` tag.
-- `query/snapping.js`. Snaps in world space across all objects. The start and the end of a line follow one set of rules. Snapping to a line uses the drawn curve, not the straight line. Each call takes one options object, such as `{ exclude, extraPoints, faces }`. The snapping code never knows which tool called it.
-- `tools/`. `drawTool`, `selectTool`, `moveTool`, `eraseTool` and `cutTool`, each following the tool interface below. `lineDrag.js` is "a fixed start and a snapped end" with axis lock and the drawing plane. Draw, Cut and Move share it, and each passes its own options, such as which points to leave out.
+- `query/snapping.js`. Snaps in world space across all objects. The start and the end of a line follow one set of rules. Snapping to a line uses the drawn curve, not the straight line. Each call takes one options object, such as `{ exclude, extraPoints, lines, onPlane }`. With `onPlane`, only points and lines on that plane pull. The snapping code never knows which tool called it.
+- `tools/`. `drawTool`, `selectTool`, `moveTool`, `eraseTool` and `cutTool`, each following the tool interface below. `lineDrag.js` is "a fixed start and a snapped end" with axis lock and the drawing plane. Draw, Cut and Move share it, and each passes its own options, such as which points to leave out. With a face chosen, Draw and Cut pass that face's plane from `facePlanes.js`, and the line starts and stays on it.
 - `input/pointer.js`. Pointer events to tool calls. It decides between drawing, panning and orbiting, and reads the pointer type for later pen and touch rules. It keeps the last pointer event. If the modifier keys, the settings or the camera change, it calls the tool's `move` again with that event. A drag then follows the change.
 - `view/`. `stage.js` holds the renderer, camera, controls and resize, and fills in the viewport. `palette.js` holds every color, read from CSS variables. `sceneView.js` turns the scene into Three.js objects. `overlay.js` draws the active tool's feedback. `cutPreview.js` draws the cut plans. `drawPlaneMaterial.js` is the drawing plane's look.
 - `ui/`. `commands.js`, `panel.js`, `status.js`, `tooltips.js`, `libraryPanel.js` and `objectBar.js`. `commands.js` is a table of plain data: each command has a name, a key and a tooltip. `main.js` attaches the actions by name. Keys, buttons and tooltips all read the table.
@@ -203,6 +204,7 @@ On screen and in the code, these words mean one thing each.
 | shape | The points, lines and faces that an object uses. | model (partly) |
 | object | One placed shape, with a name and a transform. | |
 | open object | The object that new lines go into. | |
+| chosen face | The one selected face of the open object. Draw and Cut work on its plane. | |
 | scene | All objects and shapes. | model |
 | document | The scene and the cut lines, with undo. | |
 | session | Settings, camera, selection and other state that Undo leaves alone. | |

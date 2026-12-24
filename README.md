@@ -21,10 +21,10 @@ On a computer that is not a Mac, use Ctrl in place of ⌘. Most buttons in the p
 
 ### Tools
 
-- Draw (D): drag to draw a line. Start on the grid or on a point. End on a point to join the two lines.
-- Select (S): tap a point, line or face to select the whole shape. Double-tap an object to open it, so new lines go into it. Tap empty space to select nothing and close the open object.
+- Draw (D): drag to draw a line. Start on the grid or on a point. End on a point to join the two lines. With a face chosen, lines start and stay on that face.
+- Select (S): tap a point, line or face to select the whole shape. Double-tap an object to open it, so new lines go into it. In the open object, tap a face to choose it: only that face is selected, and Draw and Cut then work on it. Tap empty space to select nothing and close the open object.
 - Move (V): drag a point to move it. The lines and faces that use it bend with it. Drop it on another point to join the two points.
-- Cut (C): draw cut lines on the faces of a closed shape. When they close off an area of a face, a pink preview shows the piece that the cut takes out. Lines on another side make the cut smaller. Tap the pink part to cut.
+- Cut (C): draw cut lines on the faces of a closed shape. When they close off an area of a face, a pink preview shows the piece that the cut takes out. Lines on another side make the cut smaller. Tap the pink part to cut. With a face chosen, cut lines start and stay on that face, even where another face is nearer the pen. The cut still goes through the whole shape.
 - Erase (E): tap or scrub over lines and points to erase them.
 
 ### Line direction

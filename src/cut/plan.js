@@ -68,6 +68,7 @@ export function planCut({ manifold, scene, objectId, piece, cutLines }) {
       faceIds: [...piece.faceIds],
       cutLineIndexes: usedIndexes,
       cutLines: objectCutLines.filter((cutLine) => usedIndexes.includes(cutLine.index)),
+      outlineFaceIds: outline.faces.map((face) => face.faceId),
       direction: outline.frame.normal,
       result: solids.result,
       removed: solids.removed,

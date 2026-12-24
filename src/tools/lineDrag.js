@@ -1,8 +1,10 @@
 // A line drag: a fixed start and a snapped end. It picks the axis or the
 // drawing plane the end moves along, keeps the pen path for the stroke, and
-// gives the data the drawing plane needs. Draw uses it now; Cut and Move
-// will pass their own snapping options.
+// gives the data the drawing plane needs. Draw, Cut and Move use it, each
+// with its own snapping options. On a chosen face the end stays on the
+// face's plane.
 import { Vector3 } from 'three';
+import { planeFrame } from '../core/planar.js';
 import { PARALLEL_SINE, POINT_JOIN_DISTANCE } from '../core/tolerances.js';
 import { screenDistance } from '../query/viewport.js';
 
@@ -25,6 +27,9 @@ export const AXES = Object.freeze({
 });
 const AXIS_NAMES = Object.keys(AXES);
 const LOCKED_DIRECTIONS = new Set(AXIS_NAMES);
+// Auto direction on a face needs two axes that lie on the face to choose
+// between. With fewer, the line is free on the face.
+const AUTO_AXES_MINIMUM = 2;
 
 // needs:
 //   viewport  from query/viewport.js
@@ -32,7 +37,13 @@ const LOCKED_DIRECTIONS = new Set(AXIS_NAMES);
 //   start     the snap result where the line starts
 //   downAt    the screen position where the pen went down
 //   options   passed on to each snap call: { exclude, extraPoints, lines }
-export function createLineDrag({ viewport, snapping, start, downAt, options = {} }) {
+//   facePlane the chosen face's plane { origin, normal, reach } in world
+//             space, or null. The end then moves on that plane. A line can
+//             lie along an axis only when the axis lies on the plane; other
+//             lines are free on the plane.
+export function createLineDrag({ viewport, snapping, start, downAt, options = {}, facePlane = null }) {
+  const axisNames = facePlane ? axesOnPlane(facePlane.normal) : AXIS_NAMES;
+  const faceDrawingPlane = facePlane && drawingPlaneOnFace(facePlane, axisNames);
   const penScreens = [downAt];
   // The axis that auto direction chose, kept while the pen moves.
   let inferredAxis = null;
@@ -50,18 +61,27 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
     if (!end && screenDistance(event.screen, downAt) < START_MOVE_PIXELS) return false;
     const axis = axisFor(direction, event.screen);
     if (axis === undefined) return false;
-    const planeAxis = drawingPlaneAxis(axis);
+    const planeAxis = facePlane ? null : drawingPlaneAxis(axis);
     const found = snapping.snap(event.screen, {
       ...options,
       settings: event.settings,
-      guide: axis ? { origin: start.position, direction: AXES[axis] } : { origin: start.position, normal: AXES[planeAxis] },
+      guide: guideFor(axis, planeAxis),
       noSnap: event.keys.shift,
       from: start.position,
-      stayOnGuide: LOCKED_DIRECTIONS.has(direction),
+      stayOnGuide: axis !== null && LOCKED_DIRECTIONS.has(direction),
+      onPlane: facePlane,
     });
     if (!found || distance(found.position, start.position) < POINT_JOIN_DISTANCE) return false;
     end = { ...found, axis, planeAxis };
     return true;
+  }
+
+  // An axis through the start, the chosen face's plane, or the
+  // axis-aligned plane through the start.
+  function guideFor(axis, planeAxis) {
+    if (axis) return { origin: start.position, direction: AXES[axis] };
+    if (facePlane) return { origin: facePlane.origin, normal: facePlane.normal };
+    return { origin: start.position, normal: AXES[planeAxis] };
   }
 
   // A replayed event repeats its spot, which the pen path does not need twice.
@@ -73,10 +93,12 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
   }
 
   // 'x', 'y' or 'z' for a line along an axis, null for a free line, and
-  // undefined while auto direction cannot tell yet.
+  // undefined while auto direction cannot tell yet. On a face, an axis that
+  // leaves the face gives a free line.
   function axisFor(direction, screen) {
-    if (LOCKED_DIRECTIONS.has(direction)) return direction;
+    if (LOCKED_DIRECTIONS.has(direction)) return axisNames.includes(direction) ? direction : null;
     if (direction === 'free') return null;
+    if (axisNames.length < AUTO_AXES_MINIMUM) return null;
     inferredAxis = inferAxis(screen) ?? inferredAxis;
     return inferredAxis ?? undefined;
   }
@@ -88,8 +110,8 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
     if (!startScreen || screenDistance(screen, startScreen) < START_MOVE_PIXELS) return null;
     const drag = new Vector3(screen[0] - startScreen[0], screen[1] - startScreen[1], 0).normalize();
     const probe = viewport.pixelSizeAt(start.position) * AXIS_PROBE_PIXELS;
-    const scores = Object.fromEntries(AXIS_NAMES.map((axis) => [axis, axisScore(axis, drag, startScreen, probe)]));
-    const best = AXIS_NAMES.reduce((winner, axis) => (scores[axis] > scores[winner] ? axis : winner));
+    const scores = Object.fromEntries(axisNames.map((axis) => [axis, axisScore(axis, drag, startScreen, probe)]));
+    const best = axisNames.reduce((winner, axis) => (scores[axis] > scores[winner] ? axis : winner));
     if (inferredAxis && scores[inferredAxis] > scores[best] - AXIS_STICKINESS) return inferredAxis;
     return best;
   }
@@ -114,14 +136,11 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
   // directions across it, and the axis the line slides along (the rail).
   function plane() {
     if (!end) return null;
-    const across = AXIS_NAMES.filter((name) => name !== end.planeAxis);
     const rail = end.axis && end.snap !== 'point' ? end.axis : null;
     return {
       start: start.position,
       end: end.position,
-      normal: AXES[end.planeAxis],
-      u: AXES[across[0]],
-      v: AXES[across[1]],
+      ...(faceDrawingPlane ?? axisDrawingPlane(end.planeAxis)),
       rail,
       railDirection: rail ? AXES[rail] : null,
     };
@@ -192,6 +211,7 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
 
   return {
     start,
+    facePlane,
     get end() {
       return end;
     },
@@ -200,6 +220,27 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
     strokePath,
     inkPath,
   };
+}
+
+// The axes that lie on a plane with this normal, such as X and Z on a
+// face that looks up.
+function axesOnPlane(normal) {
+  const unitNormal = new Vector3(...normal).normalize();
+  return AXIS_NAMES.filter((name) => Math.abs(unitNormal.dot(new Vector3(...AXES[name]))) < PARALLEL_SINE);
+}
+
+// The drawing plane named by its normal axis, with the other two axes
+// across it.
+function axisDrawingPlane(planeAxis) {
+  const across = AXIS_NAMES.filter((name) => name !== planeAxis);
+  return { normal: AXES[planeAxis], u: AXES[across[0]], v: AXES[across[1]] };
+}
+
+// The drawing plane on a face: its normal, and directions across it that
+// follow an axis on the face when there is one.
+function drawingPlaneOnFace(facePlane, axisNames) {
+  const frame = planeFrame(facePlane.normal, facePlane.origin, axisNames.length ? AXES[axisNames[0]] : null);
+  return { normal: frame.normal, u: frame.u, v: frame.v };
 }
 
 function distance(first, second) {

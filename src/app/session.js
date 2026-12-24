@@ -1,6 +1,7 @@
 // The session: live settings, the camera, the selection, the open object, the
-// loose line and the library save frame. Undo leaves all of it alone. Only a
-// setting the user changes goes back to the saved preferences.
+// chosen face, the loose line and the library save frame. Undo leaves all of
+// it alone. Only a setting the user changes goes back to the saved
+// preferences.
 import { checkSettings, defaultSettings } from '../core/settings.js';
 
 // Where the camera looks from and at before anything sets it, in meters.
@@ -146,6 +147,12 @@ export function createSession({ prefs, document }) {
     get openObjectId() {
       return openObjectId;
     },
+    // The face that Draw and Cut work on, as { objectId, faceId }: the
+    // selection when it is exactly one face of the open object. Otherwise
+    // null. It comes from the selection, so it is never saved.
+    get chosenFace() {
+      return chosenFaceOf(selection, openObjectId);
+    },
     get saveFrame() {
       return saveFrame;
     },
@@ -161,6 +168,13 @@ export function createSession({ prefs, document }) {
     setLooseLine,
     setSaveFrame,
   };
+}
+
+function chosenFaceOf(selection, openObjectId) {
+  if (selection.length !== 1) return null;
+  const [tag] = selection;
+  if (tag.kind !== 'face' || openObjectId === null || tag.objectId !== openObjectId) return null;
+  return Object.freeze({ objectId: tag.objectId, faceId: tag.id });
 }
 
 function cameraOf({ position, target }) {

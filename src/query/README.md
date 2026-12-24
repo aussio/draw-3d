@@ -21,9 +21,9 @@ Imports from: `mesh/` and `core/`, and math types from Three.js. Files in `query
 1. A point in reach pulls the position onto itself. Its reach is 1.4 snap distances.
 2. With `lines: true`, a line in reach pulls the position onto its drawn curve. On an axis guide, the position must be where the axis crosses the line.
 3. On an axis guide, a spot level with another point.
-4. The nearest grid spot on the guide.
+4. The nearest grid spot on the guide. On a slanted plane guide, the spot slides back onto the plane after its two coordinates round.
 
-A target that is close but not yet in reach comes back as `near`, for the dashed ring. A result that lands on an existing point counts as that point, so the new line joins it. `noSnap` (Shift) turns every rule off. `from` skips targets at the line's start. `stayOnGuide` keeps the position on a locked axis. `preferObjectId` picks that object's point where points of several objects share one spot, so the Draw tool joins the open object there. Snapping never knows which tool called it.
+A target that is close but not yet in reach comes back as `near`, for the dashed ring. A result that lands on an existing point counts as that point, so the new line joins it. `noSnap` (Shift) turns every rule off. `from` skips targets at the line's start. `stayOnGuide` keeps the position on a locked axis. `onPlane`, a plane `{ origin, normal, reach }` such as the chosen face's, lets only points and lines within `reach` of that plane pull, so the position stays on it. `preferObjectId` picks that object's point where points of several objects share one spot, so the Draw tool joins the open object there. Snapping never knows which tool called it.
 
 ## How to add
 

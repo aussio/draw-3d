@@ -7,7 +7,7 @@ Imports from: `format/`, `doc/` and `core/`. The layer rules also allow `cut/`, 
 | File | Job |
 |---|---|
 | `document.js` | The scene and the cut lines, with undo, shape versions and the `changed` notice. |
-| `session.js` | Live settings, the camera, the selection, the open object, the loose line and the library save frame. Undo leaves them alone. |
+| `session.js` | Live settings, the camera, the selection, the open object, the chosen face, the loose line and the library save frame. Undo leaves them alone. |
 | `fileActions.js` | Save, Open, adding a dropped file, and saving or adding a library tile. |
 | `objectActions.js` | Done, New object, Join, Separate and "Make new object". |
 
@@ -28,7 +28,7 @@ Imports from: `format/`, `doc/` and `core/`. The layer rules also allow `cut/`, 
 
 `createSession({ prefs, document })` loads the settings from the preferences and checks them. `setSetting(name, value)` is for a change the user makes in the panel, and is the only call that writes the preferences. `applyFileView(view)`, after Open, lays the file's good settings over the preferences for this session only, sets the camera and clears the selection, the open object and the save frame. When the document changes, the session drops tags and object ids that no longer exist, and drops the loose line. Every change sends `changed` through `session.onChanged(listener)`.
 
-The open object is the one object that new lines go into, or null. The loose line is `{ objectId, edgeId }` of the last line when it touched nothing else in the open object, or null. It drives the "Make new object" button. A new open object, a file view or any document change drops it. Opening and closing an object is not an undo step.
+The open object is the one object that new lines go into, or null. The chosen face, `session.chosenFace`, is `{ objectId, faceId }` when the selection is exactly one face of the open object, and null otherwise. It comes from the selection and the open object, so it has no setter and is never saved. Draw and Cut work on its plane. The loose line is `{ objectId, edgeId }` of the last line when it touched nothing else in the open object, or null. It drives the "Make new object" button. A new open object, a file view or any document change drops it. Opening and closing an object is not an undo step.
 
 ## The file actions
 

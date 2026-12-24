@@ -1,14 +1,15 @@
 // The Cut tool: drag cut lines across the shape, then tap the pink piece a
 // cut would remove to cut it out. A drag adds one cut line; a tap on a cut
 // plan applies it. Both are one undo step each. Escape with no drag removes
-// every cut line.
+// every cut line. With a face chosen, cut lines start and stay on that
+// face's plane, whatever face is nearer the pen.
 import { Ray, Vector3 } from 'three';
 import { curves } from '../core/curves.js';
 import { strokeFromWorldPoints } from '../core/strokeFit.js';
 import { ON_SURFACE_TOLERANCE, POINT_DECIMALS, roundToDecimals } from '../core/tolerances.js';
-import { facePlane } from '../doc/faceFinding.js';
 import { cutEdit } from '../cut/apply.js';
 import { screenDistance } from '../query/viewport.js';
+import { chosenFacePlane, worldFacePlane } from './facePlanes.js';
 import { createLineDrag } from './lineDrag.js';
 
 // Screen pixels the pen may move between down and up and still count as a
@@ -26,6 +27,7 @@ const CUT_LINE_LABEL = 'Cut line';
 const CUT_LABEL = 'Cut it out. Undo puts it back.';
 const CLEAR_LABEL = 'Removed the cut lines.';
 const START_HINT = 'Start a cut line on the shape: on a face, on a line, or on the end of another cut line.';
+const CHOSEN_FACE_STATUS = 'On the chosen face';
 
 // The small label next to a snapped marker, by snap kind.
 const SNAP_LABELS = Object.freeze({ point: 'point', grid: 'grid', align: 'level', line: 'on line' });
@@ -66,7 +68,7 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
     const start = startAt(event);
     hover = start;
     hint = start || plan ? '' : START_HINT;
-    if (start) drag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: snapOptions() });
+    if (start) drag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: snapOptions(), facePlane: start.chosen ? start.face : null });
   }
 
   function move(event) {
@@ -119,26 +121,22 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
   }
 
   // The snapped start under the pen with the face it is on, or null when
-  // the pen is not on the shape.
+  // the pen is not on the shape. On a chosen face, the start is anywhere on
+  // that face's plane, and only points and lines on it pull.
   function startAt(event) {
-    const face = faceUnder(event.screen);
-    const guide = face ?? facingGuide(event.screen);
-    const found = snapping.snap(event.screen, { ...snapOptions(), settings: event.settings, guide, noSnap: event.keys.shift });
+    const chosen = chosenFacePlane(document.scene, session);
+    const face = chosen ?? faceUnder(event.screen);
+    const guide = face ? { origin: face.origin, normal: face.normal } : facingGuide(event.screen);
+    const found = snapping.snap(event.screen, { ...snapOptions(), settings: event.settings, guide, noSnap: event.keys.shift, onPlane: chosen });
     if (!found) return null;
     if (!face && !SHAPE_SNAPS.has(found.snap)) return null;
-    return { ...found, face };
+    return { ...found, face, chosen: Boolean(chosen) };
   }
 
   // The plane in world space of the face under the pen, or null.
   function faceUnder(screen) {
     const hit = picking.faceAt(screen);
-    if (!hit) return null;
-    const scene = document.scene;
-    const plane = facePlane(scene.shapeOfObject(hit.tag.objectId), hit.tag.id);
-    if (!plane) return null;
-    const space = scene.space(hit.tag.objectId);
-    const normal = new Vector3(...space.directionToWorld(plane.normal)).normalize().toArray();
-    return { origin: space.toWorld(plane.origin), normal };
+    return hit ? worldFacePlane(document.scene, hit.tag.objectId, hit.tag.id) : null;
   }
 
   // Off a face, the start can only be a point or a line. The guide is then
@@ -174,10 +172,12 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
     });
   }
 
-  // The normal of the start's face when the end lies on that face too.
+  // The normal of the start's face when the end lies on that face too. On a
+  // chosen face the end always does.
   function faceNormalOf({ start, end }) {
     const face = start.face;
     if (!face) return null;
+    if (start.chosen) return face.normal;
     const offset = new Vector3(...end.position).sub(new Vector3(...face.origin));
     return Math.abs(offset.dot(new Vector3(...face.normal))) < ON_SURFACE_TOLERANCE ? face.normal : null;
   }
@@ -192,7 +192,9 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
   // --- the cut plan under the pen ---------------------------------------------
 
   // The nearest cut plan under the pen whose removed piece is not behind a
-  // face of the shape, or null.
+  // face of the shape, or null. The face the outline lies on never hides its
+  // own plan: on a bent face the removed piece is flat, so it sits a little
+  // behind the drawn face.
   function planAt(screen) {
     const { plans } = cutPlans.current();
     if (!plans.length) return null;
@@ -205,8 +207,12 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
     }
     if (!best) return null;
     const face = picking.faceAt(screen);
-    if (face && face.depth < best.depth - ON_SURFACE_TOLERANCE) return null;
+    if (face && face.depth < best.depth - ON_SURFACE_TOLERANCE && !isOutlineFace(best.plan, face.tag)) return null;
     return best.plan;
+  }
+
+  function isOutlineFace(plan, { objectId, id }) {
+    return objectId === plan.objectId && plan.outlineFaceIds.includes(id);
   }
 
   // How far along the ray it first meets the triangles, or null.
@@ -238,9 +244,10 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
     };
   }
 
-  // While Cut is on, the status says why the cut lines give no cut.
+  // While Cut is on, the status says why the cut lines give no cut, or that
+  // cut lines go on the chosen face.
   function idleStatus() {
-    return cutPlans.current().problem ?? '';
+    return cutPlans.current().problem ?? (session.chosenFace ? CHOSEN_FACE_STATUS : '');
   }
 
   function dragFeedback(current) {
