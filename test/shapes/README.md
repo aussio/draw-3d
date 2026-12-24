@@ -21,3 +21,11 @@ node test/shapes/writeShapes.js
 ```
 
 Then commit the changed `.json` files. A test fails if a saved file no longer matches its builder.
+
+## Files from bug reports
+
+`bugs/` holds scene files exactly as users saved them for a bug report. No builder makes them, so do not rebuild them, and the builder check above skips the folder.
+
+| File | What it is |
+|---|---|
+| `bugs/cut-did-not-work.json` | A box with a tunnel and wobbly lines, with four cut lines that draw a U on its front, open at the front's bottom edge. The cut failed with "Sorry, that cut did not work." `test/cut/cut.test.js` cuts it. |

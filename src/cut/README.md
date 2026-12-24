@@ -16,7 +16,7 @@ Imports from: `mesh/`, `doc/` and `core/`, and math types from Three.js. The lay
 2. A cut line on another side of the piece is a knife. It trims the cut with a flat plane through the line.
 3. Manifold subtracts the cutter from the piece's solid. The part that goes is the removed piece; the view draws it pink.
 4. Applying the plan writes the solid that stays back into the shape. Faces the cut does not touch keep their ids and face fields. A face that the cut splits gives each piece a copy of its fields. New faces on the cut walls get the default fields.
-5. A line that stays where it was keeps its curve. A new line along a cut line takes that cut line's curve. New points round to 6 decimals, as every new point does.
+5. A line that stays where it was keeps its curve. A line that the cut makes shorter keeps that piece of its curve; a piece of a stroke with none of the stroke's bend points inside is a straight line. A new line along a cut line takes that cut line's curve. New points round to 6 decimals, as every new point does.
 
 ## Limits
 
