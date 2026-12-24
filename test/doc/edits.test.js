@@ -493,3 +493,91 @@ describe('separate', () => {
     expect(separate(scene, { objectId, edgeId: edge.id })).toEqual({ objectIds: [objectId], moved: new Map() });
   });
 });
+
+// A closed unit square line from the point it starts on, along +X first.
+const CLOSED_SQUARE = { type: 'path', n: [0, 0, 1], u: [1, 0, 0], points: [[1, 0], [1, 1], [0, 1]] };
+const CLOSED_SEGMENTS = 32;
+
+function drawLoop(scene, curve, position = [0, 0, 0]) {
+  return drawLine(scene, { start: at(position), end: at(position), curve, segments: CLOSED_SEGMENTS });
+}
+
+describe('closed lines', () => {
+  it('draws a loop that ends on its start as one line with a face', () => {
+    const scene = createScene();
+    const { objectId, edgeId } = drawLoop(scene, CLOSED_SQUARE);
+    const shape = scene.shapeOfObject(objectId);
+    expect(shape.points()).toHaveLength(1);
+    expect(shape.edge(edgeId).a).toBe(shape.edge(edgeId).b);
+    expect(shape.edge(edgeId).curve).toEqual(CLOSED_SQUARE);
+    expect(shape.faces().map((face) => face.loops)).toEqual([[[edgeId]]]);
+  });
+
+  it('refuses a loop that is straight or has too few points, and changes nothing', () => {
+    const scene = createScene();
+    expect(drawLoop(scene, { type: 'line' })).toBeNull();
+    expect(drawLoop(scene, { ...CLOSED_SQUARE, points: [[1, 0]] })).toBeNull();
+    expect(scene.objects()).toEqual([]);
+  });
+
+  it('keeps a loop that crosses itself as one line with no face', () => {
+    const scene = createScene();
+    const bowTie = { ...CLOSED_SQUARE, points: [[1, 1], [1, 0], [0, 1]] };
+    const { objectId } = drawLoop(scene, bowTie);
+    const shape = scene.shapeOfObject(objectId);
+    expect(shape.edges()).toHaveLength(1);
+    expect(shape.faces()).toEqual([]);
+  });
+
+  it('moves the whole loop with its point', () => {
+    const scene = createScene();
+    const { objectId, edgeId } = drawLoop(scene, CLOSED_SQUARE);
+    const shape = scene.shapeOfObject(objectId);
+    movePoints(scene, { objectId, moves: [{ pointId: shape.edge(edgeId).a, position: [2, 3, 0] }] });
+    const position = shape.pointPosition(shape.edge(edgeId).a);
+    expect(shape.edge(edgeId).curve).toEqual(CLOSED_SQUARE);
+    expect(curves.path.pointAt(shape.edge(edgeId).curve, position, position, 0.5)).toEqual([3, 4, 0]);
+    expect(shape.faces()).toHaveLength(1);
+  });
+
+  it('splits a loop into two open lines, and its face uses both', () => {
+    const scene = createScene();
+    const { objectId, edgeId } = drawLoop(scene, CLOSED_SQUARE);
+    const shape = scene.shapeOfObject(objectId);
+    const start = shape.edge(edgeId).a;
+    const { pointId } = splitLine(scene, { objectId, edgeId, t: 0.5 });
+    expect(shape.pointPosition(pointId)).toEqual([1, 1, 0]);
+    const halves = shape.edgesAt(pointId).map((id) => shape.edge(id));
+    expect(halves).toHaveLength(2);
+    for (const half of halves) {
+      expect([half.a, half.b].sort()).toEqual([start, pointId].sort());
+      expect(half.curve.type).toBe('path');
+      expect(half.curve.u).toBeUndefined();
+    }
+    expect(shape.faces()[0].loops[0]).toHaveLength(2);
+  });
+
+  it('takes the face away when the loop is erased', () => {
+    const scene = createScene();
+    const objectId = drawPath(scene, SQUARE);
+    const { edgeId } = drawLine(scene, { objectId, start: at([3, 0, 0]), end: at([3, 0, 0]), curve: CLOSED_SQUARE, segments: CLOSED_SEGMENTS });
+    const shape = scene.shapeOfObject(objectId);
+    expect(shape.faces()).toHaveLength(2);
+    erase(scene, { objectId, edgeIds: [edgeId] });
+    expect(shape.faces()).toHaveLength(1);
+    expect(shape.hasEdge(edgeId)).toBe(false);
+  });
+
+  it('turns and scales a loop with its object when objects join', () => {
+    const scene = createScene();
+    const first = drawPath(scene, SQUARE);
+    const { objectId: second } = drawLoop(scene, CLOSED_SQUARE, [5, 0, 0]);
+    // A quarter turn about +X, and twice the size.
+    scene.updateObject(second, { transform: { rotation: [Math.SQRT1_2, 0, 0, Math.SQRT1_2], scale: [2, 2, 2] } });
+    joinObjects(scene, { objectIds: [first, second] });
+    const loop = scene.shapeOfObject(first).edges().find((edge) => edge.a === edge.b);
+    expect(loop.curve.n).toEqual([0, -1, 0]);
+    expect(loop.curve.u).toEqual([1, 0, 0]);
+    expect(loop.curve.points).toEqual([[2, 0], [2, 2], [0, 2]]);
+  });
+});
