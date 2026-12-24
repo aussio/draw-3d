@@ -5,6 +5,7 @@ import { Vector3 } from 'three';
 import { curves } from '../core/curves.js';
 import { newellNormal, planeFrame, pointInLoops, signedArea, toFlat, triangulateFlat, closestOnSegment } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, POINT_DECIMALS, POINT_JOIN_DISTANCE, roundToDecimals } from '../core/tolerances.js';
+import { cleanUp as cleanUpShape } from '../doc/cleanUp.js';
 import { faceFields } from '../doc/shape.js';
 import { sampleLines } from '../mesh/meshing.js';
 
@@ -144,11 +145,16 @@ export function solidData(solid) {
 // The doc/ edit that does the cut: `(scene, cuts) => void` for doc.edit. It
 // swaps the piece's faces for the faces of the result and removes the cut
 // lines the plan used. `strokeSegments` is the segment count for new lines
-// that copy a drawn cut line.
-export function cutEdit(plan, { strokeSegments }) {
+// that copy a drawn cut line. With `cleanUp`, a wall that lies in the plane
+// of an old face next to it joins that face, and then the piece is cleaned
+// up (see doc/cleanUp.js), all in the same edit.
+export function cutEdit(plan, { strokeSegments, cleanUp = false }) {
   return (scene, cuts) => {
     try {
-      rebuildPiece(scene.shape(plan.shapeId), plan, strokeSegments);
+      const shape = scene.shape(plan.shapeId);
+      const firstNewId = shape.nextId;
+      rebuildPiece(shape, plan, { strokeSegments, joinWalls: cleanUp });
+      if (cleanUp) cleanUpShape(scene, { objectId: plan.objectId, pointIds: cutPiecePoints(shape, plan, firstNewId) });
     } catch (error) {
       throw new Error(FAILED_MESSAGE, { cause: error });
     }
@@ -158,10 +164,22 @@ export function cutEdit(plan, { strokeSegments }) {
   };
 }
 
-// Writes the result solid into the shape in place of the piece.
-function rebuildPiece(shape, plan, strokeSegments) {
+// The points of every piece that holds a face the cut wrote: an old face
+// it kept, or a face with an id from `firstNewId` on.
+function cutPiecePoints(shape, plan, firstNewId) {
+  const written = (faceId) => faceId >= firstNewId || plan.faceIds.includes(faceId);
+  return shape
+    .connectedPieces()
+    .filter((piece) => piece.faceIds.some(written))
+    .flatMap((piece) => piece.pointIds);
+}
+
+// Writes the result solid into the shape in place of the piece. With
+// `joinWalls`, wall triangles can join an old face (see `faceGroups`).
+function rebuildPiece(shape, plan, { strokeSegments, joinWalls }) {
   const mesh = mergedMesh(plan.result, shape, plan.pointIds);
-  const faces = faceGroups(mesh).flatMap((group) => groupFaces(mesh, group));
+  const joinable = new Set(joinWalls ? plan.faceIds.filter((faceId) => takesWalls(shape.face(faceId))) : []);
+  const faces = faceGroups(mesh, joinable).flatMap((group) => groupFaces(mesh, group));
   const corners = cornerVertices(mesh, faces);
   const chains = faceChains(faces, corners);
   const lineSpecs = new Map([...chains.values()].map((chain) => [chain.key, chainLine(shape, plan, mesh, chain.vertices, strokeSegments)]));
@@ -219,23 +237,38 @@ function triangleMeasures(vertices, corners) {
 
 // Triangles joined into faces. Triangles from one old face stay together.
 // Wall triangles join when they share a side and lie in one plane. A sliver
-// joins the triangle across its longest side.
-function faceGroups(mesh) {
+// joins the triangle across its longest side. A wall also joins an old face
+// in `joinable` the same way, and the joined face keeps the old face's id.
+// No group ever holds two old faces.
+function faceGroups(mesh, joinable) {
   const leaders = mesh.triangles.map((_, index) => index);
+  const faceIdOf = mesh.triangles.map((triangle) => triangle.faceId);
   const leaderOf = (index) => {
     while (leaders[index] !== index) index = leaders[index] = leaders[leaders[index]];
     return index;
   };
   for (const [first, second, side] of neighborPairs(mesh)) {
-    if (belongTogether(mesh.triangles[first], mesh.triangles[second], side)) leaders[leaderOf(first)] = leaderOf(second);
+    if (!belongTogether(mesh.triangles[first], mesh.triangles[second], side, joinable)) continue;
+    const [firstLeader, secondLeader] = [leaderOf(first), leaderOf(second)];
+    const [firstFace, secondFace] = [faceIdOf[firstLeader], faceIdOf[secondLeader]];
+    if (firstLeader === secondLeader || (firstFace !== null && secondFace !== null && firstFace !== secondFace)) continue;
+    leaders[firstLeader] = secondLeader;
+    faceIdOf[secondLeader] = secondFace ?? firstFace;
   }
   const groups = new Map();
-  mesh.triangles.forEach((triangle, index) => {
+  mesh.triangles.forEach((_, index) => {
     const leader = leaderOf(index);
-    if (!groups.has(leader)) groups.set(leader, { faceId: triangle.faceId, triangles: [] });
+    if (!groups.has(leader)) groups.set(leader, { faceId: faceIdOf[leader], triangles: [] });
     groups.get(leader).triangles.push(index);
   });
   return [...groups.values()];
+}
+
+// An old face that a wall can join: one with no material on either side, so
+// the wall does not take on a color the user gave one face. Materials are not
+// in the file format yet, so today every old face can take walls.
+function takesWalls(face) {
+  return face.material === undefined && face.backMaterial === undefined;
 }
 
 // Pairs of triangles that share a side, with the side number in the first.
@@ -252,10 +285,11 @@ function neighborPairs(mesh) {
   return pairs;
 }
 
-function belongTogether(first, second, side) {
-  if (first.faceId !== second.faceId) return false;
-  if (first.faceId !== null) return true;
-  if (!first.normal) return side === first.longestSide;
+function belongTogether(first, second, side, joinable) {
+  if (first.faceId !== null && first.faceId === second.faceId) return true;
+  const wallAndJoinable = (wall, old) => wall.faceId === null && (old.faceId === null || joinable.has(old.faceId));
+  if (!wallAndJoinable(first, second) && !wallAndJoinable(second, first)) return false;
+  if (!first.normal) return first.faceId === null && side === first.longestSide;
   if (!second.normal) return false;
   return first.normal.dot(second.normal) > SAME_PLANE_COSINE && Math.abs(first.offset - second.offset) < ON_SURFACE_TOLERANCE;
 }

@@ -196,6 +196,7 @@ const ACTIONS = {
   newObject: () => status.showMessage(objectActions.newObject()),
   join: () => objectEdit(objectActions.join),
   separate: () => objectEdit(objectActions.separate),
+  cleanUp: () => objectEdit(objectActions.cleanUp),
   makeNewObject: () => objectEdit(objectActions.makeNewObject),
 };
 

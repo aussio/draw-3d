@@ -21,6 +21,8 @@ export const SETTINGS = deepFreeze([
   { name: 'snapDistance', default: 10, type: 'integer', range: [0, 30] },
   { name: 'showFaces', default: true, type: 'boolean' },
   { name: 'boxFromThreeLines', default: false, type: 'boolean' },
+  // Each cut cleans up the piece it cut, in the same undo step.
+  { name: 'cleanUpAfterCut', default: true, type: 'boolean' },
   // How much of the pen's wobble a new line keeps: 0 is straight, 1 is as drawn.
   { name: 'handWobble', default: 1, type: 'number', range: [0, 2] },
   // A fraction of the line length. Stroke fit keeps every pen point within it.

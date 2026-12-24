@@ -44,11 +44,13 @@ On a computer that is not a Mac, use Ctrl in place of ⌘. Most buttons in the p
 
 - Show faces (L): fill in the faces that lines close off.
 - Box from 3 lines (B): draw three lines out of one corner, and the app draws the rest of the box.
+- Clean up after cut: each cut tidies the piece it cut, in the same undo step. A new wall that lies flat against a face next to it joins that face, and the extra points and tiny faces that the cut leaves go. It is on at first.
 
 ### Objects
 
 - Join (J): join the objects that hold the selection into one object.
 - Separate: split the open or selected object into one object for each piece that does not touch the rest.
+- Clean up (K): tidy the open object in one undo step. Points less than 1 mm apart become one point. A point in the middle of a straight line goes, and its two lines become one. Faces with no area and thin spikes go. Clean up never removes a line that you drew across a face, never joins two faces, and leaves curved lines curved.
 - Done and New object, in the bar of the open object: close the open object. After New object, the next line starts a new object.
 - Make new object: shows when the last line touches nothing else in its object, and moves that line into an object of its own.
 

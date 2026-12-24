@@ -9,7 +9,7 @@ Imports from: `format/`, `doc/` and `core/`. The layer rules also allow `cut/`, 
 | `document.js` | The scene and the cut lines, with undo, shape versions and the `changed` notice. |
 | `session.js` | Live settings, the camera, the selection, the open object, the chosen face, the loose line and the library save frame. Undo leaves them alone. |
 | `fileActions.js` | Save, Open, adding a dropped file, and saving or adding a library tile. |
-| `objectActions.js` | Done, New object, Join, Separate and "Make new object". |
+| `objectActions.js` | Done, New object, Join, Separate, Clean up and "Make new object". |
 
 ## The document
 
@@ -36,13 +36,14 @@ The open object is the one object that new lines go into, or null. The chosen fa
 
 ## The object actions
 
-`createObjectActions({ document, session })` returns `{ openObject, done, newObject, join, separate, makeNewObject }`. Each returns the message for the status line.
+`createObjectActions({ document, session })` returns `{ openObject, done, newObject, join, separate, cleanUp, makeNewObject }`. Each returns the message for the status line.
 
 - Done and New object both close the open object, so the next line makes a new object.
 - Join joins the objects that hold the selection. The open object stays if it is one of them. Otherwise the first of them in the scene stays.
 - Separate splits the open object into its loose pieces. With nothing open, it splits the one selected object.
+- Clean up tidies the open object with the clean up edit in `doc/cleanUp.js`. It welds points up to 1 mm apart, and says how many points, lines and faces went. With nothing open, it asks you to open an object.
 - "Make new object" moves the loose line into a new object with no name, and opens that object.
-- Join, Separate and Make new object are one undo step each. Each reads the selection before the edit and moves it to the new ids through the map that the edit returns. If an action cannot run, it returns a plain message and makes no undo step.
+- Join, Separate, Clean up and Make new object are one undo step each. Each reads the selection before the edit and moves it to the new ids through the map that the edit returns. If an action cannot run, it returns a plain message and makes no undo step.
 
 ## How to add
 

@@ -162,6 +162,15 @@ export const COMMANDS = deepFreeze([
     setting: 'boxFromThreeLines',
     tooltip: 'Draw three lines out of one corner and the rest of the box finishes itself. The new lines copy the wobble of the three you drew.',
   },
+  {
+    name: 'cleanUpAfterCut',
+    label: 'Clean up after cut',
+    key: null,
+    group: 'shape',
+    setting: 'cleanUpAfterCut',
+    tooltip:
+      'Each cut tidies the piece it cut. A new wall that lies flat against a face next to it joins that face, and the extra points and tiny faces that the cut leaves behind go. Undo takes back the cut and the tidy up together.',
+  },
 
   // --- objects ---
   {
@@ -177,6 +186,14 @@ export const COMMANDS = deepFreeze([
     key: null,
     group: 'objects',
     tooltip: 'Split the open object, or the selected object, into one object for each piece that does not touch the rest.',
+  },
+  {
+    name: 'cleanUp',
+    label: 'Clean up',
+    key: 'k',
+    group: 'objects',
+    tooltip:
+      'Tidy the open object. Points less than 1 mm apart become one point, extra points in the middle of a straight line go, and faces with no area go. The lines you drew across a face stay.',
   },
   {
     name: 'done',

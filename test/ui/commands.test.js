@@ -34,6 +34,11 @@ describe('command table', () => {
     expect(['s', 'v', 'c', 'e'].map((key) => findCommand(press(key)).name)).toEqual(['selectTool', 'moveTool', 'cutTool', 'eraseTool']);
   });
 
+  it('has K for Clean up', () => {
+    expect(findCommand(press('k')).name).toBe('cleanUp');
+    expect(command('cleanUpAfterCut').setting).toBe('cleanUpAfterCut');
+  });
+
   it('has J for Join, and no key for the other object rows', () => {
     expect(findCommand(press('j')).name).toBe('join');
     expect(['separate', 'done', 'newObject', 'makeNewObject'].map((name) => command(name).key)).toEqual([null, null, null, null]);

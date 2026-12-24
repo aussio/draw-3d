@@ -185,7 +185,7 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
   // The plan comes from the current answer, so it matches the scene the
   // edit runs on. A failed cut puts the scene back and says so.
   function applyCut(plan, cutSettings) {
-    document.edit(CUT_LABEL, cutEdit(plan, { strokeSegments: cutSettings.strokeSegments }));
+    document.edit(CUT_LABEL, cutEdit(plan, { strokeSegments: cutSettings.strokeSegments, cleanUp: cutSettings.cleanUpAfterCut }));
     hoverPlan = null;
   }
 

@@ -96,6 +96,7 @@ The only code that changes a shape. It never reads settings. A value such as `se
 - `scene.js`. Objects and shapes, plus `toData()`, `fromData()` and `extract(objectIds)`, which give and take the plain data that the format writes. Each object has one shape and no parent for now. `scene.js` also owns world-to-object conversion. Edits take object-space input, and tools convert through this one helper.
 - `faceFinding.js`. Finds new faces around a new line, and splits a face by a line. It accepts loops of any length, checks that a line really runs across a face, and makes new faces on a closed shape point outward.
 - `edits.js`. Every edit as a function `(scene, args)`. An edit returns only what its caller needs, such as the id of a new line. The edits: draw line, erase, join points, move points, split line, box from three lines, insert scene data, join objects and separate. Insert scene data gives new ids to clashing ids, merges identical materials and applies a placement offset. Adding a library tile and dropping a file both use it. The erase merge checks that the two faces share a plane.
+- `cleanUp.js`. The clean up edit, `cleanUp(scene, { objectId, weldDistance, pointIds })`, in a file of its own because `edits.js` is long. It welds points closer than the weld distance, joins two lines that run beside each other between the same two points, folds spikes, and removes spare points in the middle of a straight line. A face that ends up with no area goes. It never joins two faces and never joins a curved line. With `pointIds`, only those points and the lines and faces between them take part. Cut uses that for the piece it cut.
 
 ### format/, mesh/, storage/: services on the data
 
@@ -126,7 +127,7 @@ The only code that changes a shape. It never reads settings. A value such as `se
 - The selection holds `{ objectId, kind, id }` tags, the same tag shape that picking returns.
 - The chosen face is `{ objectId, faceId }` when the selection is exactly one face of the open object, and null otherwise. The session works it out from the selection, so it has no state of its own.
 - `fileActions.js`. Save writes `doc.toData()` plus the session's camera and settings as `view`. A library tile writes `scene.extract([objectId])` with no `view`. Open replaces the document. Dropping a file and adding a tile both run the insert scene data edit. The library save frame sets the session's save frame to the tile's object ids. The scene view then hides everything else, and nothing replaces the document.
-- `objectActions.js`. Done and New object close the open object. Join, Separate and "Make new object" are one undo step each, and they move the selection to the new ids through the maps that the edits return.
+- `objectActions.js`. Done and New object close the open object. Join, Separate, Clean up and "Make new object" are one undo step each, and they move the selection to the new ids through the maps that the edits return. Clean up works on the open object and welds points up to 1 mm apart.
 
 ### query/, tools/, input/, view/, ui/: what the user touches
 
@@ -170,7 +171,7 @@ A tool is a plain object made by `createXTool(context)`. The context holds the d
 | A setting | One entry in `core/settings.js`. The panel, the preferences and the file read that table. |
 | A file field | One row in the field table in `format/sceneFormat.js`. Edits that make that item set the field. |
 | A curve type | One entry in `core/curves.js`. |
-| An edit | One function in `doc/edits.js`. A tool calls it through `doc.edit` or `doc.update`. |
+| An edit | One function in `doc/edits.js`. A tool calls it through `doc.edit` or `doc.update`. A large edit, such as clean up, gets a file of its own in `doc/`. |
 | A command or key | One row in `ui/commands.js`, with its action attached in `main.js`. |
 | A color | One CSS variable, read in `view/palette.js`. |
 | A shared tolerance | `core/tolerances.js`. |
