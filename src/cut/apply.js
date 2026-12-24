@@ -2,7 +2,7 @@
 // back into points, lines and faces of that shape. `cutEdit` gives the doc/
 // edit that writes a cut plan into the scene.
 import { Vector3 } from 'three';
-import { curves } from '../core/curves.js';
+import { curves, isClosedPath } from '../core/curves.js';
 import { newellNormal, planeFrame, pointInLoops, signedArea, toFlat, triangulateFlat, closestOnSegment } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, POINT_DECIMALS, POINT_JOIN_DISTANCE, roundToDecimals } from '../core/tolerances.js';
 import { cleanUp as cleanUpShape } from '../doc/cleanUp.js';
@@ -438,7 +438,7 @@ function oldEdgePiece(shape, edges, positions) {
     if (!positions.every((position) => distanceToPath(position, path) <= ON_SURFACE_TOLERANCE)) continue;
     const a = shape.pointPosition(edge.a);
     const b = shape.pointPosition(edge.b);
-    const curve = curvePiece(edge.curve, a, b, positions[0], positions[positions.length - 1]);
+    const curve = edge.a === edge.b ? closedCurvePiece(edge.curve, a, positions) : curvePiece(edge.curve, a, b, positions[0], positions[positions.length - 1]);
     if (curve) return { curve, segments: edge.segments, smooth: edge.smooth };
   }
   return null;
@@ -496,6 +496,33 @@ function curvePiece(curve = { type: 'line' }, a, b, from, to) {
   const forward = table.piece(curve, a, b, Math.min(startT, endT), Math.max(startT, endT));
   const piece = startT < endT ? forward : curves[forward.type].reversed(forward);
   return curves[piece.type].check(piece, from, to) ? { type: 'line' } : piece;
+}
+
+// The part of a closed line that a chain runs along, as a curve from the
+// chain's start to its end, or null when it has no length. A closed line
+// goes both ways round from one spot to another, so a spot in the middle of
+// the chain says which way. Its start point sits at both t = 0 and t = 1,
+// so the turns are counted round the loop.
+function closedCurvePiece(curve, a, positions) {
+  if (!isClosedPath(curve)) return null;
+  const table = curves[curve.type];
+  const from = positions[0];
+  const to = positions[positions.length - 1];
+  const middleIndex = Math.floor(positions.length / 2);
+  const middle = positions.length > 2 ? positions[middleIndex] : new Vector3(...from).lerp(new Vector3(...to), 1 / 2).toArray();
+  const startT = table.closestT(curve, a, a, from);
+  const endT = table.closestT(curve, a, a, to);
+  const middleT = table.closestT(curve, a, a, middle);
+  const roundTrip = (t) => positiveModulo(t - startT, 1);
+  if (roundTrip(endT) < MIN_PIECE_SHARE || roundTrip(endT) > 1 - MIN_PIECE_SHARE) return null;
+  const forward = roundTrip(middleT) < roundTrip(endT);
+  const backward = forward ? null : table.piece(curve, a, a, endT, startT);
+  const piece = forward ? table.piece(curve, a, a, startT, endT) : curves[backward.type].reversed(backward);
+  return curves[piece.type].check(piece, from, to) ? { type: 'line' } : piece;
+}
+
+function positiveModulo(value, size) {
+  return ((value % size) + size) % size;
 }
 
 function edgePath(shape, edge) {

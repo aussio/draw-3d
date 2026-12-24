@@ -5,7 +5,7 @@
 // face's plane, whatever face is nearer the pen.
 import { Ray, Vector3 } from 'three';
 import { curves } from '../core/curves.js';
-import { strokeFromWorldPoints } from '../core/strokeFit.js';
+import { pathFromWorldPoints } from '../core/strokeFit.js';
 import { errorText } from '../core/statusText.js';
 import { ON_SURFACE_TOLERANCE, POINT_DECIMALS, roundToDecimals } from '../core/tolerances.js';
 import { cutEdit } from '../cut/apply.js';
@@ -166,7 +166,7 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
   function cutLineCurve(current, lineSettings, a, b) {
     const path = current.strokePath(lineSettings.handWobble, faceNormalOf(current));
     if (!path) return { type: 'line' };
-    return strokeFromWorldPoints(path.points, a, b, {
+    return pathFromWorldPoints(path.points, a, b, {
       normal: path.normal,
       tolerance: lineSettings.strokeTolerance,
       maximumPoints: lineSettings.maximumStrokePoints,

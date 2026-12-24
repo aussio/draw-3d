@@ -137,6 +137,8 @@ function weld(work, from, into) {
   }
   for (const edgeId of shape.edgesAt(from)) {
     const edge = shape.edge(edgeId);
+    // A closed line, such as a drawn circle, keeps its point.
+    if (edge.a === edge.b) return false;
     const other = otherEnd(edge, from);
     const twin = lineTo.get(other);
     if (other === into) {

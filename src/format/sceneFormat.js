@@ -1,4 +1,6 @@
-// Reads, checks and writes scene files in format version 3 (docs/format-v3.md).
+// Reads, checks and writes scene files in format version 4 (docs/format-v4.md).
+// It also reads version 3 files (docs/format-v3.md) and upgrades them on the
+// way in, so the rest of the app only sees version 4.
 // One field table per item kind drives the reader, the checks and the writer.
 //
 // Plain scene data is what readScene returns and what writeScene and
@@ -9,7 +11,8 @@
 //   shape  { id, name, nextId, points, edges, faces, extras }
 //   point  { id, position: [x, y, z] }          (the file writes [id, x, y, z])
 //   edge   { id, a, b, segments, smooth, curve, extras }
-//   curve  { type: 'line' } or { type: 'stroke', n, points }
+//   curve  { type: 'line' }, { type: 'path', n, points } (open) or
+//          { type: 'path', n, u, points } (closed)
 //   face   { id, loops, detail, extras }
 //   object { id, name, shape, transform: { translation, rotation, scale }, extras }
 //   view   null, or { camera: { position, target }, cuts, settings }
@@ -31,7 +34,12 @@ import { curves } from '../core/curves.js';
 import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
 
 const FORMAT_NAME = 'line-cube-scene';
-const FORMAT_VERSION = 3;
+const FORMAT_VERSION = 4;
+// The older version that the reader upgrades. Its `stroke` curve has the
+// same numbers as a `path`; only the meaning of t changed.
+const OLD_FORMAT_VERSION = 3;
+const OLD_CURVE_TYPE = 'stroke';
+const NEW_CURVE_TYPE = 'path';
 
 // A file over 64 MB is refused before it is parsed.
 const BYTES_PER_MEGABYTE = 1024 * 1024;
@@ -88,6 +96,8 @@ const WHOLE_FILE = 'file';
 //   item          the kind of a nested item
 //   list          the kind of each item in a list; one item per line
 //   notSupported  a planned key that the reader refuses until its feature lands
+//   optional      the key has no default; when it is missing, the item has
+//                 no such key
 const EXTRAS_FIELD = { key: 'extras', default: {}, check: checkFreeObject };
 
 // A kind is { fields } or { fieldsByType } (the curve, whose keys depend on
@@ -143,9 +153,11 @@ const KINDS = {
   curve: {
     fieldsByType: {
       line: [{ key: 'type', required: true }],
-      stroke: [
+      // A closed path has `u`; an open one does not.
+      path: [
         { key: 'type', required: true },
         { key: 'n', required: true, check: checkFiniteNumbers },
+        { key: 'u', optional: true, check: checkFiniteNumbers },
         { key: 'points', required: true, check: checkFiniteNumbers },
       ],
     },
@@ -211,7 +223,7 @@ const KINDS = {
 export function readScene(text) {
   checkFileSize(text);
   const parsed = parseJson(text);
-  return completeScene(parsed, FROM_FILE);
+  return completeScene(upgradeOldVersion(parsed), FROM_FILE);
 }
 
 // The text of a file. The same data always gives the same bytes. Throws on
@@ -230,6 +242,24 @@ export function checkScene(data) {
     if (error.name !== PROBLEM_NAME) throw error;
     return error.message;
   }
+}
+
+// A version 3 file as version 4: each `stroke` curve, on an edge or a cut
+// line, becomes a `path` with the same numbers. A stroke's points rise
+// strictly inside (0, 1), so every stroke is also a good open path. Other
+// input comes back as it is, and the checks report its problems.
+function upgradeOldVersion(parsed) {
+  if (!isPlainObject(parsed) || parsed.version !== OLD_FORMAT_VERSION) return parsed;
+  const upgraded = { ...parsed, version: FORMAT_VERSION };
+  const renamed = (curve) => (isPlainObject(curve) && curve.type === OLD_CURVE_TYPE ? { ...curve, type: NEW_CURVE_TYPE } : curve);
+  const withCurve = (item) => (isPlainObject(item) && 'curve' in item ? { ...item, curve: renamed(item.curve) } : item);
+  const mapList = (list, change) => (Array.isArray(list) ? list.map(change) : list);
+  if (isPlainObject(parsed.model)) {
+    const shapes = mapList(parsed.model.shapes, (shape) => (isPlainObject(shape) && 'edges' in shape ? { ...shape, edges: mapList(shape.edges, withCurve) } : shape));
+    upgraded.model = 'shapes' in parsed.model ? { ...parsed.model, shapes } : parsed.model;
+  }
+  if (isPlainObject(parsed.view) && 'cuts' in parsed.view) upgraded.view = { ...parsed.view, cuts: mapList(parsed.view.cuts, withCurve) };
+  return upgraded;
 }
 
 // Checks everything and fills in every default.
@@ -322,6 +352,7 @@ function completeField(field, input, item, place, source) {
   if ('constant' in field) return;
   if (!present) {
     if (field.required) fail(fieldPlace, 'is missing');
+    if (field.optional) return;
     item[field.key] = typeof field.default === 'function' ? undefined : structuredClone(field.default);
     return;
   }
@@ -642,6 +673,7 @@ function sortedById(kindName, items) {
 function isDefault(field, item) {
   if ('constant' in field || field.required) return false;
   const value = item[field.key];
+  if (field.optional) return value === undefined;
   const fallback = typeof field.default === 'function' ? field.default(item) : field.default;
   if (Array.isArray(fallback) && !fallback.length) return value.length === 0;
   return printInline(value) === printInline(fallback);

@@ -1,47 +1,71 @@
 // Stroke fit: turns pen points, already laid on the drawing plane, into a
-// stroke curve. It simplifies to a tolerance and never smooths, so corners stay.
-import { curves, strokeNormal, toStrokePoints } from './curves.js';
+// path curve. It simplifies to a tolerance and never smooths, so corners stay.
+// The path may turn back, cross itself, or close on its own start.
+import { Vector2 } from 'three';
+import { curves, pathNormal, toClosedPathPoints, toPathPoints } from './curves.js';
 import { closestOnSegment } from './planar.js';
 import { STROKE_ROUND_STEP } from './tolerances.js';
 
-// When a stroke needs more points than the maximum, each new try raises the
+// When a path needs more points than the maximum, each new try raises the
 // tolerance by this factor. A small factor keeps the result close to the
 // tolerance asked for, at the cost of more tries.
 const TOLERANCE_GROWTH = 1.25;
-const STROKE_START = [0, 0];
-const STROKE_END = [1, 0];
+// An open path's ends sit at along 0 and 1 with no side offset.
+const OPEN_START = [0, 0];
+const OPEN_END = [1, 0];
+// A closed path starts and ends on a, at [0, 0] in meters.
+const CLOSED_END = [0, 0];
+// A closed path keeps at least this many points, or it has no inside.
+const CLOSED_POINT_MINIMUM = 2;
 
 // `options.normal` is the drawing plane's normal. `options.tolerance` is a
-// fraction of the line length: every pen point stays within that distance of
-// the result. `options.maximumPoints` caps the stroke's point count.
-export function strokeFromWorldPoints(points, a, b, options) {
-  const normal = strokeNormal(options.normal);
-  const strokePoints = normal && toStrokePoints(points, normal, a, b);
-  if (!strokePoints) return curves.line.fromWorldPoints(points, a, b, options);
-  const path = pathWithoutRepeats(strokePoints);
-  const kept = simplifyToCount(path, options.tolerance, options.maximumPoints);
-  return curves.stroke.round({ type: 'stroke', n: normal, points: kept });
+// fraction of the line's size: every pen point stays within that distance of
+// the result. An open line's size is the distance between its ends. A closed
+// line's size is the farthest its pen points get from its start.
+// `options.maximumPoints` caps the path's point count. When a and b are one
+// spot, the path is closed, and `options.u` may give its direction.
+export function pathFromWorldPoints(points, a, b, options) {
+  const normal = pathNormal(options.normal);
+  if (!normal) return curves.line.fromWorldPoints(points, a, b, options);
+  if (sameSpot(a, b)) return closedPath(points, a, normal, options);
+  const fractions = toPathPoints(points, normal, a, b);
+  if (!fractions) return curves.line.fromWorldPoints(points, a, b, options);
+  const kept = simplifyToCount(withoutRepeats(fractions, OPEN_START, OPEN_END, STROKE_ROUND_STEP), options.tolerance, options.maximumPoints);
+  return curves.path.round({ type: 'path', n: normal, points: kept });
+}
+
+function closedPath(points, a, normal, options) {
+  // Lets the curve table pick u, so it matches the path a closed piece gets.
+  const picked = curves.path.fromWorldPoints(points, a, a, { normal, u: options.u });
+  if (!picked.u) return picked;
+  const flat = toClosedPathPoints(points, normal, picked.u, a);
+  const size = Math.max(0, ...flat.map((point) => new Vector2(...point).length()));
+  const step = STROKE_ROUND_STEP * size;
+  const maximumPoints = Math.max(options.maximumPoints, CLOSED_POINT_MINIMUM);
+  const kept = simplifyToCount(withoutRepeats(flat, CLOSED_END, CLOSED_END, step), options.tolerance * size, maximumPoints, step);
+  return curves.path.round({ type: 'path', n: normal, u: picked.u, points: kept });
 }
 
 // The path from the start to the end through the pen points, without points
-// that sit on the point kept before them. A pen that pauses sends the same
-// spot many times. The two ends always stay.
-function pathWithoutRepeats(strokePoints) {
-  const path = [STROKE_START];
-  for (const point of [...strokePoints, STROKE_END]) {
+// that sit within `step` of the point kept before them. A pen that pauses
+// sends the same spot many times. The two ends always stay.
+function withoutRepeats(points, start, end, step) {
+  const path = [start];
+  for (const point of [...points, end]) {
     const last = path[path.length - 1];
-    if (distance(point, last) >= STROKE_ROUND_STEP) path.push(point);
-    else if (point === STROKE_END) path[path.length - 1] = STROKE_END;
+    if (distance(point, last) >= step) path.push(point);
+    else if (point === end) path[path.length - 1] = end;
   }
+  if (path.length === 1) path.push(end);
   return path;
 }
 
 // The inside points of the simplified path, raising the tolerance until there
 // are no more than `maximumPoints`. The loop ends, because a tolerance wider
 // than the whole path keeps no points.
-function simplifyToCount(path, tolerance, maximumPoints) {
+function simplifyToCount(path, tolerance, maximumPoints, smallest = STROKE_ROUND_STEP) {
   const limit = Math.max(0, maximumPoints);
-  let currentTolerance = Math.max(tolerance, STROKE_ROUND_STEP);
+  let currentTolerance = Math.max(tolerance, smallest);
   let kept = simplify(path, currentTolerance);
   while (kept.length > limit) {
     currentTolerance *= TOLERANCE_GROWTH;
@@ -75,6 +99,10 @@ function markFarthest(path, startIndex, endIndex, tolerance, keep) {
   markFarthest(path, farthestIndex, endIndex, tolerance, keep);
 }
 
-function distance([firstT, firstSide], [secondT, secondSide]) {
-  return Math.hypot(firstT - secondT, firstSide - secondSide);
+function distance([firstX, firstY], [secondX, secondY]) {
+  return Math.hypot(firstX - secondX, firstY - secondY);
+}
+
+function sameSpot(a, b) {
+  return a.every((coordinate, axis) => coordinate === b[axis]);
 }

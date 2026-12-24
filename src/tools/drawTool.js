@@ -3,13 +3,16 @@
 // Every line goes into the open object, and its ends join only points of
 // that object. While an object is open, other objects are solid: a line can
 // start on, end on and line up with their points, but never joins them.
+// A hand-drawn line that ends on its own start point closes, such as a
+// circle, and a flat closed line that does not cross itself becomes a face.
 // With no object open, a line that starts on a point of an object goes
 // into that object, and the object opens. If only the end is on a point of
 // an object, the line goes into the end's object. A line with both ends on
 // nothing makes a new object, which then opens. With a face chosen, lines
 // start and stay on that face's plane in place of the ground.
-import { curves } from '../core/curves.js';
-import { strokeFromWorldPoints } from '../core/strokeFit.js';
+import { CLOSED_LINE_SEGMENTS, curves, isClosedPath } from '../core/curves.js';
+import { errorText } from '../core/statusText.js';
+import { pathFromWorldPoints } from '../core/strokeFit.js';
 import { createScene } from '../doc/scene.js';
 import { boxFromThreeLines, drawLine } from '../doc/edits.js';
 import { chosenFacePlane } from './facePlanes.js';
@@ -24,6 +27,7 @@ const STRAIGHT_SEGMENTS = 1;
 const DRAW_LABEL = 'Draw line';
 const BOX_LABEL = 'Finished the box from three lines';
 const CHOSEN_FACE_STATUS = 'On the chosen face';
+const CLOSED_REFUSED_STATUS = errorText('That loop is too small or too thin to close. Draw it bigger.');
 
 const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [], highlight: [], status: '', cursor: 'crosshair' });
 
@@ -36,6 +40,9 @@ export function createDrawTool({ document, session, viewport, snapping }) {
   let drag = null;
   // The settings of the last event, for the feedback.
   let settings = session.settings;
+  // An error text for the last line that did not go in, shown until the
+  // pen goes down again.
+  let refused = null;
 
   // The start snaps on the chosen face's plane, or on the ground.
   function snapStart(event, facePlane) {
@@ -45,11 +52,12 @@ export function createDrawTool({ document, session, viewport, snapping }) {
 
   function down(event) {
     settings = event.settings;
+    refused = null;
     if (drag) return;
     const facePlane = chosenFacePlane(document.scene, session);
     const start = snapStart(event, facePlane);
     hover = start;
-    if (start) drag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: { preferObjectId: targetObjectId(start, null) }, facePlane });
+    if (start) drag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: { preferObjectId: targetObjectId(start, null) }, facePlane, canClose: true });
   }
 
   function move(event) {
@@ -96,7 +104,10 @@ export function createDrawTool({ document, session, viewport, snapping }) {
       if (drawn && makesBox) finishBox(scene, drawn, lineSettings.patchDetail);
       return drawn && { drawn, loose: !makesBox && firstNewId !== null && touchesNothing(scene, drawn, firstNewId) };
     });
-    if (!added) return;
+    if (!added) {
+      if (finished.end.closed) refused = CLOSED_REFUSED_STATUS;
+      return;
+    }
     if (!wasOpen) session.setOpenObject(added.drawn.objectId);
     else if (added.loose) session.setLooseLine(added.drawn);
   }
@@ -129,8 +140,7 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     const startEnd = lineEnd(start, objectId, toObject);
     const endEnd = lineEnd(end, objectId, toObject);
     const curve = lineCurve(finished, lineSettings, space, toObject(start.position), toObject(end.position));
-    const segments = curve.type === 'line' ? STRAIGHT_SEGMENTS : lineSettings.strokeSegments;
-    return { objectId, start: startEnd, end: endEnd, curve, segments, detail: lineSettings.patchDetail };
+    return { objectId, start: startEnd, end: endEnd, curve, segments: segmentsFor(curve, lineSettings), detail: lineSettings.patchDetail };
   }
 
   // An end on a point of the object the line goes into joins it. An end
@@ -141,18 +151,25 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     return { position: toObject(snapped.position) };
   }
 
-  // The stroke from the pen path, fitted in object space, or a straight line.
-  // On a chosen face the wobble lies on the face.
+  // The path from the pen, fitted in object space, or a straight line. On a
+  // chosen face the wobble lies on the face. A closed line's two ends are
+  // the start, so they are one spot bit for bit.
   function lineCurve(finished, lineSettings, space, a, b) {
     const path = finished.strokePath(lineSettings.handWobble, finished.facePlane?.normal ?? null);
     if (!path) return { type: 'line' };
     const toObject = (position) => (space ? space.toObject(position) : position);
     const normal = space ? space.directionToObject(path.normal) : path.normal;
-    return strokeFromWorldPoints(path.points.map(toObject), a, b, {
+    return pathFromWorldPoints(path.points.map(toObject), a, finished.end.closed ? a : b, {
       normal,
       tolerance: lineSettings.strokeTolerance,
       maximumPoints: lineSettings.maximumStrokePoints,
     });
+  }
+
+  // A closed line gets more pieces, so a circle looks round.
+  function segmentsFor(curve, lineSettings) {
+    if (curve.type === 'line') return STRAIGHT_SEGMENTS;
+    return isClosedPath(curve) ? CLOSED_LINE_SEGMENTS : lineSettings.strokeSegments;
   }
 
   // Tries the line on a copy of the scene, so the undo step can carry the
@@ -173,7 +190,7 @@ export function createDrawTool({ document, session, viewport, snapping }) {
   function feedback() {
     if (drag?.end) return dragFeedback(drag);
     const shown = drag ? drag.start : hover;
-    const status = session.chosenFace ? CHOSEN_FACE_STATUS : '';
+    const status = refused ?? (session.chosenFace ? CHOSEN_FACE_STATUS : '');
     if (!shown) return { ...EMPTY_FEEDBACK, status };
     return { ...EMPTY_FEEDBACK, markers: snapMarkers(shown, joins(shown, null)), status };
   }
@@ -203,8 +220,7 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     const a = current.start.position;
     const b = current.end.position;
     const curve = lineCurve(current, settings, null, a, b);
-    const segments = curve.type === 'line' ? STRAIGHT_SEGMENTS : settings.strokeSegments;
-    return curves[curve.type].sample(curve, a, b, segments).map((sample) => sample.point);
+    return curves[curve.type].sample(curve, a, current.end.closed ? a : b, segmentsFor(curve, settings)).map((sample) => sample.point);
   }
 
   function lineStyle(end) {
