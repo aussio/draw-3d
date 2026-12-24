@@ -1,11 +1,14 @@
 // The Select tool: a tap selects the whole connected shape as tags in the
 // session, Escape empties it, and the session drops tags that an erase takes
-// away.
+// away. Shift-tap adds a piece to the selection or takes it out, so Join can
+// get two objects.
 import { describe, expect, it } from 'vitest';
-import { drawLine } from '../../src/doc/edits.js';
+import { createObjectActions } from '../../src/app/objectActions.js';
+import { drawLine, insertSceneData } from '../../src/doc/edits.js';
 import { createEraseTool } from '../../src/tools/eraseTool.js';
 import { createSelectTool } from '../../src/tools/selectTool.js';
 import { toolEvent } from '../../src/input/pointer.js';
+import { readShapeFile } from '../doc/shapeChecks.js';
 import { tapAt, toolSetup } from './toolSetup.js';
 
 // The middle of the box's front face, z = 1, which faces the camera.
@@ -18,6 +21,17 @@ const HIDDEN_LINE_HALF_LENGTH = 0.2;
 // Two taps this far apart in time count as a double-tap, and these do not.
 const QUICK_MILLISECONDS = 150;
 const SLOW_MILLISECONDS = 1000;
+// A second box this far along X shows to the left of the first one, and its
+// top corner is one point of it that the camera sees.
+const SECOND_BOX_OFFSET = Object.freeze([-2, 0, 0]);
+const SECOND_BOX_CORNER = Object.freeze([-1, 1, 1]);
+const BOX_COUNTS = Object.freeze({ point: 8, edge: 12, face: 6 });
+const TWO_BOX_COUNTS = Object.freeze({ point: 16, edge: 24, face: 12 });
+// The box's corner at (1, 1, 1), and the line along X on the top front edge,
+// from (0, 1, 1) to (1, 1, 1).
+const TOP_CORNER_POINT = 7;
+const TOP_FRONT_LINE = 11;
+const TOP_FRONT_LINE_MIDDLE = Object.freeze([0.5, 1, 1]);
 
 function kindsOf(selection) {
   const kinds = { point: 0, edge: 0, face: 0 };
@@ -138,11 +152,14 @@ describe('select tool: a face of the open object', () => {
     expect(setup.session.chosenFace).toEqual({ objectId: 'o2', faceId: frontFace.id });
   });
 
-  it('still selects the whole piece from a point or a line of the open object', () => {
+  it('selects only the tapped point or line of the open object, with no chosen face', () => {
     const setup = toolSetup('box.json', createSelectTool);
     setup.session.setOpenObject('o2');
     tapAt(setup, [1, 1, 1]);
-    expect(kindsOf(setup.session.selection)).toEqual({ point: 8, edge: 12, face: 6 });
+    expect(setup.session.selection).toEqual([{ objectId: 'o2', kind: 'point', id: TOP_CORNER_POINT }]);
+    expect(setup.session.chosenFace).toBeNull();
+    tapAt(setup, TOP_FRONT_LINE_MIDDLE);
+    expect(setup.session.selection).toEqual([{ objectId: 'o2', kind: 'edge', id: TOP_FRONT_LINE }]);
     expect(setup.session.chosenFace).toBeNull();
   });
 
@@ -160,5 +177,109 @@ describe('select tool: a face of the open object', () => {
     tapAtTime(setup, FRONT_FACE_MIDDLE, 0);
     tapAtTime(setup, FRONT_FACE_MIDDLE, QUICK_MILLISECONDS);
     expect(setup.session.openObjectId).toBe('o2');
+  });
+});
+
+// A tap with Shift held at a world position at `time` milliseconds.
+function shiftTapAt(setup, position, time = 0) {
+  const screen = setup.viewport.toScreen(position);
+  const keys = { shift: true };
+  setup.tool.down(toolEvent({ screen, pressed: true, keys, settings: setup.session.settings, time }));
+  setup.tool.up(toolEvent({ screen, pressed: false, keys, settings: setup.session.settings, time }));
+}
+
+// The box, and a second box beside it as its own object.
+function twoBoxSetup() {
+  const setup = toolSetup('box.json', createSelectTool);
+  const { objectIds } = setup.doc.edit('Add box', (scene) => insertSceneData(scene, { model: readShapeFile('box.json').model, offset: SECOND_BOX_OFFSET }));
+  return { ...setup, secondBox: objectIds[0] };
+}
+
+function objectIdsOf(selection) {
+  return [...new Set(selection.map((tag) => tag.objectId))].sort();
+}
+
+describe('select tool: Shift-tap', () => {
+  it('adds the piece of a second object to the selection', () => {
+    const setup = twoBoxSetup();
+    tapAt(setup, [1, 1, 1]);
+    shiftTapAt(setup, SECOND_BOX_CORNER);
+    expect(kindsOf(setup.session.selection)).toEqual(TWO_BOX_COUNTS);
+    expect(objectIdsOf(setup.session.selection)).toEqual(['o2', setup.secondBox].sort());
+  });
+
+  it('selects a piece from an empty selection', () => {
+    const setup = twoBoxSetup();
+    shiftTapAt(setup, SECOND_BOX_CORNER);
+    expect(kindsOf(setup.session.selection)).toEqual(BOX_COUNTS);
+    expect(objectIdsOf(setup.session.selection)).toEqual([setup.secondBox]);
+  });
+
+  it('takes a selected piece out and keeps the rest', () => {
+    const setup = twoBoxSetup();
+    tapAt(setup, [1, 1, 1]);
+    shiftTapAt(setup, SECOND_BOX_CORNER);
+    shiftTapAt(setup, [1, 1, 1], SLOW_MILLISECONDS);
+    expect(kindsOf(setup.session.selection)).toEqual(BOX_COUNTS);
+    expect(objectIdsOf(setup.session.selection)).toEqual([setup.secondBox]);
+  });
+
+  it('does nothing on empty space: the selection and the open object stay', () => {
+    const setup = twoBoxSetup();
+    setup.session.setOpenObject('o2');
+    tapAt(setup, [1, 1, 1]);
+    const before = setup.session.selection;
+    shiftTapAt(setup, [3, 0, 3]);
+    expect(setup.session.selection).toBe(before);
+    expect(setup.session.openObjectId).toBe('o2');
+  });
+
+  it('never counts as part of a double-tap', () => {
+    const setup = twoBoxSetup();
+    shiftTapAt(setup, [1, 1, 1], 0);
+    shiftTapAt(setup, [1, 1, 1], QUICK_MILLISECONDS);
+    expect(setup.session.openObjectId).toBeNull();
+    tapAtTime(setup, SECOND_BOX_CORNER, 0);
+    shiftTapAt(setup, SECOND_BOX_CORNER, QUICK_MILLISECONDS);
+    expect(setup.session.openObjectId).toBeNull();
+    tapAtTime(setup, SECOND_BOX_CORNER, 2 * QUICK_MILLISECONDS);
+    expect(setup.session.openObjectId).toBeNull();
+  });
+
+  it('adds and takes out single items of the open object', () => {
+    const setup = twoBoxSetup();
+    setup.session.setOpenObject('o2');
+    tapAt(setup, [1, 1, 1]);
+    shiftTapAt(setup, TOP_FRONT_LINE_MIDDLE);
+    shiftTapAt(setup, FRONT_FACE_MIDDLE, SLOW_MILLISECONDS);
+    expect(kindsOf(setup.session.selection)).toEqual({ point: 1, edge: 1, face: 1 });
+    shiftTapAt(setup, TOP_FRONT_LINE_MIDDLE, 2 * SLOW_MILLISECONDS);
+    expect(kindsOf(setup.session.selection)).toEqual({ point: 1, edge: 0, face: 1 });
+    expect(setup.session.openObjectId).toBe('o2');
+  });
+
+  it('adds the whole piece of another object while one is open, so no face is chosen', () => {
+    const setup = twoBoxSetup();
+    setup.session.setOpenObject('o2');
+    tapAt(setup, FRONT_FACE_MIDDLE);
+    expect(setup.session.chosenFace).not.toBeNull();
+    shiftTapAt(setup, SECOND_BOX_CORNER);
+    expect(setup.session.chosenFace).toBeNull();
+    expect(kindsOf(setup.session.selection)).toEqual({ point: 8, edge: 12, face: 7 });
+    shiftTapAt(setup, SECOND_BOX_CORNER, SLOW_MILLISECONDS);
+    expect(setup.session.chosenFace).not.toBeNull();
+  });
+
+  it('lets Join join two objects picked with Shift-tap', () => {
+    const setup = twoBoxSetup();
+    const actions = createObjectActions({ document: setup.doc, session: setup.session });
+    tapAt(setup, [1, 1, 1]);
+    expect(actions.join()).toBe('Select parts of two or more objects to join them.');
+    shiftTapAt(setup, SECOND_BOX_CORNER);
+    expect(actions.join()).toBe('Joined 2 objects into Box.');
+    expect(setup.doc.scene.hasObject(setup.secondBox)).toBe(false);
+    expect(objectIdsOf(setup.session.selection)).toEqual(['o2']);
+    expect(kindsOf(setup.session.selection)).toEqual(TWO_BOX_COUNTS);
+    expect(setup.doc.scene.shapeOfObject('o2').connectedPieces()).toHaveLength(2);
   });
 });

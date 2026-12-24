@@ -90,7 +90,8 @@ A shape is the points, lines and faces. An object places one shape in the scene 
   8. A library tile comes in as its own closed object.
   9. If several objects use one shape, opening one of them edits all of them, with a label such as "3 copies". "Make unique" gives one object its own copy.
   10. If a new line touches nothing in the open object, a small "Make new object" button shows next to it. One tap moves the line into its own object. Undo takes that back. The app never decides this by itself.
-  11. Inside the open object, a tap with Select on a face selects only that face, and it becomes the chosen face. Draw and Cut then keep their lines on that face's plane. Any other selection, or closing the object, leaves no face chosen. The chosen face is not saved.
+  11. Inside the open object, a tap with Select selects only the point, line or face under the pen. A face selected on its own becomes the chosen face. Draw and Cut then keep their lines on that face's plane. Any other selection, or closing the object, leaves no face chosen. The chosen face is not saved.
+  12. Shift-tap with Select adds to the selection, or takes out what is all selected already. Inside the open object it adds or takes out one point, line or face. Outside it, it adds or takes out a whole connected piece. That is how Join gets two objects.
 - On screen, the open object shows inside a dotted box, and other objects fade. A bar says "Drawing in: Crate", with "Done" and "New object". A snap to a point of the open object shows the orange "point" label, which means the ends join. A snap to a point of another object shows a grey "point · Table" label, which means the line only lines up with it.
 
 ## Transforms

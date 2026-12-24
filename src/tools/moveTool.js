@@ -2,11 +2,17 @@
 // from where it started, so it snaps and locks to an axis as a new line end
 // does. The scene changes live, and the whole drag is one undo step. Let go
 // on another point of the same object to join the two.
+//
+// A drag that starts on a selected point, line or face of the open object
+// moves the whole selection in that object: its points, the ends of its
+// lines and the corners of its faces. The pen's spot snaps, and every point
+// moves by the same offset. Only a grabbed point joins a point it lands on.
 import { joinPoints, movePoints } from '../doc/edits.js';
 import { createLineDrag } from './lineDrag.js';
 import { dragStatus, joinsOnly, snapMarkers } from './snapFeedback.js';
 
 const MOVE_LABEL = 'Move point';
+const MOVE_SELECTION_LABEL = 'Move selection';
 const STATUS_VERB = 'Moved';
 
 const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [], highlight: [], status: '', cursor: 'default' });
@@ -15,8 +21,11 @@ const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [], high
 export function createMoveTool({ document, session, viewport, picking, snapping }) {
   // The point under the pen while no drag runs, as { tag, position }.
   let hover = null;
-  // While the pen is down on a point: { tag, lineDrag }. The line drag holds
-  // the point's start position, which every move works from.
+  // While the pen is down: { objectId, grabbed, moved, lineDrag }. `grabbed`
+  // is the tag of the point under the pen, or null for a grab on a line or a
+  // face. `moved` lists { pointId, start } with each start in world space.
+  // The line drag holds the pen's start position, which every move works
+  // from.
   let drag = null;
   // The settings of the last event, for the feedback.
   let settings = session.settings;
@@ -26,11 +35,48 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
     if (drag) return;
     const picked = picking.pointNear(event.screen);
     hover = picked;
-    if (!picked) return;
-    const start = { position: picked.position, point: picked.tag, snap: 'point' };
-    const lineDrag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: { exclude: [picked.tag] } });
-    drag = { tag: picked.tag, lineDrag };
-    document.begin(MOVE_LABEL);
+    if (picked && !isSelectedInOpen(picked.tag)) {
+      startDrag(event, picked.tag.objectId, picked.tag, [picked.tag.id], { position: picked.position, point: picked.tag, snap: 'point' }, MOVE_LABEL);
+      return;
+    }
+    const grab = picked ?? picking.edgeNear(event.screen) ?? picking.faceAt(event.screen);
+    if (!grab || !isSelectedInOpen(grab.tag)) return;
+    const grabbed = grab.tag.kind === 'point' ? grab.tag : null;
+    const start = grabbed ? { position: grab.position, point: grabbed, snap: 'point' } : { position: grab.position, point: null, snap: null };
+    startDrag(event, grab.tag.objectId, grabbed, selectedPointIds(grab.tag.objectId), start, MOVE_SELECTION_LABEL);
+  }
+
+  function startDrag(event, objectId, grabbed, pointIds, start, label) {
+    const scene = document.scene;
+    const shape = scene.shapeOfObject(objectId);
+    const space = scene.space(objectId);
+    const moved = pointIds.map((pointId) => ({ pointId, start: space.toWorld(shape.pointPosition(pointId)) }));
+    const exclude = pointIds.map((pointId) => ({ objectId, kind: 'point', id: pointId }));
+    const lineDrag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: { exclude } });
+    drag = { objectId, grabbed, moved, lineDrag };
+    document.begin(label);
+  }
+
+  function isSelectedInOpen({ objectId, kind, id }) {
+    if (objectId !== session.openObjectId) return false;
+    return session.selection.some((tag) => tag.objectId === objectId && tag.kind === kind && tag.id === id);
+  }
+
+  // The selected points of the object, with the ends of its selected lines
+  // and the corners of its selected faces, holes included.
+  function selectedPointIds(objectId) {
+    const shape = document.scene.shapeOfObject(objectId);
+    const pointIds = new Set();
+    for (const { kind, id } of session.selection.filter((tag) => tag.objectId === objectId)) {
+      if (kind === 'point') pointIds.add(id);
+      if (kind === 'edge') {
+        const edge = shape.edge(id);
+        pointIds.add(edge.a);
+        pointIds.add(edge.b);
+      }
+      if (kind === 'face') shape.face(id).loops.flatMap(shape.loopPoints).forEach((pointId) => pointIds.add(pointId));
+    }
+    return [...pointIds];
   }
 
   function move(event) {
@@ -42,24 +88,27 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
     if (drag.lineDrag.move(event)) placePoint(drag);
   }
 
-  // Puts the point where the drag's end is now. The end is worked out from
-  // the start position each time, so the point lands exactly there.
-  function placePoint({ tag, lineDrag }) {
+  // Moves each point by the offset from the drag's start to its end now. The
+  // offset is worked out from the start positions each time, so a grabbed
+  // point lands exactly on the end.
+  function placePoint({ objectId, moved, lineDrag }) {
+    const offset = lineDrag.end.position.map((value, axis) => value - lineDrag.start.position[axis]);
     document.update((scene) => {
-      const position = scene.space(tag.objectId).toObject(lineDrag.end.position);
-      movePoints(scene, { objectId: tag.objectId, moves: [{ pointId: tag.id, position }] });
+      const space = scene.space(objectId);
+      const moves = moved.map(({ pointId, start }) => ({ pointId, position: space.toObject(start.map((value, axis) => value + offset[axis])) }));
+      movePoints(scene, { objectId, moves });
     });
   }
 
   function up(event) {
     settings = event.settings;
     if (!drag) return;
-    const { tag, lineDrag } = drag;
+    const { objectId, grabbed, lineDrag } = drag;
     drag = null;
     hover = null;
     const target = lineDrag.end?.point;
-    if (target && target.objectId === tag.objectId && target.id !== tag.id) {
-      document.update((scene) => joinPoints(scene, { objectId: tag.objectId, from: tag.id, into: target.id, detail: event.settings.patchDetail }));
+    if (grabbed && target && target.objectId === objectId && target.id !== grabbed.id) {
+      document.update((scene) => joinPoints(scene, { objectId, from: grabbed.id, into: target.id, detail: event.settings.patchDetail }));
     }
     document.commit();
   }
@@ -85,7 +134,7 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
   // another object gets the grey "point · Table" label.
   function dragFeedback(lineDrag) {
     const { start, end } = lineDrag;
-    const joins = joinsOnly(document.scene, drag.tag.objectId);
+    const joins = joinsOnly(document.scene, drag.objectId);
     const lines = end.alignedWith ? [{ points: [end.alignedWith, end.position], style: 'guide' }] : [];
     return {
       lines,

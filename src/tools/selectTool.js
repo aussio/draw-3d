@@ -1,7 +1,12 @@
-// The Select tool: tap a point, line or face to select the whole connected
-// shape it belongs to. In the open object, a tap on a face selects only that
-// face. A double-tap on an object opens it, so new lines go into it. A tap on nothing empties the selection and closes the open
-// object. The selection and the open object live in the session, so they
+// The Select tool. Outside the open object, a tap on a point, line or face
+// selects the whole connected piece it belongs to. Inside the open object, a
+// tap selects only the point, line or face under the pen. One face selected
+// on its own is the chosen face. A double-tap on an object opens it, so new
+// lines go into it. A tap on nothing empties the selection and closes the
+// open object. Shift-tap adds to the selection, or takes out what is all
+// selected already: a single item inside the open object, and a whole piece
+// outside it. Join needs that, since it works on parts of two or more
+// objects. The selection and the open object live in the session, so they
 // are not part of undo.
 
 import { screenDistance } from '../query/viewport.js';
@@ -25,6 +30,11 @@ export function createSelectTool({ document, session, picking }) {
   // face picks even while Show faces hides that face.
   function down(event) {
     const hit = picking.pick(event.screen);
+    if (event.keys.shift) {
+      lastTap = null;
+      if (hit) toggle(tagsFor(hit.tag));
+      return;
+    }
     if (!hit) {
       lastTap = null;
       clear();
@@ -38,18 +48,33 @@ export function createSelectTool({ document, session, picking }) {
       return;
     }
     lastTap = { objectId, screen: event.screen, time: event.time };
-    session.setSelection(isOpenFace(hit.tag) ? [hit.tag] : pieceTags(hit.tag));
+    session.setSelection(tagsFor(hit.tag));
   }
 
-  // Inside the open object a face is picked on its own, so it can be the
-  // chosen face that Draw and Cut work on.
-  function isOpenFace({ objectId, kind }) {
-    return kind === 'face' && objectId === session.openObjectId;
+  // Inside the open object an item is picked on its own, so a single point
+  // or line can be moved or erased, and a face can be the chosen face that
+  // Draw and Cut work on. Any other object gives its whole piece.
+  function tagsFor(tag) {
+    return tag.objectId === session.openObjectId ? [tag] : pieceTags(tag);
   }
 
   function isDoubleTap(objectId, event) {
     if (!lastTap || lastTap.objectId !== objectId) return false;
     return event.time - lastTap.time <= DOUBLE_TAP_MILLISECONDS && screenDistance(event.screen, lastTap.screen) <= DOUBLE_TAP_PIXELS;
+  }
+
+  // Shift-tap. When every tag is selected already, they all come out of the
+  // selection. Otherwise the missing tags join it. A chosen face stops being
+  // chosen once the selection holds anything else.
+  function toggle(tags) {
+    const selected = new Set(session.selection.map(tagKey));
+    const allSelected = tags.every((tag) => selected.has(tagKey(tag)));
+    if (allSelected) {
+      const removed = new Set(tags.map(tagKey));
+      session.setSelection(session.selection.filter((tag) => !removed.has(tagKey(tag))));
+      return;
+    }
+    session.setSelection([...session.selection, ...tags.filter((tag) => !selected.has(tagKey(tag)))]);
   }
 
   // The tags of every point, line and face that the picked item is joined
@@ -77,6 +102,10 @@ export function createSelectTool({ document, session, picking }) {
   }
 
   return { name: 'select', down, move: () => {}, up: () => {}, cancel, clear, feedback: () => EMPTY_FEEDBACK };
+}
+
+function tagKey({ objectId, kind, id }) {
+  return `${objectId}/${kind}/${id}`;
 }
 
 function idsOfKind(piece, kind) {
