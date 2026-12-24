@@ -35,6 +35,27 @@ const OFF_THE_SHAPE = Object.freeze([4, 0, -3]);
 const START_HINT = 'Start a cut line on the shape: on a face, on a line, or on the end of another cut line.';
 // The box with a square tunnel through it.
 const TUNNEL_COUNTS = Object.freeze({ points: 16, lines: 24, faces: 10, cutLines: 0 });
+// The same tunnel cut in two halves, left then right. The right half's
+// left side is the edge of the left half's hole. With Clean up after cut
+// off, the line between the halves' walls stays, with a point at each end.
+const LEFT_HALF = Object.freeze({
+  lines: [
+    [SQUARE[0], [0.5, 1, 0.25]],
+    [[0.5, 1, 0.25], [0.5, 1, 0.75]],
+    [[0.5, 1, 0.75], SQUARE[3]],
+    [SQUARE[3], SQUARE[0]],
+  ],
+  middle: [0.375, 1, 0.5],
+});
+const RIGHT_HALF = Object.freeze({
+  lines: [
+    [[0.5, 1, 0.25], SQUARE[1]],
+    [SQUARE[1], SQUARE[2]],
+    [SQUARE[2], [0.5, 1, 0.75]],
+  ],
+  middle: [0.625, 1, 0.5],
+});
+const HALVES_KEPT_COUNTS = Object.freeze({ points: 20, lines: 30, faces: 12, cutLines: 0 });
 const BOX_COUNTS = Object.freeze({ points: 8, lines: 12, faces: 6 });
 
 function cutSetup(settingChanges = {}) {
@@ -149,6 +170,21 @@ describe('cut tool: cutting', () => {
     expect(setup.doc.status.message).toBe('Cut it out. Undo puts it back.');
     setup.doc.undo();
     expect(counts(setup)).toEqual({ ...BOX_COUNTS, cutLines: SQUARE.length });
+  });
+
+  it('cleans up after the cut when Clean up after cut is on', async () => {
+    for (const [cleanUpAfterCut, expected] of [
+      [true, TUNNEL_COUNTS],
+      [false, HALVES_KEPT_COUNTS],
+    ]) {
+      const setup = cutSetup({ cleanUpAfterCut });
+      for (const half of [LEFT_HALF, RIGHT_HALF]) {
+        half.lines.forEach(([from, to]) => drag(setup, from, to));
+        await setup.cutPlans.find();
+        tap(setup, half.middle);
+      }
+      expect(counts(setup), `cleanUpAfterCut ${cleanUpAfterCut}`).toEqual(expected);
+    }
   });
 
   it('draws a cut line instead of cutting when the pen drags over the cut plan', async () => {

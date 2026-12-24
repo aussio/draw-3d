@@ -289,3 +289,102 @@ describe('cuts from bug reports', () => {
     expectSoundShape(shapeOf(document));
   });
 });
+
+// Two notches side by side along the bottom front edge of the 1 m box. The
+// second one's walls lie in the planes of the first one's walls.
+const NOTCHED_BOX_FILE = 'box.json';
+const RIGHT_NOTCH = [
+  { a: [0.5, 0, 1], b: [0.5, 0.5, 1] },
+  { a: [0.5, 0.5, 1], b: [1, 0.5, 1] },
+  { a: [1, 0.25, 1], b: [1, 0.25, 0.5] },
+];
+const LEFT_NOTCH = [
+  { a: [0, 0.5, 1], b: [0.5, 0.5, 1] },
+  { a: [0, 0.25, 1], b: [0, 0.25, 0.5] },
+];
+const TWO_NOTCH_VOLUME = 0.75;
+// Without clean up the first notch's corner stays behind as extra points,
+// lines and faces. With it, the box is a clean step shape: 12 corners, 18
+// lines and 8 faces.
+const TWO_NOTCHES_KEPT = [15, 23, 10];
+const TWO_NOTCHES_CLEAN = [12, 18, 8];
+// The user's empty cube from a bug report, and two notches side by side on
+// its top front edge.
+const EMPTY_CUBE_FILE = 'bugs/empty-cube.json';
+const EMPTY_CUBE_COUNTS = [60, 94, 32];
+const EMPTY_CUBE_FIRST_NOTCH = [
+  { a: [1.3, 1.5, 0], b: [1.3, 1.3, 0] },
+  { a: [1.3, 1.3, 0], b: [1.5, 1.3, 0] },
+  { a: [1.4, 1.5, 0], b: [1.4, 1.5, -0.2] },
+];
+const EMPTY_CUBE_SECOND_NOTCH = [
+  { a: [1.1, 1.5, 0], b: [1.1, 1.3, 0] },
+  { a: [1.1, 1.3, 0], b: [1.3, 1.3, 0] },
+  { a: [1.2, 1.5, 0], b: [1.2, 1.5, -0.2] },
+];
+const EMPTY_CUBE_NOTCHES_KEPT = [75, 115, 39];
+// The cut also cleans up the leftovers that were already in the piece.
+const EMPTY_CUBE_NOTCHES_CLEAN = [60, 94, 32];
+
+describe('cleaning up after a cut', () => {
+  for (const [cleanUp, expected] of [
+    [false, TWO_NOTCHES_KEPT],
+    [true, TWO_NOTCHES_CLEAN],
+  ]) {
+    it(`cuts two notches side by side ${cleanUp ? 'and joins their walls' : 'and keeps every wall when clean up is off'}`, async () => {
+      const document = createDocument({ model: readShapeFile(NOTCHED_BOX_FILE).model });
+      const cutPlans = cutPlansFor(document);
+      await cutWith(document, cutPlans, RIGHT_NOTCH, { cleanUp });
+      await cutWith(document, cutPlans, LEFT_NOTCH, { cleanUp });
+      expect(document.status.error).toBeNull();
+      expect(counts(shapeOf(document))).toEqual(expected);
+      expect(enclosedVolume(shapeOf(document))).toBeCloseTo(TWO_NOTCH_VOLUME, VOLUME_DIGITS);
+      expectSoundShape(shapeOf(document));
+    });
+  }
+
+  it('takes back the cut and its clean up in one undo step', async () => {
+    const document = createDocument({ model: readShapeFile(NOTCHED_BOX_FILE).model });
+    const cutPlans = cutPlansFor(document);
+    await cutWith(document, cutPlans, RIGHT_NOTCH, { cleanUp: true });
+    document.edit('Cut line', (scene, cuts) => cuts.push(...structuredClone(LEFT_NOTCH)));
+    const before = document.toData();
+    const found = await cutPlans.find();
+    document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { strokeSegments: STROKE_SEGMENTS, cleanUp: true }));
+    expect(counts(shapeOf(document))).toEqual(TWO_NOTCHES_CLEAN);
+    document.undo();
+    expect(document.toData()).toEqual(before);
+  });
+
+  for (const [cleanUp, expected] of [
+    [false, EMPTY_CUBE_NOTCHES_KEPT],
+    [true, EMPTY_CUBE_NOTCHES_CLEAN],
+  ]) {
+    it(`cuts two notches into the empty cube with clean up ${cleanUp ? 'on' : 'off'}`, async () => {
+      const document = createDocument({ model: readShapeFile(EMPTY_CUBE_FILE).model });
+      expect(counts(shapeOf(document))).toEqual(EMPTY_CUBE_COUNTS);
+      const cutPlans = cutPlansFor(document);
+      for (const notch of [EMPTY_CUBE_FIRST_NOTCH, EMPTY_CUBE_SECOND_NOTCH]) {
+        const found = await cutWith(document, cutPlans, notch, { cleanUp });
+        expect(found.plans).toHaveLength(1);
+        expect(document.status.error).toBeNull();
+      }
+      expect(counts(shapeOf(document))).toEqual(expected);
+      expectSoundShape(shapeOf(document));
+    });
+  }
+
+  for (const file of [CUT_DID_NOT_WORK_FILE, CUT_BENT_FACE_FILE]) {
+    it(`still cuts ${file} with clean up on`, async () => {
+      const { model, view } = readShapeFile(file);
+      const document = createDocument({ model, cuts: view.cuts });
+      const volumeBefore = enclosedVolume(shapeOf(document));
+      const found = await cutPlansFor(document).find();
+      document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { strokeSegments: STROKE_SEGMENTS, cleanUp: true }));
+      expect(document.status.error).toBeNull();
+      expect(document.cuts()).toEqual([]);
+      expect(enclosedVolume(shapeOf(document))).toBeCloseTo(volumeBefore - found.plans[0].removedVolume, WOBBLY_VOLUME_DIGITS);
+      expectSoundShape(shapeOf(document));
+    });
+  }
+});

@@ -7,7 +7,7 @@ Imports from: `mesh/`, `doc/` and `core/`, and math types from Three.js. The lay
 | File | Job |
 |---|---|
 | `plan.js` | `planCut({ manifold, scene, objectId, piece, cutLines })` finds the cut for one connected piece of an object. It returns null when the cut lines make no cut, `{ problem }` when they cannot cut this piece, or `{ plan }`. A plan holds the removed piece as world triangles (`removedTriangles`), the solid that stays (`result`), the cut lines it uses (`cutLineIndexes`) and the faces its outline lies on (`outlineFaceIds`). |
-| `apply.js` | `cutEdit(plan, { strokeSegments })` returns the edit function for `doc.edit`. It turns the solid that stays back into points, lines and faces, and removes the cut lines it used. Also `pieceSolid`, which builds a closed Manifold solid from a piece. |
+| `apply.js` | `cutEdit(plan, { strokeSegments, cleanUp })` returns the edit function for `doc.edit`. It turns the solid that stays back into points, lines and faces, and removes the cut lines it used. With `cleanUp`, it also joins walls to old faces and cleans up the piece (see step 6 below). The Cut tool passes the Clean up after cut setting. Also `pieceSolid`, which builds a closed Manifold solid from a piece. |
 | `cutPlans.js` | `createCutPlans({ doc, loadManifold })` keeps the plans for the document's cut lines. `current()` returns `{ plans, problem, loading }` at once. `find()` waits for Manifold first. A piece keeps its plan while its shape version, its object's place and the cut lines near it stay the same. A cut line is near a piece when it touches the piece's box. The box holds the piece's lines as they bend and grows by two times the most any of its faces bends, so a cut line on a bent face's flat plane counts. |
 
 ## How a cut works
@@ -17,6 +17,7 @@ Imports from: `mesh/`, `doc/` and `core/`, and math types from Three.js. The lay
 3. Manifold subtracts the cutter from the piece's solid. The part that goes is the removed piece; the view draws it pink.
 4. Applying the plan writes the solid that stays back into the shape. Faces the cut does not touch keep their ids and face fields. A face that the cut splits gives each piece a copy of its fields. New faces on the cut walls get the default fields.
 5. A line that stays where it was keeps its curve. A line that the cut makes shorter keeps that piece of its curve; a piece of a stroke with none of the stroke's bend points inside is a straight line. A new line along a cut line takes that cut line's curve. New points round to 6 decimals, as every new point does.
+6. With Clean up after cut on, a cut wall that lies in the plane of an old face next to it joins that face. The joined face keeps the old face's id and fields. One face never takes in two old faces, and a face with a material takes no walls. Then `cleanUp` from `doc/cleanUp.js` runs on the piece with the point join distance, all in the same undo step. Without this, every old point stays as a corner, so a second cut next to a first one leaves the first one's corners behind.
 
 ## Limits
 

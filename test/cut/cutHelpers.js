@@ -97,11 +97,12 @@ export function spotOnLine(shape, from, to, t) {
 }
 
 // Adds the cut lines, finds the plans, and applies the first one. Returns
-// what `find` gave, so a test can check the plan too.
-export async function cutWith(document, cutPlans, cutLines) {
+// what `find` gave, so a test can check the plan too. With `cleanUp`, the
+// cut cleans up after itself, as the Clean up after cut setting does.
+export async function cutWith(document, cutPlans, cutLines, { cleanUp = false } = {}) {
   document.edit('Cut line', (scene, cuts) => cuts.push(...structuredClone(cutLines)));
   const found = await cutPlans.find();
-  if (found.plans.length) document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { strokeSegments: STROKE_SEGMENTS }));
+  if (found.plans.length) document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { strokeSegments: STROKE_SEGMENTS, cleanUp }));
   return found;
 }
 

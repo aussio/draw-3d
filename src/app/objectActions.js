@@ -1,14 +1,21 @@
 // The object actions: open and close the object that new lines go into, and
-// Join, Separate and "Make new object". They join the document and the
-// session. Each action returns the message for the status line. Join,
-// Separate and Make new object are one undo step each, and the selection
-// follows its points to their new ids.
+// Join, Separate, Clean up and "Make new object". They join the document and
+// the session. Each action returns the message for the status line. Join,
+// Separate, Clean up and Make new object are one undo step each, and the
+// selection follows its points to their new ids.
+import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
+import { cleanUp as cleanUpObject } from '../doc/cleanUp.js';
 import { joinObjects, separate } from '../doc/edits.js';
 import { objectName } from '../doc/scene.js';
 
 const JOIN_LABEL = 'Join objects';
 const SEPARATE_LABEL = 'Separate';
 const MAKE_NEW_OBJECT_LABEL = 'Make new object';
+const CLEAN_UP_LABEL = 'Clean up';
+
+// Clean up welds points closer than this, in meters. It is 1 mm, the same
+// as the distance that counts as on a face.
+const CLEAN_UP_WELD_DISTANCE = ON_SURFACE_TOLERANCE;
 
 const NOTHING_OPEN = 'No object is open.';
 const NEXT_LINE_NEW = 'The next line starts a new object.';
@@ -16,6 +23,7 @@ const JOIN_NEEDS_TWO = 'Select parts of two or more objects to join them.';
 const SEPARATE_NEEDS_ONE = 'Open an object, or select one, to separate its loose pieces.';
 const SEPARATE_ONE_AT_A_TIME = 'Select one object at a time to separate it.';
 const NO_LOOSE_LINE = 'There is no new line to move into its own object.';
+const CLEAN_UP_NEEDS_OPEN = 'Open an object first, then clean it up.';
 
 // needs:
 //   document  from app/document.js
@@ -101,6 +109,20 @@ export function createObjectActions({ document, session }) {
     return { objectId: objectIds[0] };
   }
 
+  // --- Clean up -----------------------------------------------------------------
+
+  // Tidies the open object (see doc/cleanUp.js) and says what went.
+  function cleanUp() {
+    const objectId = session.openObjectId;
+    if (objectId === null) return CLEAN_UP_NEEDS_OPEN;
+    const name = nameOf(objectId);
+    const removed = document.edit(CLEAN_UP_LABEL, (scene) => cleanUpObject(scene, { objectId, weldDistance: CLEAN_UP_WELD_DISTANCE }));
+    if (!removed) return document.status.message;
+    if (!removed.changed) return `${name} is already clean, so nothing changed.`;
+    const text = removedText(removed);
+    return text ? `Cleaned up ${name}: removed ${text}.` : `Cleaned up ${name}.`;
+  }
+
   // --- Make new object ----------------------------------------------------------
 
   // Moves the loose line, which touched nothing in the open object, into an
@@ -123,7 +145,21 @@ export function createObjectActions({ document, session }) {
     return `Moved the line into ${nameOf(newObjectId)}.`;
   }
 
-  return { openObject, done, newObject, join, separate: separatePieces, makeNewObject };
+  return { openObject, done, newObject, join, separate: separatePieces, cleanUp, makeNewObject };
+}
+
+// "2 points, 3 lines and 1 face", leaving out the kinds with none, or null
+// when none of them went.
+function removedText({ points, lines, faces }) {
+  const parts = [
+    [points, 'point'],
+    [lines, 'line'],
+    [faces, 'face'],
+  ]
+    .filter(([count]) => count > 0)
+    .map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`);
+  if (!parts.length) return null;
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
 // The selection after an edit that gave items new ids. `follow(tag)` gives

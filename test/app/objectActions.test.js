@@ -1,6 +1,6 @@
-// The object actions: Done and New object, Join, Separate and Make new
-// object. Each edit is one undo step, and the selection follows its items to
-// their new ids.
+// The object actions: Done and New object, Join, Separate, Clean up and
+// Make new object. Each edit is one undo step, and the selection follows its
+// items to their new ids.
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '../../src/app/document.js';
 import { createObjectActions } from '../../src/app/objectActions.js';
@@ -19,10 +19,17 @@ const BOX_COUNTS = { points: 8, lines: 12, faces: 6 };
 // A line in the box's object, well away from the box, so it touches nothing.
 const LOOSE_START = [0, 3, 0];
 const LOOSE_END = [1, 3, 0];
+// The user's empty cube from a bug report. Its one object has no name. Clean
+// up at 1 mm removes 7 points, 10 lines and 3 faces from it (see
+// test/doc/cleanUp.test.js).
+const EMPTY_CUBE_FILE = 'bugs/empty-cube.json';
+const EMPTY_CUBE_OBJECT = 'o2';
+const EMPTY_CUBE_COUNTS = { points: 60, lines: 94, faces: 32 };
+const EMPTY_CUBE_CLEAN = { points: 53, lines: 84, faces: 29 };
 
-// The box, and with `twoBoxes` a second box beside it.
-function setUp({ twoBoxes = false } = {}) {
-  const document = createDocument({ model: readShapeFile('box.json').model });
+// The box, or the shape in `file`, and with `twoBoxes` a second box beside it.
+function setUp({ twoBoxes = false, file = 'box.json' } = {}) {
+  const document = createDocument({ model: readShapeFile(file).model });
   const session = createSession({ prefs: createPrefs({ openStorage: () => memoryStorage() }), document });
   const actions = createObjectActions({ document, session });
   let secondBox = null;
@@ -188,6 +195,33 @@ describe('Make new object', () => {
   it('does nothing without a loose line', () => {
     const { document, actions } = setUp();
     expect(actions.makeNewObject()).toBe('There is no new line to move into its own object.');
+    expect(document.canUndo).toBe(false);
+  });
+});
+
+describe('Clean up', () => {
+  it('cleans up the open object in one undo step, and undo puts it back', () => {
+    const { document, session, actions } = setUp({ file: EMPTY_CUBE_FILE });
+    session.setOpenObject(EMPTY_CUBE_OBJECT);
+    const before = document.toData();
+    expect(counts(document)).toEqual(EMPTY_CUBE_COUNTS);
+    expect(actions.cleanUp()).toBe('Cleaned up Object 2: removed 7 points, 10 lines and 3 faces.');
+    expect(counts(document)).toEqual(EMPTY_CUBE_CLEAN);
+    expect(document.status.message).toBe('Clean up');
+    document.undo();
+    expect(document.toData()).toEqual(before);
+  });
+
+  it('says so when there is nothing to clean up, and makes no undo step', () => {
+    const { document, session, actions } = setUp();
+    session.setOpenObject(BOX_OBJECT);
+    expect(actions.cleanUp()).toBe('Box is already clean, so nothing changed.');
+    expect(document.canUndo).toBe(false);
+  });
+
+  it('needs an open object', () => {
+    const { document, actions } = setUp();
+    expect(actions.cleanUp()).toBe('Open an object first, then clean it up.');
     expect(document.canUndo).toBe(false);
   });
 });
