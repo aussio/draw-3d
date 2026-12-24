@@ -26,11 +26,13 @@ import { createStage } from './view/stage.js';
 import { createSceneView } from './view/sceneView.js';
 import { createOverlay } from './view/overlay.js';
 import { createCutPreview } from './view/cutPreview.js';
+import { createCleanUpPreview } from './view/cleanUpPreview.js';
 import { createPointer, isTextField } from './input/pointer.js';
 import { command, findCommand, settingValueAfter } from './ui/commands.js';
 import { createLibraryPanel, createTileList } from './ui/libraryPanel.js';
 import { createObjectBar } from './ui/objectBar.js';
 import { createPanel } from './ui/panel.js';
+import { createPreviewWatch } from './ui/previewWatch.js';
 import { createStatus, sceneCounts } from './ui/status.js';
 import { createTooltips } from './ui/tooltips.js';
 import { createDebug } from './debug.js';
@@ -100,6 +102,7 @@ inkCanvas.id = 'ink';
 appElement.append(inkCanvas);
 const overlay = createOverlay({ stage, palette, viewport, canvas: inkCanvas, view });
 const cutPreview = createCutPreview({ stage, palette, document: doc, session, cutPlans });
+const cleanUpPreview = createCleanUpPreview({ stage, palette, document: doc, meshCache });
 
 // --- tools and input ------------------------------------------------------------
 
@@ -141,6 +144,9 @@ const status = createStatus({
 const panelElement = page.getElementById('panel');
 const panel = createPanel({ element: panelElement, page, session, onCommand: run, onSetting: changeSetting });
 createTooltips({ panel: panelElement, page, view });
+// While the pointer is over the Clean up button or the Clean up distance
+// slider, or the slider moves, the scene shows what Clean up would change.
+const previewWatch = createPreviewWatch({ panel: panelElement, view });
 const tileList = createTileList({ library, fileActions, document: doc, session });
 const libraryPanel = createLibraryPanel({
   page,
@@ -292,14 +298,18 @@ session.onChanged(() => {
 });
 
 // Each frame, before the scene draws: grow the points near the pen, draw the
-// tool's feedback, and show its status and cursor.
+// tool's feedback and the clean up preview, and show the status and cursor.
+// The preview's text takes the place of the tool's while it shows.
 stage.onFrame(() => {
   const feedback = currentTool().feedback();
+  const previewing = previewWatch.shown === 'cleanUp' && session.saveFrame === null;
   sceneView.frame(pointer.hoverScreen);
   cutPreview.frame(feedback.highlight ?? []);
+  cleanUpPreview.show(previewing ? objectActions.cleanUpPreview() : null);
+  cleanUpPreview.frame();
   objectBar.frame();
   overlay.draw(feedback, { gridSize: session.settings.gridSize, hideMarkers: pointer.orbiting });
-  status.setLiveText(feedback.status ?? '');
+  status.setLiveText(previewing ? objectActions.cleanUpPreviewText() : (feedback.status ?? ''));
   status.render();
   const cursor = pointer.orbiting ? ORBIT_CURSOR : (feedback.cursor ?? '');
   if (stage.canvas.style.cursor !== cursor) stage.canvas.style.cursor = cursor;

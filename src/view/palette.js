@@ -31,6 +31,8 @@ const COLOR_VARIABLES = Object.freeze({
   fadedLine: '--faded-line',
   fadedFace: '--faded-face',
   cut: '--cut',
+  cleanUpPreview: '--clean-up-preview',
+  cleanUpPreviewFace: '--clean-up-preview-face',
 });
 
 // Every color as a CSS color string, such as "#23211d". `root` is the element

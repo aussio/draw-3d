@@ -3,8 +3,8 @@
 // show each row's text. main.js attaches the actions by name.
 //
 // A row: { name, label, key, tooltip, group }, `otherKeys` and
-// `whileTyping` where needed, and, for a row that changes a setting,
-// { setting, value, backTo }:
+// `whileTyping` where needed, `preview` for a button that shows a
+// preview, and, for a row that changes a setting, { setting, value, backTo }:
 //   key      'd', 'escape', 'mod+z' or 'shift+mod+z'. 'mod' is ⌘ on a Mac and
 //            Ctrl elsewhere. null for a row with no key.
 //   otherKeys  more keys that run the same row, such as Delete next to
@@ -14,6 +14,8 @@
 //            object bar builds the 'objectBar' and 'looseLine' buttons.
 //   whileTyping  true when the key still runs while the user types in a
 //            text box, such as the library's name box. Other keys type.
+//   preview  the name of the preview to show while the pointer is over the
+//            button, such as 'cleanUp' (see ui/previewWatch.js).
 //   setting  the setting the row changes. With `value`, the row sets that
 //            value; pressing it again goes back to `backTo` if the row has
 //            one. Without `value`, the row turns a true or false setting
@@ -195,8 +197,9 @@ export const COMMANDS = deepFreeze([
     label: 'Clean up',
     key: 'k',
     group: 'objects',
+    preview: 'cleanUp',
     tooltip:
-      'Tidy the open object. Points less than 1 mm apart become one point, extra points in the middle of a straight line go, and faces with no area go. A wall left inside a closed solid goes too, when the solid stays closed without it. The lines you drew across a face stay.',
+      'Tidy the open object. Points closer than the Clean up distance become one point, extra points in the middle of a straight line go, and faces with no area go. A wall left inside a closed solid goes too, when the solid stays closed without it. The lines you drew across a face stay. While the pointer is here, what would change shows in blue-green.',
   },
   {
     name: 'deleteSelection',

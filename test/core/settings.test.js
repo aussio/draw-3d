@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { SETTINGS, checkSettings, defaultSettings } from '../../src/core/settings.js';
+import { CLEAN_UP_DISTANCE_MAX, CLEAN_UP_DISTANCE_MIN, SETTINGS, checkSettings, defaultSettings } from '../../src/core/settings.js';
+import { ON_SURFACE_TOLERANCE } from '../../src/core/tolerances.js';
+
+// The Clean up distance in the user's corners test: about 26 mm.
+const CORNER_DISTANCE = 0.026;
 
 describe('settings', () => {
   it('gives every setting a default that passes its own check', () => {
@@ -61,6 +65,16 @@ describe('settings', () => {
     expect(checkSettings(null)).toEqual({});
     expect(checkSettings('showFaces')).toEqual({});
     expect(checkSettings([true])).toEqual({});
+  });
+
+  it('has a Clean up distance of 1 mm by default, from 1 mm up to 50 mm', () => {
+    expect(defaultSettings().cleanUpDistance).toBe(ON_SURFACE_TOLERANCE);
+    expect([CLEAN_UP_DISTANCE_MIN, CLEAN_UP_DISTANCE_MAX]).toEqual([0.001, 0.05]);
+    expect(checkSettings({ cleanUpDistance: CORNER_DISTANCE })).toEqual({ cleanUpDistance: CORNER_DISTANCE });
+    expect(checkSettings({ cleanUpDistance: CLEAN_UP_DISTANCE_MAX })).toEqual({ cleanUpDistance: CLEAN_UP_DISTANCE_MAX });
+    for (const bad of [CLEAN_UP_DISTANCE_MIN / 2, CLEAN_UP_DISTANCE_MAX * 2, 0, -CORNER_DISTANCE, '0.026', Number.NaN]) {
+      expect(checkSettings({ cleanUpDistance: bad }), String(bad)).toEqual({});
+    }
   });
 
   it('cannot be changed by a caller', () => {

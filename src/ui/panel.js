@@ -1,11 +1,24 @@
 // The panel on the left. It builds its sections from the command table and
 // the settings table, sends each click or change on by name, and shows the
 // current settings again after each change.
-import { SETTINGS } from '../core/settings.js';
+import { CLEAN_UP_DISTANCE_MAX, CLEAN_UP_DISTANCE_MIN, SETTINGS } from '../core/settings.js';
 import { COMMANDS, keyHint } from './commands.js';
 
 // Hand wobble and stroke tolerance show as percentages.
 const PERCENT = 100;
+// The Clean up distance is in meters and shows in millimeters, to one
+// decimal.
+const MILLIMETERS_PER_METER = 1000;
+const MILLIMETER_DECIMALS = 1;
+// The Clean up distance slider moves in steps that grow with the distance,
+// as on a log scale, so small distances are easy to pick: each band runs
+// up to `upTo` millimeters in steps of `step` millimeters. The last band
+// ends at the most the setting allows.
+const CLEAN_UP_DISTANCE_BANDS = Object.freeze([
+  { upTo: 10, step: 0.5 },
+  { upTo: 30, step: 1 },
+  { upTo: CLEAN_UP_DISTANCE_MAX * MILLIMETERS_PER_METER, step: 2 },
+]);
 
 // Each setting that is not a command button: its label, tooltip and the
 // look of its control. A slider moves in `step` and shows `format(value)`.
@@ -48,6 +61,17 @@ const SETTING_CONTROLS = Object.freeze({
     format: String,
     tooltip: 'How many rows and columns a new 4-sided face is split into, so a bent face looks smooth.',
   },
+  // A slider with `stops` moves from one listed value to the next. With
+  // `preview`, the scene shows that preview while the pointer is over it
+  // or the user moves it.
+  cleanUpDistance: {
+    label: 'Clean up distance',
+    stops: cleanUpDistanceStops(),
+    format: (value) => `${Number((value * MILLIMETERS_PER_METER).toFixed(MILLIMETER_DECIMALS))} mm`,
+    preview: 'cleanUp',
+    tooltip:
+      'Clean up joins points that are closer than this. Leave it at 1 mm to tidy only what a cut leaves behind. Raise it to join points that sit a little apart, such as a corner with a few points piled up. While you move it, what Clean up would change shows in blue-green.',
+  },
 });
 
 // The sections from top to bottom. Each item is a command group (its
@@ -57,7 +81,7 @@ const LAYOUT = Object.freeze([
   { title: 'Line direction', items: [{ group: 'lineDirection', exceptSettings: ['showDrawingPlane'] }, { command: 'showDrawingPlane' }] },
   { title: 'Snapping', items: [{ command: 'snapToGrid' }, { setting: 'gridSize', indent: true }, { command: 'snapToPoints' }, { setting: 'snapDistance' }] },
   { title: 'Shape', items: [{ command: 'showFaces' }, { command: 'boxFromThreeLines' }, { command: 'cleanUpAfterCut' }, { setting: 'handWobble' }] },
-  { title: 'Objects', items: [{ group: 'objects' }] },
+  { title: 'Objects', items: [{ group: 'objects' }, { setting: 'cleanUpDistance' }] },
   { title: 'Line detail', items: [{ setting: 'strokeTolerance' }, { setting: 'maximumStrokePoints' }, { setting: 'strokeSegments' }, { setting: 'patchDetail' }] },
   { title: 'View', items: [{ group: 'view' }] },
   { row: 'history' },
@@ -93,6 +117,7 @@ export function createPanel({ element, page, session, onCommand, onSetting }) {
     const button = make('button', AXIS_CLASSES[row.value] ?? '', row.label);
     button.dataset.tip = row.tooltip;
     button.dataset.command = row.name;
+    if (row.preview) button.dataset.preview = row.preview;
     const hint = keyHint(row);
     if (hint) button.append(' ', make('kbd', '', hint));
     button.addEventListener('click', () => {
@@ -168,18 +193,20 @@ export function createPanel({ element, page, session, onCommand, onSetting }) {
   function sliderControl(setting, look) {
     const label = make('label', 'slider', `${look.label} `);
     label.dataset.tip = look.tooltip;
+    if (look.preview) label.dataset.preview = look.preview;
     const shown = make('span');
     const input = make('input');
     input.type = 'range';
     input.name = setting.name;
     input.dataset.setting = setting.name;
-    [input.min, input.max] = setting.range.map(String);
-    input.step = String(look.step);
-    input.addEventListener('input', () => onSetting(setting.name, Number(input.value)));
+    const scale = sliderScale(setting, look);
+    [input.min, input.max] = scale.range.map(String);
+    input.step = String(scale.step);
+    input.addEventListener('input', () => onSetting(setting.name, scale.valueAt(Number(input.value))));
     input.addEventListener('change', () => input.blur());
     label.append(shown, input);
     syncs.push((settings) => {
-      input.value = String(settings[setting.name]);
+      input.value = String(scale.positionOf(settings[setting.name]));
       shown.textContent = look.format(settings[setting.name]);
     });
     return label;
@@ -214,6 +241,39 @@ export function createPanel({ element, page, session, onCommand, onSetting }) {
   sync();
 
   return { sync };
+}
+
+// How a slider's position maps to its setting's value. A plain slider's
+// position is the value. A slider with `stops` runs over their places, and
+// a value between two stops shows at the closer one.
+export function sliderScale(setting, look) {
+  const { stops } = look;
+  if (!stops) return { range: setting.range, step: look.step, valueAt: (position) => position, positionOf: (value) => value };
+  return {
+    range: [0, stops.length - 1],
+    step: 1,
+    valueAt: (position) => stops[position],
+    positionOf: (value) => closestIndex(stops, value),
+  };
+}
+
+// The Clean up distance slider's values in meters, from the least the
+// setting allows up through each band in CLEAN_UP_DISTANCE_BANDS. The steps
+// add up in millimeters, which halves and whole numbers hold exactly.
+export function cleanUpDistanceStops() {
+  const stops = [CLEAN_UP_DISTANCE_MIN * MILLIMETERS_PER_METER];
+  for (const { upTo, step } of CLEAN_UP_DISTANCE_BANDS) {
+    while (stops[stops.length - 1] + step <= upTo) stops.push(stops[stops.length - 1] + step);
+  }
+  return Object.freeze(stops.map((millimeters) => millimeters / MILLIMETERS_PER_METER));
+}
+
+function closestIndex(values, value) {
+  let best = 0;
+  values.forEach((candidate, index) => {
+    if (Math.abs(candidate - value) < Math.abs(values[best] - value)) best = index;
+  });
+  return best;
 }
 
 // Every setting the panel shows, for the test that each setting has a place.
