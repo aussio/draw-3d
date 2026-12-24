@@ -8,6 +8,7 @@
 // small bar for the name. Only the objects the tile will hold show, the
 // grid and the tool marks hide, and a plain drag turns the view, so the user
 // lines up the picture. The document stays whole the whole time.
+import { errorText } from '../core/statusText.js';
 import { readScene } from '../format/sceneFormat.js';
 import { createScene } from '../doc/scene.js';
 import { Box3, Vector3 } from 'three';
@@ -104,7 +105,7 @@ export function createTileList({ library, fileActions, document, session }) {
   // nothing is selected. Returns a message when there is nothing to save,
   // or null.
   function startSaveFrame() {
-    if (!document.scene.objects().length) return 'There is nothing to save yet. Draw a shape first.';
+    if (!document.scene.objects().length) return errorText('There is nothing to save yet. Draw a shape first.');
     const selectedObjectIds = [...new Set(session.selection.map((tag) => tag.objectId))];
     fileActions.startSaveFrame(selectedObjectIds.length ? selectedObjectIds : undefined);
     return null;
@@ -143,7 +144,7 @@ export function createTileList({ library, fileActions, document, session }) {
     try {
       await library.delete(tileId);
     } catch (error) {
-      return `Could not delete ${name} from the library: ${error.message}`;
+      return errorText(`Could not delete ${name} from the library: ${error.message}`);
     }
     tiles = tiles.filter((item) => item.id !== tileId);
     return `Deleted ${name} from the library.`;

@@ -15,6 +15,7 @@ import { memoryStorage } from '../app/fakes.js';
 import { loadManifold } from '../cut/cutHelpers.js';
 import { readShapeFile } from '../doc/shapeChecks.js';
 import { queryParts, viewportLookingAt } from '../query/viewHelpers.js';
+import { errorText } from '../../src/core/statusText.js';
 
 const CAMERA = [3, 4, 5];
 const TARGET = [0.5, 0.5, 0.5];
@@ -122,7 +123,7 @@ describe('cut tool: cut lines', () => {
     const setup = cutSetup();
     drag(setup, OFF_THE_SHAPE, [OFF_THE_SHAPE[0] + 1, 0, OFF_THE_SHAPE[2]]);
     expect(setup.doc.cuts()).toEqual([]);
-    expect(setup.tool.feedback().status).toBe(START_HINT);
+    expect(setup.tool.feedback().status).toEqual(errorText(START_HINT));
   });
 
   it('starts on the end of another cut line, which snaps like a point', () => {
@@ -203,7 +204,7 @@ describe('cut tool: cutting', () => {
     });
     drag(setup, SQUARE[0], SQUARE[1]);
     await setup.cutPlans.find();
-    expect(hover(setup, SQUARE_MIDDLE).status).toBe('Cut needs a closed shape: every side needs a face.');
+    expect(hover(setup, SQUARE_MIDDLE).status).toEqual(errorText('Cut needs a closed shape: every side needs a face.'));
   });
 });
 

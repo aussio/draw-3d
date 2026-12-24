@@ -6,6 +6,7 @@
 import { Ray, Vector3 } from 'three';
 import { curves } from '../core/curves.js';
 import { strokeFromWorldPoints } from '../core/strokeFit.js';
+import { errorText } from '../core/statusText.js';
 import { ON_SURFACE_TOLERANCE, POINT_DECIMALS, roundToDecimals } from '../core/tolerances.js';
 import { cutEdit } from '../cut/apply.js';
 import { screenDistance } from '../query/viewport.js';
@@ -239,15 +240,17 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
       ...EMPTY_FEEDBACK,
       markers: shown ? snapMarkers(shown) : [],
       highlight,
-      status: hint || idleStatus(),
+      status: hint ? errorText(hint) : idleStatus(),
       cursor: highlight.length ? 'pointer' : 'crosshair',
     };
   }
 
-  // While Cut is on, the status says why the cut lines give no cut, or that
-  // cut lines go on the chosen face.
+  // While Cut is on, the status says why the cut lines give no cut, as an
+  // error text, or that cut lines go on the chosen face.
   function idleStatus() {
-    return cutPlans.current().problem ?? (session.chosenFace ? CHOSEN_FACE_STATUS : '');
+    const { problem } = cutPlans.current();
+    if (problem) return errorText(problem);
+    return session.chosenFace ? CHOSEN_FACE_STATUS : '';
   }
 
   function dragFeedback(current) {

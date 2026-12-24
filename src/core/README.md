@@ -11,6 +11,7 @@ Imports from: no other layer. Files in `core/` may import each other.
 | `strokeFit.js` | Pen points to a stroke curve. |
 | `planar.js` | Plane of a loop, flat positions, areas, inside tests, crossings, triangles. `triangulateFlat` turns all triangles of a face together when they come out clockwise, so thin triangles from points in a row keep the face's direction. |
 | `settings.js` | The settings table and its check. |
+| `statusText.js` | `errorText(text)` marks a status line text as an error: the user's action did not happen or failed. Every other status text is a plain string. `readStatusText` reads either as `{ text, error }`. |
 
 Positions are plain `[x, y, z]` arrays, the same as in the file. A straight line's curve is `{ type: 'line' }`.
 

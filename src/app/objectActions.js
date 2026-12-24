@@ -2,7 +2,9 @@
 // Join, Separate, Clean up and "Make new object". They join the document and
 // the session. Each action returns the message for the status line. Join,
 // Separate, Clean up and Make new object are one undo step each, and the
-// selection follows its points to their new ids.
+// selection follows its points to their new ids. A message that says the
+// action did not happen is an error text, so the status line flashes.
+import { errorText } from '../core/statusText.js';
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { cleanUp as cleanUpObject } from '../doc/cleanUp.js';
 import { joinObjects, separate } from '../doc/edits.js';
@@ -17,13 +19,13 @@ const CLEAN_UP_LABEL = 'Clean up';
 // as the distance that counts as on a face.
 const CLEAN_UP_WELD_DISTANCE = ON_SURFACE_TOLERANCE;
 
-const NOTHING_OPEN = 'No object is open.';
+const NOTHING_OPEN = errorText('No object is open.');
 const NEXT_LINE_NEW = 'The next line starts a new object, unless it starts or ends on a point of an object.';
-const JOIN_NEEDS_TWO = 'Select parts of two or more objects to join them.';
-const SEPARATE_NEEDS_ONE = 'Open an object, or select one, to separate its loose pieces.';
-const SEPARATE_ONE_AT_A_TIME = 'Select one object at a time to separate it.';
-const NO_LOOSE_LINE = 'There is no new line to move into its own object.';
-const CLEAN_UP_NEEDS_OPEN = 'Open an object first, then clean it up.';
+const JOIN_NEEDS_TWO = errorText('Select parts of two or more objects to join them.');
+const SEPARATE_NEEDS_ONE = errorText('Open an object, or select one, to separate its loose pieces.');
+const SEPARATE_ONE_AT_A_TIME = errorText('Select one object at a time to separate it.');
+const NO_LOOSE_LINE = errorText('There is no new line to move into its own object.');
+const CLEAN_UP_NEEDS_OPEN = errorText('Open an object first, then clean it up.');
 
 // needs:
 //   document  from app/document.js
@@ -32,6 +34,12 @@ const CLEAN_UP_NEEDS_OPEN = 'Open an object first, then clean it up.';
 export function createObjectActions({ document, session }) {
   function nameOf(objectId) {
     return objectName(document.scene.object(objectId));
+  }
+
+  // The message after an edit that threw: the document put the scene back
+  // and holds the reason in its status.
+  function failedEdit() {
+    return errorText(document.status.message);
   }
 
   // --- opening and closing ----------------------------------------------------
@@ -67,7 +75,7 @@ export function createObjectActions({ document, session }) {
     if (objectIds.length < 2) return JOIN_NEEDS_TWO;
     const before = session.selection;
     const joined = document.edit(JOIN_LABEL, (scene) => joinObjects(scene, { objectIds, detail: session.settings.patchDetail }));
-    if (!joined) return document.status.message;
+    if (!joined) return failedEdit();
     session.setSelection(followTags(before, (tag) => (tag.objectId === joined.objectId ? tag : joined.moved.get(tag.objectId)?.get(tag.id))));
     return `Joined ${objectIds.length} objects into ${nameOf(joined.objectId)}.`;
   }
@@ -94,10 +102,10 @@ export function createObjectActions({ document, session }) {
     if (target.message) return target.message;
     const { objectId } = target;
     const name = nameOf(objectId);
-    if (document.scene.shapeOfObject(objectId).connectedPieces().length < 2) return `${name} is one piece, so there is nothing to separate.`;
+    if (document.scene.shapeOfObject(objectId).connectedPieces().length < 2) return errorText(`${name} is one piece, so there is nothing to separate.`);
     const before = session.selection;
     const separated = document.edit(SEPARATE_LABEL, (scene) => separate(scene, { objectId }));
-    if (!separated) return document.status.message;
+    if (!separated) return failedEdit();
     session.setSelection(followTags(before, (tag) => (tag.objectId === objectId ? (separated.moved.get(tag.id) ?? tag) : tag)));
     return `Separated ${name} into ${separated.objectIds.length} objects.`;
   }
@@ -118,7 +126,7 @@ export function createObjectActions({ document, session }) {
     if (objectId === null) return CLEAN_UP_NEEDS_OPEN;
     const name = nameOf(objectId);
     const removed = document.edit(CLEAN_UP_LABEL, (scene) => cleanUpObject(scene, { objectId, weldDistance: CLEAN_UP_WELD_DISTANCE }));
-    if (!removed) return document.status.message;
+    if (!removed) return failedEdit();
     if (!removed.changed) return `${name} is already clean, so nothing changed.`;
     const text = removedText(removed);
     return text ? `Cleaned up ${name}: removed ${text}.` : `Cleaned up ${name}.`;
@@ -138,7 +146,7 @@ export function createObjectActions({ document, session }) {
       for (const newId of split.objectIds.slice(1)) scene.updateObject(newId, { name: '' });
       return split;
     });
-    if (!separated) return document.status.message;
+    if (!separated) return failedEdit();
     const newObjectId = separated.objectIds[1];
     if (newObjectId === undefined) return NO_LOOSE_LINE;
     session.setSelection(followTags(before, (tag) => (tag.objectId === line.objectId ? (separated.moved.get(tag.id) ?? tag) : tag)));

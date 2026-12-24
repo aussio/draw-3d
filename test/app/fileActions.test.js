@@ -10,6 +10,7 @@ import { readScene, writeScene } from '../../src/format/sceneFormat.js';
 import { createPrefs } from '../../src/storage/prefs.js';
 import { shapeFileText } from '../doc/shapeChecks.js';
 import { memoryFileIO, memoryLibrary, memoryStorage } from './fakes.js';
+import { errorText } from '../../src/core/statusText.js';
 
 const SAVE_TIME = new Date(2026, 11, 23, 14, 5);
 const SAVE_FILE_NAME = 'line-cube-2026-12-23-1405.json';
@@ -86,7 +87,7 @@ describe('save and open', () => {
   it('a file the reader refuses changes nothing and says why', () => {
     const { document, actions } = setUp();
     const message = actions.openText('{"format": "line-cube-scene", "version": 2}', 'old.json');
-    expect(message).toBe('Could not open old.json: version: must be 3, not 2');
+    expect(message).toEqual(errorText('Could not open old.json: version: must be 3, not 2'));
     expect(document.canUndo).toBe(false);
   });
 
@@ -169,7 +170,7 @@ describe('library tiles', () => {
   it('a save frame with nothing in it saves nothing', async () => {
     const { library, actions } = setUp();
     actions.startSaveFrame();
-    expect(await actions.saveTile({ name: 'Empty', thumb: THUMB })).toBe('There is nothing in the frame to save.');
+    expect(await actions.saveTile({ name: 'Empty', thumb: THUMB })).toEqual(errorText('There is nothing in the frame to save.'));
     expect(library.tiles.size).toBe(0);
   });
 });

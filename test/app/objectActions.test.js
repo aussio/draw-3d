@@ -10,6 +10,7 @@ import { createPrefs } from '../../src/storage/prefs.js';
 import { sceneCounts } from '../../src/ui/status.js';
 import { readShapeFile } from '../doc/shapeChecks.js';
 import { memoryStorage } from './fakes.js';
+import { errorText } from '../../src/core/statusText.js';
 
 const BOX_OBJECT = 'o2';
 // The second box sits this far along X, so no point of it meets the first.
@@ -70,7 +71,7 @@ describe('Done and New object', () => {
   });
 
   it('Done says so when nothing is open', () => {
-    expect(setUp().actions.done()).toBe('No object is open.');
+    expect(setUp().actions.done()).toEqual(errorText('No object is open.'));
   });
 });
 
@@ -111,7 +112,7 @@ describe('Join', () => {
   it('needs parts of two objects, and makes no undo step otherwise', () => {
     const { document, session, actions } = setUp();
     session.setSelection([pointTag(BOX_OBJECT)]);
-    expect(actions.join()).toBe('Select parts of two or more objects to join them.');
+    expect(actions.join()).toEqual(errorText('Select parts of two or more objects to join them.'));
     expect(document.canUndo).toBe(false);
   });
 });
@@ -153,12 +154,12 @@ describe('Separate', () => {
   it('says so for an object of one piece, and makes no undo step', () => {
     const { document, session, actions } = setUp();
     session.setOpenObject(BOX_OBJECT);
-    expect(actions.separate()).toBe('Box is one piece, so there is nothing to separate.');
+    expect(actions.separate()).toEqual(errorText('Box is one piece, so there is nothing to separate.'));
     expect(document.canUndo).toBe(false);
   });
 
   it('needs an open or a selected object', () => {
-    expect(setUp().actions.separate()).toBe('Open an object, or select one, to separate its loose pieces.');
+    expect(setUp().actions.separate()).toEqual(errorText('Open an object, or select one, to separate its loose pieces.'));
   });
 });
 
@@ -194,7 +195,7 @@ describe('Make new object', () => {
 
   it('does nothing without a loose line', () => {
     const { document, actions } = setUp();
-    expect(actions.makeNewObject()).toBe('There is no new line to move into its own object.');
+    expect(actions.makeNewObject()).toEqual(errorText('There is no new line to move into its own object.'));
     expect(document.canUndo).toBe(false);
   });
 });
@@ -221,7 +222,7 @@ describe('Clean up', () => {
 
   it('needs an open object', () => {
     const { document, actions } = setUp();
-    expect(actions.cleanUp()).toBe('Open an object first, then clean it up.');
+    expect(actions.cleanUp()).toEqual(errorText('Open an object first, then clean it up.'));
     expect(document.canUndo).toBe(false);
   });
 });

@@ -1,6 +1,8 @@
 // The file actions: Save and Open a scene file, add a dropped file, and save
 // or add a library tile. They join the document, the session and storage.
-// Each action returns the message for the status line.
+// Each action returns the message for the status line. A message that says
+// the action failed is an error text, so the status line flashes.
+import { errorText } from '../core/statusText.js';
 import { insertSceneData } from '../doc/edits.js';
 import { readScene, writeScene } from '../format/sceneFormat.js';
 
@@ -35,10 +37,10 @@ export function createFileActions({ document, session, fileIO, library, now = ()
   // file's camera and settings to the session.
   function openText(text, name) {
     const data = readSceneText(text);
-    if (!data.scene) return `Could not open ${name}: ${data.problem}`;
+    if (!data.scene) return errorText(`Could not open ${name}: ${data.problem}`);
     const { model, view } = data.scene;
     const opened = document.replace(`Open ${name}`, { model, cuts: view?.cuts ?? [] });
-    if (!opened) return `Could not open ${name}: ${document.status.message}`;
+    if (!opened) return errorText(`Could not open ${name}: ${document.status.message}`);
     session.applyFileView(view);
     return `Opened ${name}.`;
   }
@@ -57,13 +59,13 @@ export function createFileActions({ document, session, fileIO, library, now = ()
   // object. With `objectName`, new objects that have no name take it.
   function insertText(text, name, offset, objectName = null) {
     const data = readSceneText(text);
-    if (!data.scene) return `Could not add ${name}: ${data.problem}`;
+    if (!data.scene) return errorText(`Could not add ${name}: ${data.problem}`);
     const added = document.edit(`Add ${name}`, (scene) => {
       const inserted = insertSceneData(scene, { model: data.scene.model, offset });
       if (objectName) nameObjects(scene, inserted.objectIds, objectName);
       return inserted;
     });
-    if (!added) return `Could not add ${name}: ${document.status.message}`;
+    if (!added) return errorText(`Could not add ${name}: ${document.status.message}`);
     return `Added ${name}.`;
   }
 
@@ -88,12 +90,12 @@ export function createFileActions({ document, session, fileIO, library, now = ()
   // `thumb` is the picture, taken by the camera helper.
   async function saveTile({ name, thumb }) {
     const frame = session.saveFrame;
-    if (!frame || !frame.objectIds.length) return 'There is nothing in the frame to save.';
+    if (!frame || !frame.objectIds.length) return errorText('There is nothing in the frame to save.');
     const file = tileText(frame.objectIds);
     try {
       await library.save({ name, thumb, savedAt: now().toISOString(), file });
     } catch (error) {
-      return `Could not save ${name} to the library: ${error.message}`;
+      return errorText(`Could not save ${name} to the library: ${error.message}`);
     }
     session.setSaveFrame(null);
     return `Saved ${name} to the library.`;
@@ -101,7 +103,7 @@ export function createFileActions({ document, session, fileIO, library, now = ()
 
   async function addTile(tileId, offset) {
     const tile = await library.get(tileId);
-    if (!tile) return 'That tile is no longer in the library.';
+    if (!tile) return errorText('That tile is no longer in the library.');
     return insertText(tile.file, tile.name, offset, tile.name);
   }
 

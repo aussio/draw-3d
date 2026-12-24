@@ -208,7 +208,14 @@ kbd {
   border-radius: 10px;
 }
 
+/* The status line (src/ui/status.js). An error text shows in dark orange,
+   and the bar turns orange for a moment, then fades back. status.js holds
+   how long the bar stays orange; the fade time is here. */
 #status {
+  --status-background: rgba(255, 255, 255, 0.9);
+  --status-flash-background: #ffc59e;
+  --status-flash-fade: 300ms;
+  --status-error-text: #c2410c;
   position: fixed;
   left: 0;
   right: 0;
@@ -217,8 +224,19 @@ kbd {
   justify-content: space-between;
   padding: 8px 14px;
   font-size: 13px;
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--status-background);
   border-top: 1px solid #e2ded5;
+  transition: background-color var(--status-flash-fade) ease-out;
+}
+
+/* No fade on the way in, so the orange shows at once. */
+#status.flash {
+  background: var(--status-flash-background);
+  transition: none;
+}
+
+#statusText.error {
+  color: var(--status-error-text);
 }
 
 #counts {
