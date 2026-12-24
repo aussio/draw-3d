@@ -76,6 +76,20 @@ const KEPT_FIELDS = { detail: 4, extras: { tag: 'kept' } };
 // A user's file from a bug report: a box with a tunnel and wobbly lines, and
 // four cut lines that draw a U on its front, open at the front's bottom edge.
 const CUT_DID_NOT_WORK_FILE = 'bugs/cut-did-not-work.json';
+// A user's file from a bug report: a box whose top face bends up, because
+// two of its lines are strokes, and four cut lines that draw a rectangle on
+// the top face's plane. That plane sits above the box's corners.
+const CUT_BENT_FACE_FILE = 'bugs/cut-bent-face.json';
+const CUT_BENT_FACE_TOP = 25;
+// The rectangle's straight lines close this area, in square meters, and the
+// box is this tall, so a clean cut straight down removes their product.
+const CUT_BENT_FACE_AREA = 1.536218 * ((1.625312 - 0.5 + (1.627572 - 0.5)) / 2);
+const CUT_BENT_FACE_HEIGHT = 1.5;
+// The cut lines and the box's lines wobble, so the volumes agree to this many
+// decimals, and the removed piece reaches within this many meters of the
+// box's bottom and top.
+const BENT_VOLUME_DIGITS = 2;
+const BENT_REACH_SLACK = 0.01;
 
 function shapeOf(document) {
   return document.scene.shapes()[0];
@@ -251,6 +265,27 @@ describe('cuts from bug reports', () => {
     expect(document.status.error).toBeNull();
     expect(document.cuts()).toEqual([]);
     expect(enclosedVolume(shapeOf(document))).toBeCloseTo(volumeBefore - found.plans[0].removedVolume, WOBBLY_VOLUME_DIGITS);
+    expectSoundShape(shapeOf(document));
+  });
+
+  it('cuts the rectangle in cut-bent-face.json straight down through the whole box', async () => {
+    const { model, view } = readShapeFile(CUT_BENT_FACE_FILE);
+    const document = createDocument({ model, cuts: view.cuts });
+    const volumeBefore = enclosedVolume(shapeOf(document));
+    const found = await cutPlansFor(document).find();
+    expect(found.problem).toBeNull();
+    expect(found.plans).toHaveLength(1);
+    const [plan] = found.plans;
+    expect(plan.outlineFaceIds).toEqual([CUT_BENT_FACE_TOP]);
+    expect(plan.cutLineIndexes).toEqual([0, 1, 2, 3]);
+    expect(plan.removedVolume).toBeCloseTo(CUT_BENT_FACE_AREA * CUT_BENT_FACE_HEIGHT, BENT_VOLUME_DIGITS);
+    const heights = plan.removed.positions.filter((value, index) => index % 3 === 1);
+    expect(Math.min(...heights)).toBeLessThan(BENT_REACH_SLACK);
+    expect(Math.max(...heights)).toBeGreaterThan(CUT_BENT_FACE_HEIGHT - BENT_REACH_SLACK);
+    document.edit('Cut it out. Undo puts it back.', cutEdit(plan, { strokeSegments: STROKE_SEGMENTS }));
+    expect(document.status.error).toBeNull();
+    expect(document.cuts()).toEqual([]);
+    expect(enclosedVolume(shapeOf(document))).toBeCloseTo(volumeBefore - plan.removedVolume, WOBBLY_VOLUME_DIGITS);
     expectSoundShape(shapeOf(document));
   });
 });

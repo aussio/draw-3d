@@ -8,7 +8,7 @@ Imports from: `mesh/`, `doc/` and `core/`, and math types from Three.js. The lay
 |---|---|
 | `plan.js` | `planCut({ manifold, scene, objectId, piece, cutLines })` finds the cut for one connected piece of an object. It returns null when the cut lines make no cut, `{ problem }` when they cannot cut this piece, or `{ plan }`. A plan holds the removed piece as world triangles (`removedTriangles`), the solid that stays (`result`), the cut lines it uses (`cutLineIndexes`) and the faces its outline lies on (`outlineFaceIds`). |
 | `apply.js` | `cutEdit(plan, { strokeSegments })` returns the edit function for `doc.edit`. It turns the solid that stays back into points, lines and faces, and removes the cut lines it used. Also `pieceSolid`, which builds a closed Manifold solid from a piece. |
-| `cutPlans.js` | `createCutPlans({ doc, loadManifold })` keeps the plans for the document's cut lines. `current()` returns `{ plans, problem, loading }` at once. `find()` waits for Manifold first. A piece keeps its plan while its shape version, its object's place and the cut lines near it stay the same. |
+| `cutPlans.js` | `createCutPlans({ doc, loadManifold })` keeps the plans for the document's cut lines. `current()` returns `{ plans, problem, loading }` at once. `find()` waits for Manifold first. A piece keeps its plan while its shape version, its object's place and the cut lines near it stay the same. A cut line is near a piece when it touches the piece's box. The box holds the piece's lines as they bend and grows by two times the most any of its faces bends, so a cut line on a bent face's flat plane counts. |
 
 ## How a cut works
 
