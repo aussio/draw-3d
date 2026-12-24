@@ -19,7 +19,12 @@ Imports from: `mesh/`, `doc/` and `core/`, and math types from Three.js. The lay
 5. A line that stays where it was keeps its curve. A line that the cut makes shorter keeps that piece of its curve; a piece of a stroke with none of the stroke's bend points inside is a straight line. A new line along a cut line takes that cut line's curve. New points round to 6 decimals, as every new point does.
 6. With Clean up after cut on, a cut wall that lies in the plane of an old face next to it joins that face. The joined face keeps the old face's id and fields. One face never takes in two old faces, and a face with a material takes no walls. Then `cleanUp` from `doc/cleanUp.js` runs on the piece with the point join distance, all in the same undo step. Without this, every old point stays as a corner, so a second cut next to a first one leaves the first one's corners behind.
 
+## Stray faces
+
+A face with a side that no other face of the piece shares cannot be part of a closed surface. Lines drawn in empty space next to a solid can make such a face. `planCut` leaves these stray faces out of the solid, and also each face that is left with a lone side once they are out. The rest of the piece cuts as usual, and the cut leaves the stray faces as they are. When no closed part is left, the cut shows "Cut needs a closed shape".
+
 ## Limits
 
+- Stray faces that close a space of their own still stop the cut. Then no face has a lone side, but some lines have three or more faces on them, so the piece has no closed surface.
 - On bent faces, such as faces whose lines are strokes, the cutter reaches out past the face's edges by up to two times the face's bend. That keeps thin slivers out of the result. Next to a wall that rises from the cut face, the cut can then take a thin strip off that wall.
 - A shape that two objects use changes for both objects.

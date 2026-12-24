@@ -90,6 +90,22 @@ const CUT_BENT_FACE_HEIGHT = 1.5;
 // box's bottom and top.
 const BENT_VOLUME_DIGITS = 2;
 const BENT_REACH_SLACK = 0.01;
+// A user's file from a bug report: a block with a square hole from top to
+// bottom, and four cut lines that draw a rectangle on its front wall. Lines
+// drawn in a notch at the back made four stray faces there, which leave the
+// block with no closed surface as a whole. The rectangle sits in front of
+// the hole, so a cut straight through goes through the front wall and the
+// back wall.
+const CUT_CORNER_FILE = 'bugs/cut-corner.json';
+const CUT_CORNER_FRONT = 26;
+const CUT_CORNER_STRAY_FACES = [169, 171, 173, 174];
+const CUT_CORNER_AREA = (1.436999 - 1.176827) * (1.092988 - 0.618307);
+// The front wall runs from z = 0 to the hole at z = 0.5, and the back wall
+// from the hole at z = 2 to z = 2.5.
+const CUT_CORNER_WALLS = [
+  [0, 0.5],
+  [2, 2.5],
+];
 
 function shapeOf(document) {
   return document.scene.shapes()[0];
@@ -98,6 +114,17 @@ function shapeOf(document) {
 function expectSoundShape(shape) {
   expect(isClosedSurface(shape)).toBe(true);
   for (const signs of sharedLineSigns(shape)) expect(signs).toEqual([-1, 1]);
+}
+
+// Removes the stray faces of cut-corner.json, and the lines that only they
+// use.
+function removeStrayFaces(document) {
+  document.edit('Remove the stray faces', (scene) => {
+    const shape = scene.shapes()[0];
+    const strayEdges = new Set(CUT_CORNER_STRAY_FACES.flatMap((faceId) => shape.face(faceId).loops.flat().map(Math.abs)));
+    for (const faceId of CUT_CORNER_STRAY_FACES) shape.removeFace(faceId);
+    for (const edgeId of strayEdges) if (!shape.facesUsingEdge(edgeId).length) shape.removeEdge(edgeId);
+  });
 }
 
 function counts(shape) {
@@ -288,6 +315,41 @@ describe('cuts from bug reports', () => {
     expect(enclosedVolume(shapeOf(document))).toBeCloseTo(volumeBefore - plan.removedVolume, WOBBLY_VOLUME_DIGITS);
     expectSoundShape(shapeOf(document));
   });
+
+  for (const cleanUp of [false, true]) {
+    it(`cuts the rectangle in cut-corner.json through both walls, past the stray faces${cleanUp ? ', with clean up' : ''}`, async () => {
+      const { model, view } = readShapeFile(CUT_CORNER_FILE);
+      const document = createDocument({ model, cuts: view.cuts });
+      const strayBefore = CUT_CORNER_STRAY_FACES.map((faceId) => shapeOf(document).face(faceId));
+      const blockOnly = createDocument({ model });
+      removeStrayFaces(blockOnly);
+      const volumeBefore = enclosedVolume(shapeOf(blockOnly));
+      const found = await cutPlansFor(document).find();
+      expect(found.problem).toBeNull();
+      expect(found.plans).toHaveLength(1);
+      const [plan] = found.plans;
+      expect(plan.objectId).toBe('o2');
+      expect(plan.outlineFaceIds).toEqual([CUT_CORNER_FRONT]);
+      expect(plan.cutLineIndexes).toEqual([0, 1, 2, 3]);
+      const depth = CUT_CORNER_WALLS.reduce((sum, [near, far]) => sum + far - near, 0);
+      expect(plan.removedVolume).toBeCloseTo(CUT_CORNER_AREA * depth, BENT_VOLUME_DIGITS);
+      // Every removed point lies in one of the two walls, none in the hole.
+      for (const z of plan.removed.positions.filter((value, index) => index % 3 === 2)) {
+        expect(CUT_CORNER_WALLS.some(([near, far]) => z > near - BENT_REACH_SLACK && z < far + BENT_REACH_SLACK)).toBe(true);
+      }
+      document.edit('Cut it out. Undo puts it back.', cutEdit(plan, { strokeSegments: STROKE_SEGMENTS, cleanUp }));
+      expect(document.status.error).toBeNull();
+      expect(document.cuts()).toEqual([]);
+      // The cut leaves the stray faces as they were.
+      const shape = shapeOf(document);
+      expect(CUT_CORNER_STRAY_FACES.map((faceId) => shape.face(faceId))).toEqual(strayBefore);
+      // Without the stray faces and their own lines, the block is sound and
+      // has lost the removed piece.
+      removeStrayFaces(document);
+      expectSoundShape(shapeOf(document));
+      expect(enclosedVolume(shapeOf(document))).toBeCloseTo(volumeBefore - plan.removedVolume, WOBBLY_VOLUME_DIGITS);
+    });
+  }
 });
 
 // Two notches side by side along the bottom front edge of the 1 m box. The
