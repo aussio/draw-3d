@@ -202,9 +202,31 @@ describe('erase', () => {
     expect(shape.connectedPieces()).toHaveLength(2);
   });
 
+  it('erases a face alone and keeps its lines and points', () => {
+    const scene = sceneFromFile('box.json');
+    const shape = scene.shapeOfObject(BOX_OBJECT);
+    erase(scene, { objectId: BOX_OBJECT, faceIds: [BOX_FRONT] });
+    expect(shape.hasFace(BOX_FRONT)).toBe(false);
+    expect(shape.faces()).toHaveLength(5);
+    expect(shape.edges()).toHaveLength(12);
+    expect(shape.points()).toHaveLength(8);
+    expect(shape.facesUsingEdge(BOX_LINE)).toEqual([BOX_BOTTOM]);
+  });
+
+  it('erases faces before lines, so a line erased with its face removes the other face with it', () => {
+    const scene = sceneFromFile('box.json');
+    const shape = scene.shapeOfObject(BOX_OBJECT);
+    erase(scene, { objectId: BOX_OBJECT, faceIds: [BOX_FRONT], edgeIds: [BOX_LINE] });
+    expect(shape.hasFace(BOX_FRONT)).toBe(false);
+    expect(shape.hasFace(BOX_BOTTOM)).toBe(false);
+    expect(shape.hasEdge(BOX_LINE)).toBe(false);
+    expect(shape.faces()).toHaveLength(4);
+  });
+
   it('fails loudly on an id of the wrong kind', () => {
     const scene = sceneFromFile('box.json');
     expect(() => erase(scene, { objectId: BOX_OBJECT, edgeIds: [1] })).toThrow('is a point, not a line');
+    expect(() => erase(scene, { objectId: BOX_OBJECT, faceIds: [BOX_LINE] })).toThrow();
   });
 });
 

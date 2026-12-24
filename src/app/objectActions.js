@@ -1,19 +1,21 @@
 // The object actions: open and close the object that new lines go into, and
-// Join, Separate, Clean up and "Make new object". They join the document and
-// the session. Each action returns the message for the status line. Join,
-// Separate, Clean up and Make new object are one undo step each, and the
-// selection follows its points to their new ids. A message that says the
-// action did not happen is an error text, so the status line flashes.
+// Join, Separate, Clean up, Delete and "Make new object". They join the
+// document and the session. Each action returns the message for the status
+// line. Join, Separate, Clean up, Delete and Make new object are one undo
+// step each, and the selection follows its points to their new ids. A
+// message that says the action did not happen is an error text, so the
+// status line flashes.
 import { errorText } from '../core/statusText.js';
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { cleanUp as cleanUpObject } from '../doc/cleanUp.js';
-import { joinObjects, separate } from '../doc/edits.js';
+import { erase, joinObjects, separate } from '../doc/edits.js';
 import { objectName } from '../doc/scene.js';
 
 const JOIN_LABEL = 'Join objects';
 const SEPARATE_LABEL = 'Separate';
 const MAKE_NEW_OBJECT_LABEL = 'Make new object';
 const CLEAN_UP_LABEL = 'Clean up';
+const DELETE_LABEL = 'Delete';
 
 // Clean up welds points closer than this, in meters. It is 1 mm, the same
 // as the distance that counts as on a face.
@@ -26,6 +28,8 @@ const SEPARATE_NEEDS_ONE = errorText('Open an object, or select one, to separate
 const SEPARATE_ONE_AT_A_TIME = errorText('Select one object at a time to separate it.');
 const NO_LOOSE_LINE = errorText('There is no new line to move into its own object.');
 const CLEAN_UP_NEEDS_OPEN = errorText('Open an object first, then clean it up.');
+const DELETE_NEEDS_OPEN = errorText('Open an object, then select the points, lines or faces to delete.');
+const DELETE_NEEDS_SELECTION = errorText('Select a point, line or face in the open object to delete it.');
 
 // needs:
 //   document  from app/document.js
@@ -132,6 +136,27 @@ export function createObjectActions({ document, session }) {
     return text ? `Cleaned up ${name}: removed ${text}.` : `Cleaned up ${name}.`;
   }
 
+  // --- Delete -------------------------------------------------------------------
+
+  // Removes what is selected in the open object, as one undo step. A face
+  // goes alone and its lines stay. Lines and points go the way the Erase
+  // tool erases them.
+  function deleteSelection() {
+    const objectId = session.openObjectId;
+    if (objectId === null) return DELETE_NEEDS_OPEN;
+    const tags = session.selection.filter((tag) => tag.objectId === objectId);
+    if (!tags.length) return DELETE_NEEDS_SELECTION;
+    const idsOf = (kind) => tags.filter((tag) => tag.kind === kind).map((tag) => tag.id);
+    const ids = { pointIds: idsOf('point'), edgeIds: idsOf('edge'), faceIds: idsOf('face') };
+    const name = nameOf(objectId);
+    const deleted = document.edit(DELETE_LABEL, (scene) => {
+      erase(scene, { objectId, ...ids });
+      return true;
+    });
+    if (!deleted) return failedEdit();
+    return `Deleted ${removedText({ points: ids.pointIds.length, lines: ids.edgeIds.length, faces: ids.faceIds.length })} from ${name}.`;
+  }
+
   // --- Make new object ----------------------------------------------------------
 
   // Moves the loose line, which touched nothing in the open object, into an
@@ -154,7 +179,7 @@ export function createObjectActions({ document, session }) {
     return `Moved the line into ${nameOf(newObjectId)}.`;
   }
 
-  return { openObject, done, newObject, join, separate: separatePieces, cleanUp, makeNewObject };
+  return { openObject, done, newObject, join, separate: separatePieces, cleanUp, deleteSelection, makeNewObject };
 }
 
 // "2 points, 3 lines and 1 face", leaving out the kinds with none, or null

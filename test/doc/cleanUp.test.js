@@ -1,8 +1,10 @@
 // Clean up in doc/cleanUp.js: each step on small shapes built here, what it
-// must leave alone, and the user's empty cube from a bug report.
+// must leave alone, and the user's empty cube, want to join tile and thin
+// walls scene from bug reports.
 import { describe, expect, it } from 'vitest';
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE } from '../../src/core/tolerances.js';
 import { cleanUp } from '../../src/doc/cleanUp.js';
+import { erase } from '../../src/doc/edits.js';
 import { createScene } from '../../src/doc/scene.js';
 import { enclosedVolume, isClosedSurface, sceneFromFile, sharedLineSigns } from './shapeChecks.js';
 
@@ -392,5 +394,48 @@ describe('the want to join tile from a bug report', () => {
     const shape = scene.shapeOfObject(TILE_OBJECT);
     expect(cleanUp(scene, { objectId: TILE_OBJECT }).changed).toBe(false);
     expect(shape.loopPoints(shape.face(SLIVER_FACE).loops[0])).toContain(SLIVER_TIP);
+  });
+});
+
+// The user's "thin walls" scene: a Move join filled walls inside the solid.
+// Every line of faces 446, 447, 450, 451 and 452 has 3 or more faces. Face
+// 451 lies on one plane over 447 and 452. Face 447 is a real face: without
+// it, 4 lines would have 1 face. Ids found by hand in the file.
+const THIN_FILE = 'bugs/thin-walls.json';
+const THIN_OBJECT = 'o2';
+const THIN_COUNTS = { points: 59, lines: 98, faces: 40 };
+const THIN_WALLS = [446, 450, 451, 452];
+const THIN_REAL_FACE = 447;
+// A point of the solid that no wall uses.
+const AWAY_FROM_WALLS = 1;
+// Every line of a closed solid has exactly 2 faces.
+const SOLID_FACES = 2;
+
+describe('the thin walls scene from a bug report', () => {
+  it('removes the 4 walls inside the solid and leaves one closed solid', () => {
+    const scene = sceneFromFile(THIN_FILE);
+    const shape = scene.shapeOfObject(THIN_OBJECT);
+    expect(counts(shape)).toEqual(THIN_COUNTS);
+    const handFixed = sceneFromFile(THIN_FILE);
+    erase(handFixed, { objectId: THIN_OBJECT, faceIds: THIN_WALLS });
+    const before = ids(shape.faces());
+    const removed = cleanUp(scene, { objectId: THIN_OBJECT, weldDistance: BUTTON_WELD_DISTANCE });
+    expect(removed).toEqual({ points: 0, lines: 0, faces: THIN_WALLS.length, changed: true });
+    expect(before.filter((id) => !ids(shape.faces()).includes(id))).toEqual(THIN_WALLS);
+    expect(shape.hasFace(THIN_REAL_FACE)).toBe(true);
+    for (const edge of shape.edges()) expect(shape.facesUsingEdge(edge.id)).toHaveLength(SOLID_FACES);
+    expect(isClosedSurface(shape)).toBe(true);
+    for (const signs of sharedLineSigns(shape)) expect(signs).toEqual([-1, 1]);
+    // The solid keeps all of its room: the same as removing the walls by hand.
+    expect(Math.abs(enclosedVolume(shape) - enclosedVolume(handFixed.shapeOfObject(THIN_OBJECT)))).toBeLessThan(VOLUME_SLACK);
+    expect(cleanUp(scene, { objectId: THIN_OBJECT, weldDistance: BUTTON_WELD_DISTANCE }).changed).toBe(false);
+  });
+
+  it('keeps the walls when the points it works on do not take in a wall', () => {
+    const scene = sceneFromFile(THIN_FILE);
+    const shape = scene.shapeOfObject(THIN_OBJECT);
+    expect(shape.hasPoint(AWAY_FROM_WALLS)).toBe(true);
+    cleanUp(scene, { objectId: THIN_OBJECT, pointIds: [AWAY_FROM_WALLS], weldDistance: BUTTON_WELD_DISTANCE });
+    THIN_WALLS.forEach((faceId) => expect(shape.hasFace(faceId)).toBe(true));
   });
 });

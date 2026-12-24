@@ -2,7 +2,7 @@
 // place for every setting.
 import { describe, expect, it } from 'vitest';
 import { SETTINGS, checkSettings } from '../../src/core/settings.js';
-import { COMMANDS, command, findCommand, keyHint, settingValueAfter } from '../../src/ui/commands.js';
+import { COMMANDS, command, findCommand, keyHint, keysOf, settingValueAfter } from '../../src/ui/commands.js';
 import { panelSettingNames } from '../../src/ui/panel.js';
 
 const press = (key, modifiers = {}) => ({ key, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, ...modifiers });
@@ -10,7 +10,7 @@ const press = (key, modifiers = {}) => ({ key, shiftKey: false, metaKey: false, 
 describe('command table', () => {
   it('gives every command its own name and every key one command', () => {
     expect(new Set(COMMANDS.map((row) => row.name)).size).toBe(COMMANDS.length);
-    const keys = COMMANDS.filter((row) => row.key).map((row) => row.key);
+    const keys = COMMANDS.flatMap(keysOf);
     expect(new Set(keys).size).toBe(keys.length);
   });
 
@@ -37,6 +37,14 @@ describe('command table', () => {
   it('has K for Clean up', () => {
     expect(findCommand(press('k')).name).toBe('cleanUp');
     expect(command('cleanUpAfterCut').setting).toBe('cleanUpAfterCut');
+  });
+
+  it('has Delete and Backspace for Delete, which never runs while the user types', () => {
+    expect(findCommand(press('Backspace')).name).toBe('deleteSelection');
+    expect(findCommand(press('Delete')).name).toBe('deleteSelection');
+    expect(command('deleteSelection').group).toBe('objects');
+    expect(command('deleteSelection').whileTyping).toBeFalsy();
+    expect(keyHint(command('deleteSelection'))).toBeNull();
   });
 
   it('has J for Join, and no key for the other object rows', () => {

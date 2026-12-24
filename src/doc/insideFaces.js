@@ -7,6 +7,9 @@ import { orientClosedSurfaces } from './faceFinding.js';
 const CROWDED_FACE_COUNT = 3;
 // Every line of a closed solid has exactly this many faces.
 const SOLID_FACE_COUNT = 2;
+// A group of candidates that share lines tries every set of removals up to
+// this size: 2 to this power sets at most. A larger group goes in id order.
+const MAX_SEARCH_FACES = 16;
 
 // Removes the inside faces of the shape and returns their ids, in id order.
 // `madeFaceIds` are the faces that this edit made: they never go.
@@ -28,10 +31,75 @@ export function removeInsideFaces(shape, { madeFaceIds = [], closedIn }) {
   return removed;
 }
 
-// The candidates to remove, in id order. Each one goes only while every
-// line it uses still has 3 or more faces, so each of its lines keeps at
-// least 2. Two faces with the same lines can then both go.
+// The candidates to remove. Each one goes only while every line it uses
+// still has 3 or more faces, so each of its lines keeps at least 2. Two
+// faces with the same lines can then both go. Candidates that share lines
+// form a group, and each group gets the set of removals that leaves every
+// line of the group with exactly 2 faces. Faces that overlap on one plane
+// need that: in id order, a small face could go first and leave the large
+// face over it stuck. With more than one such set, the one that removes the
+// most faces wins, then the one that removes lower ids first.
 function pickRemovals(shape, candidates) {
+  return groupsSharingLines(shape, candidates)
+    .flatMap((group) => (group.length > MAX_SEARCH_FACES ? removalsInIdOrder(shape, group) : bestRemovals(shape, group)))
+    .sort(byNumber);
+}
+
+// The candidates in groups, each joined through shared lines, in id order.
+function groupsSharingLines(shape, candidates) {
+  const left = new Set(candidates);
+  const groups = [];
+  for (const start of [...candidates].sort(byNumber)) {
+    if (!left.has(start)) continue;
+    left.delete(start);
+    const group = [start];
+    for (let index = 0; index < group.length; index++) {
+      for (const edgeId of edgeIdsOf(shape.face(group[index]))) {
+        for (const faceId of shape.facesUsingEdge(edgeId)) {
+          if (!left.has(faceId)) continue;
+          left.delete(faceId);
+          group.push(faceId);
+        }
+      }
+    }
+    groups.push(group.sort(byNumber));
+  }
+  return groups;
+}
+
+// Tries every safe set of removals in one group and returns the best set
+// that leaves each line of the group with exactly 2 faces, or [] when no
+// set does.
+function bestRemovals(shape, group) {
+  const lines = edgeIdsOf({ loops: group.map((faceId) => shape.face(faceId).loops.flat()) });
+  const counts = new Map(lines.map((edgeId) => [edgeId, shape.facesUsingEdge(edgeId).length]));
+  const linesOf = new Map(group.map((faceId) => [faceId, edgeIdsOf(shape.face(faceId))]));
+  let best = [];
+  const removed = [];
+  const visit = (index) => {
+    if (index === group.length) {
+      if (removed.length > best.length && lines.every((edgeId) => counts.get(edgeId) === SOLID_FACE_COUNT)) best = [...removed];
+      return;
+    }
+    const faceId = group[index];
+    const faceLines = linesOf.get(faceId);
+    // Removing it first means lower ids go first among sets of one size.
+    if (faceLines.every((edgeId) => counts.get(edgeId) >= CROWDED_FACE_COUNT)) {
+      faceLines.forEach((edgeId) => counts.set(edgeId, counts.get(edgeId) - 1));
+      removed.push(faceId);
+      visit(index + 1);
+      removed.pop();
+      faceLines.forEach((edgeId) => counts.set(edgeId, counts.get(edgeId) + 1));
+    }
+    visit(index + 1);
+  };
+  visit(0);
+  return best;
+}
+
+// The candidates in id order, each one skipped when one of its lines would
+// drop below 3 faces first. For groups too large to try every set.
+function removalsInIdOrder(shape, candidates) {
   const counts = new Map();
   const countOf = (edgeId) => counts.get(edgeId) ?? shape.facesUsingEdge(edgeId).length;
   const removed = [];
