@@ -6,7 +6,7 @@ Imports from: `modeling/`, `mesh/`, `doc/` and `core/`, and math types from Thre
 
 | File | Job |
 |---|---|
-| `plan.js` | `planCut({ manifold, scene, objectId, piece, cutLines, strokeSegments })` finds the cut for one connected piece of an object. It returns null when the cut lines make no cut, `{ problem }` when they cannot cut this piece, or `{ plan }`. A plan holds the removed piece as world triangles (`removedTriangles`), the solid that stays (`result`), the cut lines it uses (`cutLineIndexes`), the faces its outline covers (`outlineFaceIds`), the bent walls it makes (`walls`) and the number of pieces of an open drawn line (`strokeSegments`). The plan of a wall cut has `wall`, the lines to draw and the areas that go, in place of `result`, `walls` and `strokeSegments`. Also `cutLinePoints`, the one place that says where a cut line runs. |
+| `plan.js` | `planCuts({ manifold, scene, objectId, piece, cutLines, strokeSegments })` finds the cuts for one connected piece of an object. It returns `{ plans, problem }`. `problem` is the first reason that some of the cut lines cannot cut, or null. A plan holds the removed piece as world triangles (`removedTriangles`), the solid that stays (`result`), the cut lines it uses (`cutLineIndexes`), the faces its outline covers (`outlineFaceIds`), the bent walls it makes (`walls`) and the number of pieces of an open drawn line (`strokeSegments`). The plan of a wall cut has `wall`, the lines to draw and the areas that go, in place of `result`, `walls` and `strokeSegments`. Also `cutLinePoints`, the one place that says where a cut line runs. |
 | `surfaces.js` | The flat surfaces of a piece, and the cut lines that lie on each. Faces that touch and lie on one plane are one surface. It also says how far the cutter reaches past each edge of a surface. |
 | `wallCut.js` | The cut in one wall that is not part of a closed solid. `drawWallCut` draws the cut lines with `drawOnWall` from `modeling/wallLines.js` and picks the faces that go. `wallCut` runs it on a copy for the plan. |
 | `areas.js` | Which areas a cut takes. The cut lines close off areas on a surface, and `cutAreas` and `ringAreas` choose the ones that go. |
@@ -27,9 +27,15 @@ Every cut line cuts as the user drew it, pushed straight through the piece. A st
 6. A line that stays where it was keeps its curve. A line that the cut makes shorter keeps that piece of its curve; a piece of a path with none of the path's bend points inside is a straight line. A new line along a cut line, or along its copy on the far side, follows that cut line. New points round to 6 decimals, as every new point does.
 7. With Clean up after cut on, a cut wall that lies in the plane of an old face next to it joins that face. The joined face keeps the old face's id and fields. One face never takes in two old faces, and a face with a material takes no walls. Then `cleanUp` from `modeling/cleanUp.js` runs on the piece with the point join distance, all in the same undo step. Without this, every old point stays as a corner, so a second cut next to a first one leaves the first one's corners behind.
 
+## Several cuts at once
+
+`planCuts` finds the cut with the oldest outline first, and sets aside the lines that this cut uses: the lines on the sides of its outline, and the lines on other sides that trim it. A line whose trim would leave nothing of the cut is not used, so it can make its own cut. Then it looks for the next cut in the lines that are left, until no line closes off an area. After the solid, each flat wall outside it gets its own cut in the same way.
+
+Each cut is its own pink piece, and you can apply them in any order. Applying one removes only its own cut lines. The other cuts are then found again on the new shape. Circles on two sides whose paths through the solid meet are still one cut: the second trims the first. Outlines on sides that face the same way are also one cut. A cut that fails gives a problem and does not hide the others.
+
 ## How a wall cut works
 
-A lone face, a wall of an open box and a stray face next to a solid have no inside to cut. There Cut does what Draw does with the same lines, and then it removes the faces inside the outline. It cuts only the wall that the outline is drawn on.
+A lone face, a wall of an open box and a stray face next to a solid have no inside to cut. There Cut does what Draw does with the same lines, and then it removes the faces inside the outline. Each cut takes only the wall that its outline is drawn on.
 
 1. The surfaces and the areas that go come from the same code as in step 1 above, so both kinds of cut pick the same side.
 2. Each cut line splits where it meets a line of the wall or another cut line, because `drawLine` joins lines only at their ends. The pieces that are no side of an area that goes stay out, so a cut leaves no loose lines.
@@ -37,16 +43,16 @@ A lone face, a wall of an open box and a stray face next to a solid have no insi
 4. The faces on the wall's plane inside the areas go. `drawLine` can also fill a loop beside the wall. The cut removes that new face again.
 5. The lines and points that no face uses any more go too. Clean up after cut then works as in step 7 above.
 
-The plan runs steps 2 to 4 on a copy of the object, and applying the plan runs them on the scene. So the pink preview is the part that goes. If the drawn lines do not split the wall into those areas, there is no plan, and Cut shows "Cut needs a closed shape".
+The plan runs steps 2 to 4 on a copy of the object, and applying the plan runs them on the scene. So the pink preview is the part that goes. If the drawn lines do not split the wall into those areas, there is no plan, and Cut shows "Cut cannot take that part out of this open wall."
 
 ## Stray faces
 
-A face with a side that no other face of the piece shares cannot be part of a closed surface. A face that runs along a line out and back closes that line by itself. Lines drawn in empty space next to a solid can make a stray face. `planCut` leaves these stray faces out of the solid, and also each face that is left with a lone side once they are out. The rest of the piece cuts as usual, and the cut leaves the stray faces as they are. Cut lines on a stray face make a wall cut. When cut lines on both make an outline, the solid is cut first. When no closed part is left, every face takes a wall cut.
+A face with a side that no other face of the piece shares cannot be part of a closed surface. A face that runs along a line out and back closes that line by itself. Lines drawn in empty space next to a solid can make a stray face. `planCuts` leaves these stray faces out of the solid, and also each face that is left with a lone side once they are out. The rest of the piece cuts as usual, and the cut leaves the stray faces as they are. Cut lines on a stray face make a wall cut. When cut lines on both make an outline, the solid and the wall each get a cut. When no closed part is left, every face takes a wall cut.
 
 ## Limits
 
 - Stray faces can close a space of their own. Then no face has a lone side, but some lines have three or more faces on them, so the piece has no closed surface. Every flat wall of it takes a wall cut, and nothing cuts straight through.
-- A wall cut needs a flat wall, because Draw splits only flat faces.
+- A wall cut needs a flat wall, because Draw splits only flat faces. An outline on a bent open wall shows "This open wall bends a little. Cut works on an open wall only when it is perfectly flat."
 - A wall cut cannot run from the edge of a wall to a hole in it, because Draw does not split a face there. A new outline that crosses only the hole, or goes round it, works.
 - A wall cut never removes all the faces of a shape.
 - On bent faces, such as faces whose lines are strokes, the cutter reaches out past the face's edges by up to two times the face's bend. That keeps thin slivers out of the result. Next to a wall that rises from the cut face, the cut can then take a thin strip off that wall. Beside the bent wall of an earlier cut, the cutter reaches out by 2 mm for the same reason.

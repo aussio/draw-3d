@@ -7,7 +7,7 @@ import { createDocument } from '../../src/app/document.js';
 import { CLOSED_LINE_SEGMENTS } from '../../src/core/curves.js';
 import { POINT_DECIMALS, ON_SURFACE_TOLERANCE, roundToDecimals } from '../../src/core/tolerances.js';
 import { cutEdit } from '../../src/cut/apply.js';
-import { planCut } from '../../src/cut/plan.js';
+import { planCuts } from '../../src/cut/plan.js';
 import { loopPath } from '../../src/doc/linePath.js';
 import { drawLine } from '../../src/modeling/edits.js';
 import { facePlane } from '../../src/modeling/faceFinding.js';
@@ -290,15 +290,15 @@ describe('cuts that do not happen', () => {
       const [object] = document.scene.objects();
       const [piece] = shapeOf(document).connectedPieces();
       const indexed = cutLines.map((cutLine, index) => ({ ...cutLine, index }));
-      expect(planCut({ manifold, scene: document.scene, objectId: object.id, piece, cutLines: indexed })).toBeNull();
+      expect(planCuts({ manifold, scene: document.scene, objectId: object.id, piece, cutLines: indexed })).toEqual({ plans: [], problem: null });
     });
   }
 
-  it('says the shape needs closing when a face has an open side', async () => {
+  it('says why when a line runs from the edge of an open wall into its hole', async () => {
     const document = createDocument(readShapeFile('faceWithHole.json'));
     const found = await cutWith(document, cutPlansFor(document), [{ a: [0.5, -0.5, 0], b: [0.5, 1.5, 0] }]);
     expect(found.plans).toEqual([]);
-    expect(found.problem).toBe('Cut needs a closed shape: every side needs a face.');
+    expect(found.problem).toBe('The cut lines do not close off a part of this open wall.');
   });
 });
 
