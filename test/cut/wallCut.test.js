@@ -15,7 +15,9 @@ const AREA_DIGITS = 5;
 const CURVE_AREA_DIGITS = 3;
 const ROUGH_AREA_DIGITS = 1;
 const WOBBLE = 0.01;
-const NOT_CLOSED = 'Cut needs a closed shape: every side needs a face.';
+const WALL_KEEPS = 'Cut cannot take that part out of this open wall.';
+const WALL_WHOLE = 'The cut lines do not close off a part of this open wall.';
+const WALL_BENDS = 'This open wall bends a little. Cut works on an open wall only when it is perfectly flat.';
 const RADIUS = 0.2;
 // The front of the box is the plane z = 1, and the lid is y = 1.
 const FRONT_CIRCLE = circleLine([0.5, 0.5, 1], RADIUS);
@@ -239,10 +241,10 @@ describe('a cut in a lone face', () => {
     expectNoLeftovers(shapeOf(document));
   });
 
-  it('shows the closed shape message when the whole face would go', async () => {
+  it('says why when the whole face would go', async () => {
     const document = squareDocument();
     const found = await cutWith(document, cutPlansFor(document), [circleLine([0.5, 0.5, 1], 2)]);
-    expect(found).toMatchObject({ plans: [], problem: NOT_CLOSED });
+    expect(found).toMatchObject({ plans: [], problem: WALL_KEEPS });
   });
 
   it('keeps the old line when a curved line joins its two ends', async () => {
@@ -316,11 +318,12 @@ describe('a cut in one wall of a box with no lid', () => {
     expect(shapeOf(document).faces()).toHaveLength(5);
   });
 
-  it('cuts one wall at a time when two walls have an outline', async () => {
+  it('gives each wall with an outline its own cut', async () => {
     const document = openBox();
     const back = circleLine([0.5, 0.5, 0], RADIUS);
     const plans = cutPlansFor(document);
-    await cutWith(document, plans, [FRONT_CIRCLE, back], { cleanUp: true });
+    const found = await cutWith(document, plans, [FRONT_CIRCLE, back], { cleanUp: true });
+    expect(found.plans.map((plan) => plan.cutLineIndexes)).toEqual([[0], [1]]);
     expect(document.cuts()).toHaveLength(1);
     expect(frontArea(document)).toBeCloseTo(1 - circleArea(RADIUS), AREA_DIGITS);
     await cutWith(document, plans, [], { cleanUp: true });
@@ -355,12 +358,41 @@ describe('a piece with a closed part and a loose face', () => {
     expect(found.plans[0].removedVolume).toBeCloseTo(circleArea(RADIUS), AREA_DIGITS);
     expect(found.plans[0].wall).toBeUndefined();
   });
+
+  it('gives the solid and the loose face a cut each', async () => {
+    const document = boxWithFlag();
+    // The flag shares the front's plane, so the solid is cut from its right side.
+    const right = circleLine([1, 0.5, 0.5], RADIUS, { u: [0, 1, 0], v: [0, 0, 1] });
+    const found = await cutWith(document, cutPlansFor(document), [circleLine([1.5, 0.5, 1], RADIUS), right]);
+    expect(found.problem).toBeNull();
+    expect(found.plans.map((plan) => [plan.wall !== undefined, plan.cutLineIndexes])).toEqual([[false, [1]], [true, [0]]]);
+    expect(document.cuts()).toHaveLength(1);
+  });
 });
 
 describe('a line from the edge into a hole', () => {
   it('has no plan, because Draw does not split a face there', async () => {
     const document = createDocument(readShapeFile('faceWithHole.json'));
     const found = await cutWith(document, cutPlansFor(document), [{ a: [0, -0.5, 0], b: [0, 1.5, 0] }]);
-    expect(found).toMatchObject({ plans: [], problem: NOT_CLOSED });
+    expect(found).toMatchObject({ plans: [], problem: WALL_WHOLE });
+  });
+});
+
+describe('open walls that bend', () => {
+  // The user's scene: a solid with two loose walls that bend a little, and a
+  // circle on each wall and on the solid.
+  const sceneWithCuts = (pick) => {
+    const { model, view } = readShapeFile('bugs/cut-circle.json');
+    return createDocument({ model, cuts: view.cuts.filter((_, index) => pick.includes(index)) });
+  };
+
+  it('cuts the solid and says why the walls keep their circles', async () => {
+    const found = await cutPlansFor(sceneWithCuts([0, 1, 2])).find();
+    expect(found.plans.map((plan) => plan.cutLineIndexes)).toEqual([[2]]);
+    expect(found.problem).toBe(WALL_BENDS);
+  });
+
+  it.each([0, 1])('says why when only circle %i is there', async (index) => {
+    expect(await cutPlansFor(sceneWithCuts([index])).find()).toMatchObject({ plans: [], problem: WALL_BENDS });
   });
 });

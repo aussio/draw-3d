@@ -207,7 +207,7 @@ describe('cut tool: cutting', () => {
     });
     drag(setup, SQUARE[0], SQUARE[1]);
     await setup.cutPlans.find();
-    expect(hover(setup, SQUARE_MIDDLE).status).toEqual(errorText('Cut needs a closed shape: every side needs a face.'));
+    expect(hover(setup, SQUARE_MIDDLE).status).toEqual(errorText('The cut lines do not close off a part of this open wall.'));
   });
 });
 

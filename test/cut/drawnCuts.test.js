@@ -3,6 +3,7 @@
 // checks the removed volume and that what stays is a clean solid.
 import { describe, expect, it } from 'vitest';
 import { CLOSED_LINE_SEGMENTS } from '../../src/core/curves.js';
+import { cutEdit } from '../../src/cut/apply.js';
 import { drawLine } from '../../src/modeling/edits.js';
 import { boxDocument, circleArea, circleLine, counts, cutPlansFor, cutWith, expectSoundShape, shapeOf, solidVolume, turned } from './cutHelpers.js';
 
@@ -164,6 +165,68 @@ describe('circles on two sides', () => {
   it('removes only what is inside both', async () => {
     const small = 0.2;
     await expectCut(boxDocument(), [TOP_CIRCLE, circleLine([0.5, 0, 0.5], small, FRONT)], overlap(RADIUS, small));
+  });
+});
+
+describe('cuts that do not meet', () => {
+  const small = 0.1;
+  const LOW_ON_FRONT = circleLine([0.5, 0, 0.5], small, FRONT);
+  // To the left of the front circle, so the two never meet.
+  const LEFT_ON_TOP = circleLine([0.2, 0.5, 1], small);
+
+  it.each([0, 1])('each get a plan, and applying plan %i keeps the other', async (first) => {
+    const document = boxDocument();
+    const cutPlans = cutPlansFor(document);
+    document.edit('Cut lines', (_, cuts) => cuts.push(structuredClone(LOW_ON_FRONT), structuredClone(LEFT_ON_TOP)));
+    const { plans, problem } = await cutPlans.find();
+    expect(problem).toBeNull();
+    expect(plans.map((plan) => plan.cutLineIndexes)).toEqual([[0], [1]]);
+    document.edit('Cut', cutEdit(plans[first]));
+    expect(document.cuts()).toHaveLength(1);
+    const rest = cutPlans.current();
+    expect(rest.plans).toHaveLength(1);
+    expect(rest.plans[0].removedVolume).toBeCloseTo(circleArea(small), SAVED_HOLE_DIGITS);
+    document.edit('Cut', cutEdit(rest.plans[0]));
+    expect(document.cuts()).toEqual([]);
+    expectSoundShape(shapeOf(document));
+    expect(await solidVolume(shapeOf(document))).toBeCloseTo(1 - 2 * circleArea(small), LEFT_VOLUME_DIGITS);
+  });
+
+  it('keeps a circle whose path meets the first one only outside the solid', async () => {
+    // A corner notch takes away the place where the two paths meet.
+    const document = boxDocument();
+    const cutPlans = cutPlansFor(document);
+    const notch = [{ a: [0, 0.5, 1], b: [0.5, 0.5, 1] }, { a: [0.5, 0.5, 1], b: [0.5, 1, 1] }, { a: [0, 1, 1], b: [0, 1, 0.5] }];
+    await cutWith(document, cutPlans, notch);
+    expect(counts(shapeOf(document))).toEqual([14, 21, 9]);
+    // Up through the notch floor, and in from the right above that floor.
+    const onFloor = circleLine([0.25, 0.75, 0], small);
+    const onRight = circleLine([1, 0.75, 0.75], small, { u: [0, 1, 0], v: [0, 0, 1] });
+    document.edit('Cut lines', (_, cuts) => cuts.push(structuredClone(onFloor), structuredClone(onRight)));
+    const { plans } = await cutPlans.find();
+    expect(plans.map((plan) => plan.cutLineIndexes)).toEqual([[0], [1]]);
+    for (const plan of plans) expect(plan.removedVolume).toBeCloseTo(circleArea(small) / 2, VOLUME_DIGITS);
+  });
+
+  it('gives a line only to the cut that it trims', async () => {
+    const document = boxDocument();
+    // This line halfway down the left side trims only the front circle.
+    const besideFront = { a: [0, 0.5, 0], b: [0, 0.5, 1] };
+    document.edit('Cut lines', (_, cuts) => cuts.push(...structuredClone([LOW_ON_FRONT, besideFront, LEFT_ON_TOP])));
+    const { plans } = await cutPlansFor(document).find();
+    expect(plans.map((plan) => plan.cutLineIndexes)).toEqual([[0, 1], [2]]);
+    expect(plans[0].removedVolume).toBeCloseTo(circleArea(small) / 2, VOLUME_DIGITS);
+    expect(plans[1].removedVolume).toBeCloseTo(circleArea(small), VOLUME_DIGITS);
+  });
+
+  it('still cuts the others when one line crosses itself', async () => {
+    const document = boxDocument();
+    // Low on the right side and near the back, clear of both.
+    const onRight = circleLine([1, 0.9, 0.05], 0.03, { u: [0, 1, 0], v: [0, 0, 1] });
+    document.edit('Cut lines', (_, cuts) => cuts.push(...structuredClone([TOP_CIRCLE, CROSSING_LINE, onRight])));
+    const { plans, problem } = await cutPlansFor(document).find();
+    expect(problem).toBe('A cut line crosses or meets itself, so Cut cannot tell which side goes.');
+    expect(plans.map((plan) => plan.cutLineIndexes)).toEqual([[2]]);
   });
 });
 

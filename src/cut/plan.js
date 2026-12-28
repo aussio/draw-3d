@@ -1,13 +1,15 @@
-// Finds the cut that the cut lines make on one piece of a shape: which part
-// of the solid goes, and what stays. The solid math runs in Manifold. A wall
-// that is not part of a closed solid takes a flat cut (see wallCut.js).
+// Finds the cuts that the cut lines make on one piece of a shape: for each,
+// which part of the solid goes, and what stays. The solid math runs in
+// Manifold. A wall that is not part of a closed solid takes a flat cut (see
+// wallCut.js).
 //
 // The rule: each cut line cuts as the user drew it, pushed straight through
 // the piece. Cut lines that close off an area on one side of the piece cut
 // along that side's normal. Cut lines on other sides then trim that cut. A
 // line that runs in the cut's direction from the first side sets how deep the
 // cut goes. A closed line trims the cut to its inside. Any other line keeps
-// the side of it that holds the middle of the outline.
+// the side of it that holds the middle of the outline. The cut lines that are
+// left then make the next cut in the same way.
 import { Vector3 } from 'three';
 import { STRAIGHT_CURVE, curvePoints, isClosedPath, segmentsForNewLine } from '../core/curves.js';
 import { centerOf, grownLoop, ringsOf, sideOfLine } from '../core/flatAreas.js';
@@ -18,11 +20,15 @@ import { closedPart } from '../modeling/faceFinding.js';
 import { pieceSize, worldTriangles } from '../modeling/measure.js';
 import { SOLID_OK, isCrumb, pieceSolid, solidData } from '../modeling/solid.js';
 import { reachThrough, sweptSolid, wallsOfLine } from '../modeling/sweep.js';
+import { FAILED_MESSAGE } from './apply.js';
 import { cutAreas, ringAreas } from './areas.js';
 import { pieceSurfaces, placeCutLines } from './surfaces.js';
 import { wallCut } from './wallCut.js';
 
-const NOT_CLOSED = 'Cut needs a closed shape: every side needs a face.';
+const NOT_CLOSED = 'Cut needs a closed shape, or an open wall that is perfectly flat.';
+const WALL_BENDS = 'This open wall bends a little. Cut works on an open wall only when it is perfectly flat.';
+const WALL_WHOLE = 'The cut lines do not close off a part of this open wall.';
+const WALL_KEEPS = 'Cut cannot take that part out of this open wall.';
 const CROSSED = 'A cut line crosses or meets itself, so Cut cannot tell which side goes.';
 
 // Removed pieces smaller than this, in cubic meters, are no cut.
@@ -30,44 +36,104 @@ const MIN_REMOVED_VOLUME = 1e-9;
 // A cut that would remove all but this share of the piece is no cut.
 const WHOLE_PIECE_SHARE = 1 - 1e-6;
 
-// The cut for one piece, or null when its cut lines make no cut. Returns
-// { plan } or { problem }.
+// The cuts for one piece, as { plans, problem }. `problem` is the first reason
+// that some of the cut lines cannot cut, or null. Each plan stands alone: it
+// is the cut that happens when only that one is applied.
 //   manifold        the loaded Manifold library
 //   scene           the doc/ scene
 //   objectId        the object that places the shape
 //   piece           { pointIds, edgeIds, faceIds } from shape.connectedPieces()
 //   cutLines        [{ index, a, b, curve }] in world space, oldest first
 //   strokeSegments  how many pieces an open drawn line gets
-export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines, strokeSegments }) {
-  if (!wholePiece.faceIds.length || !cutLines.length) return null;
-  const shape = scene.shapeOfObject(objectId);
-  // Stray faces stay out of the cut, and it leaves them as they are.
-  const piece = closedPart(shape, wholePiece);
-  const space = scene.space(objectId);
-  const objectCutLines = cutLines.map((cutLine) => ({
-    index: cutLine.index,
-    points: cutLinePoints(cutLine, strokeSegments).map((point) => space.toObject(point)),
-    closed: isClosedPath(cutLine.curve ?? STRAIGHT_CURVE),
-  }));
-  const surfacesOf = (faceIds) => {
-    const surfaces = pieceSurfaces(shape, faceIds);
-    placeCutLines(surfaces, objectCutLines);
-    return surfaces;
+export function planCuts({ manifold, scene, objectId, piece: wholePiece, cutLines, strokeSegments }) {
+  const found = { plans: [], problem: null };
+  if (!wholePiece.faceIds.length || !cutLines.length) return found;
+  // A cut that fails inside Manifold shows as a problem, so it never stops
+  // the app or hides the other cuts.
+  const attempt = (find) => {
+    let answer;
+    try {
+      answer = find();
+    } catch (error) {
+      console.warn('cut plan failed', error);
+      answer = { problem: FAILED_MESSAGE };
+    }
+    if (answer?.plan) found.plans.push(answer.plan);
+    found.problem ??= answer?.problem ?? null;
+    return answer;
   };
-  const found = piece && solidPlan({ manifold, shape, objectId, piece, surfaces: surfacesOf(piece.faceIds), space, strokeSegments });
-  if (found) return found;
-  const inSolid = new Set(piece?.faceIds);
-  const looseFaceIds = wholePiece.faceIds.filter((faceId) => !inSolid.has(faceId));
-  return wallPlan({ scene, shape, objectId, surfaces: surfacesOf(looseFaceIds), space }) ?? (piece ? null : { problem: NOT_CLOSED });
+  attempt(() => {
+    const shape = scene.shapeOfObject(objectId);
+    // Stray faces stay out of the cut, and it leaves them as they are.
+    const piece = closedPart(shape, wholePiece);
+    const space = scene.space(objectId);
+    const objectCutLines = cutLines.map((cutLine) => ({
+      index: cutLine.index,
+      points: cutLinePoints(cutLine, strokeSegments).map((point) => space.toObject(point)),
+      closed: isClosedPath(cutLine.curve ?? STRAIGHT_CURVE),
+    }));
+    const surfacesOf = (faceIds) => {
+      const surfaces = pieceSurfaces(shape, faceIds);
+      placeCutLines(surfaces, objectCutLines);
+      return surfaces;
+    };
+    if (piece) {
+      eachCut(surfacesOf(piece.faceIds), (surfaces, withArea) => {
+        const outline = cutOutline(withArea);
+        return { tried: outline.surfaces, answer: attempt(() => solidPlan({ manifold, shape, objectId, piece, surfaces, outline, space, strokeSegments })) };
+      });
+    }
+    const inSolid = new Set(piece?.faceIds);
+    const looseSurfaces = surfacesOf(wholePiece.faceIds.filter((faceId) => !inSolid.has(faceId)));
+    const free = withoutLines(looseSurfaces, found.plans.flatMap((plan) => plan.cutLineIndexes));
+    // Flat walls go first, so a bent wall never takes a line from one.
+    const flatWalls = free.filter((surface) => !surface.bent);
+    const wallLines = eachCut(flatWalls, (_, [base]) => ({ tried: [base.surface], answer: attempt(() => wallPlan({ scene, shape, objectId, base, space })) }));
+    const bentWalls = withoutLines(free.filter((surface) => surface.bent), wallLines);
+    if (surfacesWithArea(bentWalls).length) return { problem: WALL_BENDS };
+    if (piece || found.plans.length) return null;
+    // Nothing can be cut, so say what is wrong where the lines are.
+    if (hasLines(flatWalls)) return { problem: WALL_WHOLE };
+    return { problem: hasLines(bentWalls) ? WALL_BENDS : NOT_CLOSED };
+  });
+  return found;
 }
 
-// The cut through the closed part of a piece, as planCut returns it.
-function solidPlan({ manifold, shape, objectId, piece, surfaces, space, strokeSegments }) {
-  const outline = cutOutline(surfaces);
-  if (!outline) return null;
+// Finds one cut after another until no cut line that is left closes an area.
+// `find(surfaces, withArea)` gets the surfaces with the lines that are left,
+// and those with an area as surfacesWithArea gives them. It returns { tried,
+// answer }: the surfaces it cut from, and the plan or the problem. The lines
+// of the answer are then done. An answer that names none is done with all
+// lines on the surfaces it tried, so every round uses up a line. Returns the
+// indexes of all the lines that are done.
+function eachCut(surfaces, find) {
+  const done = new Set();
+  for (;;) {
+    const left = withoutLines(surfaces, done);
+    const withArea = surfacesWithArea(left);
+    if (!withArea.length) return done;
+    const { tried, answer } = find(left, withArea);
+    for (const index of answer?.plan?.cutLineIndexes ?? answer?.cutLineIndexes ?? usedCutLines(tried)) done.add(index);
+  }
+}
+
+// The surfaces without the cut lines that have these indexes.
+function withoutLines(surfaces, indexes) {
+  const gone = new Set(indexes);
+  return surfaces.map((surface) => ({
+    ...surface,
+    lines: surface.lines.filter((line) => !gone.has(line.cutLine.index)),
+    edgeLines: surface.edgeLines.filter((cutLine) => !gone.has(cutLine.index)),
+  }));
+}
+
+// The cut through the closed part of a piece: { plan }, { problem }, or null
+// when it takes nothing or everything.
+function solidPlan({ manifold, shape, objectId, piece, surfaces, outline, space, strokeSegments }) {
   const reach = reachThrough(pieceSize(shape, piece));
-  const trims = cutTrims(surfaces, outline, reach);
-  if (trims.problem) return trims;
+  const { trims, problem, reaching } = cutTrims(surfaces, outline, reach);
+  const withOutlineLines = (indexes) => [...new Set([...usedCutLines(outline.surfaces), ...indexes])].sort(byNumber);
+  if (problem) return { problem, cutLineIndexes: withOutlineLines(reaching) };
   const sweeps = withWallIds([outline, ...trims], shape.nextId);
   const solids = cutSolids(manifold, shape, piece, sweeps, reach);
   if (!solids || solids.problem) return solids;
@@ -78,7 +144,7 @@ function solidPlan({ manifold, shape, objectId, piece, surfaces, space, strokeSe
       pointIds: [...piece.pointIds],
       edgeIds: [...piece.edgeIds],
       faceIds: [...piece.faceIds],
-      cutLineIndexes: usedCutLines(surfaces),
+      cutLineIndexes: withOutlineLines(solids.trimLines),
       outlineFaceIds: outline.surfaces.flatMap((surface) => surface.faceIds),
       strokeSegments,
       walls: sweeps.flatMap((sweep) => sweep.walls),
@@ -90,13 +156,12 @@ function solidPlan({ manifold, shape, objectId, piece, surfaces, space, strokeSe
   };
 }
 
-// The cut in one wall of the faces outside the closed part, or null. Only the
-// wall with the outline is cut, and it must be flat. `wall` is what
+// The cut in one flat wall outside the closed part: { plan } or { problem }.
+// `base` is the wall as surfacesWithArea gives it, and `wall` is what
 // drawWallCut takes.
-function wallPlan({ scene, shape, objectId, surfaces, space }) {
-  const [base] = surfacesWithArea(surfaces.filter((surface) => !surface.bent));
-  const found = base && wallCut(scene, objectId, base);
-  if (!found) return null;
+function wallPlan({ scene, shape, objectId, base, space }) {
+  const found = wallCut(scene, objectId, base);
+  if (!found) return { problem: WALL_KEEPS };
   const { faceIds } = base.surface;
   return {
     plan: Object.freeze({
@@ -109,6 +174,14 @@ function wallPlan({ scene, shape, objectId, surfaces, space }) {
       removedTriangles: found.meshes.flatMap(({ positions, indices }) => worldTriangles({ positions, triangles: indices }, space)),
     }),
   };
+}
+
+function indexesOf(lines) {
+  return lines.map((line) => line.cutLine.index);
+}
+
+function hasLines(surfaces) {
+  return surfaces.some((surface) => surface.lines.length);
 }
 
 function usedCutLines(surfaces) {
@@ -135,15 +208,13 @@ function withWallIds(sweeps, firstId) {
 
 // The outline to cut straight through, on the plane of the surface with the
 // oldest cut line that closes an area. Areas on surfaces that face the same
-// way join it. Returns null, or:
+// way join it. `withArea` comes from surfacesWithArea. Returns:
 //   frame     its plane
 //   loops     the areas, flat
 //   cutLoops  the areas as the cutter takes them, a little past bent edges
 //   walls     the curved walls that the cutter can make
 //   surfaces  the surfaces it lies on
-function cutOutline(surfaces) {
-  const withArea = surfacesWithArea(surfaces);
-  if (!withArea.length) return null;
+function cutOutline(withArea) {
   const { frame } = withArea[0].surface;
   const normal = new Vector3(...frame.normal);
   const bases = withArea.filter((entry) => Math.abs(new Vector3(...entry.surface.frame.normal).dot(normal)) > SAME_DIRECTION_COSINE);
@@ -197,14 +268,17 @@ function sideGrowth(middle, surface) {
 
 // --- the trims ------------------------------------------------------------------
 
-// What the cut lines on the other surfaces leave of the cut: a list of
-// { frame, cutLoops, walls }, where each one keeps only what is inside its
-// loops when they are pushed through along the frame's normal. Returns
-// { problem } when a line crosses itself and so has no two sides.
+// What the cut lines on the other surfaces leave of the cut:
+//   trims     a list of { frame, cutLoops, walls, cutLineIndexes }, where each
+//             one keeps only what is inside its loops when they are pushed
+//             through along the frame's normal
+//   problem   set when a line crosses itself and so has no two sides. Then
+//             `reaching` has the indexes of the cut lines that reach the cut.
 function cutTrims(surfaces, outline, reach) {
   const normal = new Vector3(...outline.frame.normal);
   const center = fromFlat(centerOf(outline.loops), outline.frame);
   const trims = [];
+  const reaching = [];
   for (const surface of surfaces) {
     if (!surface.lines.length || Math.abs(new Vector3(...surface.frame.normal).dot(normal)) > SAME_DIRECTION_COSINE) continue;
     const { frame } = surface;
@@ -212,21 +286,22 @@ function cutTrims(surfaces, outline, reach) {
     // direction. `across` is the direction from one side of it to the other.
     const across = new Vector3().crossVectors(normal, new Vector3(...frame.normal)).normalize();
     const lines = surface.lines.filter((line) => reachesBand(line.span, outline, across));
+    reaching.push(...indexesOf(lines));
     const depths = lines.filter((line) => isDepthLine(line.span, outline));
-    for (const { span } of depths) trims.push(depthTrim(span, surface, outline, reach));
+    for (const line of depths) trims.push({ ...depthTrim(line.span, surface, outline, reach), cutLineIndexes: indexesOf([line]) });
     const others = lines.filter((line) => !depths.includes(line));
     const open = [];
     for (const line of others.filter(({ ring }) => !ring)) {
       const side = sideOfLine(line.span.map((point) => toFlat(point, frame)), toFlat(center, frame), reach);
-      if (side.crossed) return { problem: CROSSED };
+      if (side.crossed) return { problem: CROSSED, reaching };
       open.push({ line, loop: side.loop });
     }
     const rings = [...others.flatMap(({ ring }) => (ring ? [ring] : [])), ...ringsOf(open.flatMap(({ line }) => line.parts))];
     const loops = rings.length ? ringAreas(surface.loops, others.flatMap((line) => line.parts), rings) : [];
-    if (loops.length) trims.push({ frame, cutLoops: loops.map((loop) => cutterLoop(loop, surface)), walls: surfaceWalls(surface, frame) });
-    for (const { line, loop } of open) if (loop && !isOnRing(line, rings)) trims.push({ frame, cutLoops: [loop], walls: wallsOfLine(line.span, frame) });
+    if (loops.length) trims.push({ frame, cutLoops: loops.map((loop) => cutterLoop(loop, surface)), walls: surfaceWalls(surface, frame), cutLineIndexes: indexesOf(others.filter((line) => line.ring || isOnRing(line, rings))) });
+    for (const { line, loop } of open) if (loop && !isOnRing(line, rings)) trims.push({ frame, cutLoops: [loop], walls: wallsOfLine(line.span, frame), cutLineIndexes: indexesOf([line]) });
   }
-  return trims;
+  return { trims };
 }
 
 // Whether a line meets the band of the cut, measured across it. A line that
@@ -277,7 +352,9 @@ function isOnRing(line, rings) {
 
 // The piece minus the cutter, and the part the cutter takes, as plain data.
 // The cutter is the outline pushed through, and then what each trim keeps of
-// it. Every Manifold object made here is deleted before it returns.
+// it. A trim that would leave nothing of the cut does not count, so
+// `trimLines` has only the cut lines of the trims that did. Every Manifold
+// object made here is deleted before it returns.
 function cutSolids(manifold, shape, piece, [outline, ...trims], reach) {
   const made = [];
   const keep = (solid) => {
@@ -294,12 +371,14 @@ function cutSolids(manifold, shape, piece, [outline, ...trims], reach) {
     let cutter = pushedThrough(outline);
     if (cutter.status() !== SOLID_OK) return null;
     let removed = keep(solid.intersect(cutter));
+    const trimLines = [];
     for (const trim of trims) {
       const trimmed = keep(cutter.intersect(pushedThrough(trim)));
       const trimmedRemoved = keep(solid.intersect(trimmed));
       if (trimmedRemoved.isEmpty() || Math.abs(trimmedRemoved.volume()) < MIN_REMOVED_VOLUME) continue;
       cutter = trimmed;
       removed = trimmedRemoved;
+      trimLines.push(...trim.cutLineIndexes);
     }
     const removedVolume = Math.abs(removed.volume());
     if (removed.isEmpty() || removedVolume < MIN_REMOVED_VOLUME || removedVolume > pieceVolume * WHOLE_PIECE_SHARE) return null;
@@ -308,7 +387,7 @@ function cutSolids(manifold, shape, piece, [outline, ...trims], reach) {
     // Where a new wall crosses an old bent wall at a low angle, crumbs stay
     // between the two.
     const whole = parts.filter((part) => !isCrumb(part));
-    return { result: solidData(whole.length ? whole : [left]), removed: solidData([removed]), removedVolume };
+    return { result: solidData(whole.length ? whole : [left]), removed: solidData([removed]), removedVolume, trimLines };
   } finally {
     for (const solid of made) solid.delete();
   }

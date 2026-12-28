@@ -126,12 +126,12 @@ Almost every tool builds or changes shapes, so that code has one home. Nothing i
 
 ### cut/: the rules of cutting
 
-Every cut line cuts as the user drew it, pushed straight through a closed piece. In a wall that is not part of a closed solid, it cuts only that wall. The folder holds only the choices of a cut, and calls `modeling/` to build the result. `src/cut/README.md` has the steps.
+Every cut line cuts as the user drew it, pushed straight through a closed piece. In a wall that is not part of a closed solid, it cuts only that wall. Cut lines that do not meet make separate cuts, each with its own plan. The folder holds only the choices of a cut, and calls `modeling/` to build the result. `src/cut/README.md` has the steps.
 
-- `plan.js` finds the cut that the cut lines make on one piece. `surfaces.js` finds the flat surfaces that the lines lie on, and `areas.js` chooses which of the areas that they close off go.
+- `plan.js` finds the cuts that the cut lines make on one piece. `surfaces.js` finds the flat surfaces that the lines lie on, and `areas.js` chooses which of the areas that they close off go.
 - `wallCut.js` cuts one wall of an open or flat shape. It draws the cut lines on the wall and picks the faces that go.
 - `apply.js` gives the edit that puts the result into the shape and removes the cut lines that it used.
-- `cutPlans.js` keeps the plan and the removed-piece triangles for each piece. It reuses a plan while the cut lines near the piece, the "Line pieces" setting and the version of the shape stay the same. The Cut tool, picking, the preview drawing and the status line all read the same plans. The first answer waits for Manifold to load.
+- `cutPlans.js` keeps the plans and the removed-piece triangles for each piece. It reuses them while the cut lines near the piece, the "Line pieces" setting and the version of the shape stay the same. The Cut tool, picking, the preview drawing and the status line all read the same plans. The first answer waits for Manifold to load.
 
 ### app/: the document and the session
 
