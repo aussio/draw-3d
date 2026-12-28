@@ -1,5 +1,5 @@
-// The settings table: every panel and drawing setting with its default, type
-// and range. The panel, the saved preferences and the file reader all use it.
+// The settings table: every setting with its default, type
+// and range. The menus, the saved preferences and the file reader all use it.
 import { STROKE_POINT_LIMIT } from './curves.js';
 import { deepFreeze } from './freeze.js';
 import { ON_SURFACE_TOLERANCE } from './tolerances.js';

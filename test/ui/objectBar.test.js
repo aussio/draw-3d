@@ -28,11 +28,11 @@ describe('object bar', () => {
     expect(looseLineSpot(scene, { objectId: BOX_OBJECT, edgeId })).toBeNull();
   });
 
-  it('has Done and New object on the bar, and Make new object for the loose line', () => {
+  it('has Done on the bar, and Make new object for the loose line', () => {
     const names = (group) => COMMANDS.filter((row) => row.group === group).map((row) => row.name);
-    expect(names('objectBar')).toEqual(['done', 'newObject']);
+    expect(names('objectBar')).toEqual(['done']);
     expect(names('looseLine')).toEqual(['makeNewObject']);
     expect(names('objects')).toEqual(['join', 'separate', 'deleteSelection']);
-    expect(names('cleanUp')).toEqual(['cleanUp', 'cleanUpAfterCut', 'showOpenings']);
+    expect(names('cleanUp')).toEqual(['cleanUp']);
   });
 });

@@ -21,7 +21,7 @@ const TAG_KINDS = {
 //   document  the document from app/document.js. When it changes, the
 //             session drops ids that no longer exist.
 export function createSession({ prefs, document }) {
-  // The values the user chose in the panel, as the preferences hold them.
+  // The values the user chose in the menus, as the preferences hold them.
   let chosen = checkSettings(prefs.load());
   let settings = Object.freeze({ ...defaultSettings(), ...chosen });
   let camera = START_CAMERA;
@@ -48,7 +48,7 @@ export function createSession({ prefs, document }) {
 
   // --- settings ---------------------------------------------------------------
 
-  // A change the user makes in the panel. It is the only change that goes
+  // A change the user makes in the menus. It is the only change that goes
   // back to the preferences. A value the settings table refuses throws.
   function setSetting(name, value) {
     const good = checkSettings({ [name]: value });

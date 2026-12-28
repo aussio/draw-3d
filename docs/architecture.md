@@ -79,7 +79,7 @@ core/         (numbers, curves, flat geometry, settings schema)
 If a lower layer needs something that a higher layer owns, `main.js` passes it in as a plain object or function. Three things work this way:
 
 - The viewport, which `view/stage.js` fills in for picking, snapping and the tools.
-- The camera helper, with `setPreset`, `setOrbitEnabled` and `takePicture(square)` (a picture of the square on screen that the user lined up), for the panel buttons, input and the library.
+- The camera helper, with `setPreset`, `setOrbitEnabled` and `takePicture(square)` (a picture of the square on screen that the user lined up), for the menu buttons, input and the library.
 - The Manifold loader, for `cut/` and `modeling/`, so tests in Node can load it.
 
 ### core/: pure math and plain data
@@ -91,8 +91,8 @@ If a lower layer needs something that a higher layer owns, `main.js` passes it i
 - `paths.js`. Lines as lists of points: the distance to a line, the nearest spot on it, where lines cross, and the parts of a line inside an outline.
 - `flatAreas.js`. The areas that a drawing of flat lines closes off, a spot inside each one, a loop grown outward, and the side of a line.
 - `freeze.js`. `deepFreeze`, which stops any later change to a value and to everything inside it.
-- `statusText.js`. `errorText(text)`, a status line text that says the user's action did not happen or failed. The app, the tools and the panel return it, and the status line flashes orange for it. Every other status text is a plain string.
-- `settings.js`. The settings table: each setting has a name, default, type and range, plus one check function. The panel, the saved preferences and the file reader all read this table. New settings: stroke tolerance, maximum stroke points, stroke segments (default 16) and patch detail (default 16).
+- `statusText.js`. `errorText(text)`, a status line text that says the user's action did not happen or failed. The app, the tools and the menus return it, and the status line flashes orange for it. Every other status text is a plain string.
+- `settings.js`. The settings table: each setting has a name, default, type and range, plus one check function. The menus, the saved preferences and the file reader all read this table. New settings: stroke tolerance, maximum stroke points, stroke segments (default 16) and patch detail (default 16).
 
 ### doc/: the drawing as data
 
@@ -145,11 +145,11 @@ Every cut line cuts as the user drew it, pushed straight through a closed piece.
   - If an edit throws, the document puts the before state back, records no step and shows the error in the status line.
   - Undo, redo and Open first cancel the active tool, which closes any open `begin`. Open is one undo step.
   - Undo keeps plain data in memory and never writes or checks file text.
-- `session.js`. Holds the live settings, the camera as plain `{ position, target }`, the selection, the open object and the library save frame. It loads the settings from the saved preferences and lays a file's settings over them for this session only. Only a change that the user makes in the panel goes back to the preferences. After an orbit stops, the stage writes the camera into the session. After Open, the stage reads it back. Every change sends `changed`.
+- `session.js`. Holds the live settings, the camera as plain `{ position, target }`, the selection, the open object and the library save frame. It loads the settings from the saved preferences and lays a file's settings over them for this session only. Only a change that the user makes in the menus goes back to the preferences. After an orbit stops, the stage writes the camera into the session. After Open, the stage reads it back. Every change sends `changed`.
 - The selection holds `{ objectId, kind, id }` tags, the same tag shape that picking returns. Select fills it with whole pieces outside the open object and with single items inside it. Shift-tap adds to it and takes out of it. Join reads the objects it holds, and Move moves its points in the open object.
 - The chosen face is `{ objectId, faceId }` when the selection is exactly one face of the open object, and null otherwise. The session works it out from the selection, so it has no state of its own.
 - `fileActions.js`. Save writes `doc.toData()` plus the session's camera and settings as `view`. A library tile writes `scene.extract([objectId])` with no `view`. Open replaces the document. Dropping a file and adding a tile both run the insert scene data edit. The library save frame sets the session's save frame to the tile's object ids. The scene view then hides everything else, and nothing replaces the document.
-- `objectActions.js`. Done and New object close the open object. Join, Separate, Clean up and "Make new object" are one undo step each, and they move the selection to the new ids through the maps that the edits return. Clean up works on the open object and welds points closer than the Clean up distance setting, 1 mm at first. `cleanUpPreview()` and `cleanUpPreviewText()` give what Clean up would change and its status text, and keep the last preview until the shape or the distance changes.
+- `objectActions.js`. Done closes the open object. Join, Separate, Clean up and "Make new object" are one undo step each, and they move the selection to the new ids through the maps that the edits return. Clean up works on the open object and welds points closer than the Clean up distance setting, 1 mm at first. `cleanUpPreview()` and `cleanUpPreviewText()` give what Clean up would change and its status text, and keep the last preview until the shape or the distance changes.
 
 ### query/, tools/, input/, view/, ui/: what the user touches
 
@@ -159,7 +159,7 @@ Every cut line cuts as the user drew it, pushed straight through a closed piece.
 - `tools/`. `drawTool`, `selectTool`, `moveTool`, `eraseTool` and `cutTool`, each following the tool interface below. `lineDrag.js` is "a fixed start and a snapped end" with axis lock and the drawing plane. `lineDrawing.js` builds on it and owns how a line is drawn: the start, the plane, the snapping, the closing, the curve and the feedback. Draw and Cut both use it, so they differ only in where a line can start in empty space and in what a finished line becomes. Move uses `lineDrag.js` on its own. With a face chosen, the line starts and stays on that face's plane. `workObject.js` holds the one rule for which object a press works on. A press that starts on a point, line or face of an object works on that object. Else it works on the open object, else on the object under the line's end, else on a new object. Draw and Move use the rule and open that object. The format's open object rules in [format-v4.md](format-v4.md) cover the rest.
 - `input/pointer.js`. Pointer events to tool calls. It decides between drawing, panning and orbiting, and reads the pointer type for later pen and touch rules. It keeps the last pointer event. If the modifier keys, the settings or the camera change, it calls the tool's `move` again with that event. A drag then follows the change.
 - `view/`. `stage.js` holds the renderer, camera, controls and resize, and fills in the viewport. `palette.js` holds every color, read from CSS variables. `sceneView.js` turns the scene into Three.js objects. `overlay.js` draws the active tool's feedback. `cutPreview.js` draws the cut plans. `cleanUpPreview.js` draws what Clean up would change. `drawPlaneMaterial.js` is the drawing plane's look.
-- `ui/`. `commands.js`, `panel.js`, `status.js`, `tooltips.js`, `previewWatch.js`, `libraryPanel.js` and `objectBar.js`. `commands.js` is a table of plain data: each command has a name, a key and a tooltip. `main.js` attaches the actions by name. Keys, buttons and tooltips all read the table.
+- `ui/`. `commands.js`, `menus.js`, `controls.js`, `dropdowns.js`, `status.js`, `tooltips.js`, `previewWatch.js`, `libraryPanel.js` and `objectBar.js`. `commands.js` is a table of plain data: each command has a name, a key and a tooltip. `main.js` attaches the actions by name. Keys, buttons and tooltips all read the table.
 
 `main.js` creates every part and passes each one what it needs. `debug.js` builds `window.lineCube`.
 
@@ -190,7 +190,7 @@ A tool is a plain object made by `createXTool(context)`. The context holds the d
 | To add | Do this |
 |---|---|
 | A tool | One file in `tools/` that follows the tool interface, and one row in `ui/commands.js`. |
-| A setting | One entry in `core/settings.js`. The panel, the preferences and the file read that table. |
+| A setting | One entry in `core/settings.js`. The menus, the preferences and the file read that table. |
 | A file field | One row in the field table in `format/sceneFormat.js`. Edits that make that item set the field. |
 | A curve type | One entry in `core/curves.js`. |
 | An edit | One function in `modeling/edits.js`. A tool calls it through `doc.edit` or `doc.update`. A large edit, such as clean up, gets a file of its own in `modeling/`. |
@@ -269,7 +269,7 @@ Steps:
 7. Library. Add `ui/libraryPanel.js` on `fileActions.js`, the session's save frame and `storage/libraryDB.js`. Delete `library.js`.
 8. Select, Move and Erase.
 9. Cut. First prove that Manifold loads under Vitest. Then add `cut/plan.js`, `cut/apply.js`, `cut/cutPlans.js`, `tools/cutTool.js` and `view/cutPreview.js`. Tests in Node check the volumes from the tunnel fix. Delete `cut.js`.
-10. Objects. Add the open object, the "Drawing in" bar, Done, New object, Join, Separate and "Make new object". Join and Separate return a map from old ids to new ids, so the selection follows the points. Snapping shows "point" for a join and "point · Table" for a line-up only. Library tiles come in as their own object.
+10. Objects. Add the open object, the "Drawing in" bar, Done, Join, Separate and "Make new object". Join and Separate return a map from old ids to new ids, so the selection follows the points. Snapping shows "point" for a join and "point · Table" for a line-up only. Library tiles come in as their own object.
 11. Finish. Delete dead code, check names against the glossary, and add an architecture section to `README.md` that points at the folder notes.
 
 Textures, glTF export and animation come after this plan. The format, the curve table and the meshing layer leave room for each of them.

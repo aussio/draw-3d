@@ -70,27 +70,200 @@ body {
   pointer-events: none;
 }
 
-#panel {
-  position: fixed;
-  top: 12px;
-  left: 12px;
-  width: 300px;
-  max-height: calc(100% - 60px);
-  overflow-y: auto;
-  padding: 12px 14px;
+/* The menus around the drawing (made in src/ui/menus.js): the top bar and
+   the tools with the smart menu on the left, the view bar on the right. */
+#menus {
+  --edge: 12px;
+  --bar-height: 42px;
+  --bar-gap: 8px;
+  --side-top: calc(var(--edge) + var(--bar-height) + var(--bar-gap));
+  --status-room: 48px;
+  --tool-strip-width: 92px;
+  --smart-menu-width: 270px;
+  --dropdown-width: 250px;
+}
+
+#menus [hidden] {
+  display: none;
+}
+
+.menu-box {
   background: rgba(255, 255, 255, 0.92);
   border: 1px solid #e2ded5;
   border-radius: 12px;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.06);
 }
 
-h1 {
-  margin: 0 0 8px;
-  font-size: 15px;
+.bar {
+  position: fixed;
+  top: var(--edge);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--bar-height);
+  padding: 0 7px;
 }
 
-section {
-  margin: 10px 0;
+.bar .seg {
+  flex-wrap: nowrap;
+}
+
+#topBar {
+  left: var(--edge);
+}
+
+/* The view bar moves left so the open library does not cover it. */
+#viewBar {
+  right: var(--edge);
+  transition: right 0.25s ease;
+}
+
+body.library-open #viewBar {
+  right: calc(var(--edge) + 200px + 10px);
+}
+
+/* The empty space around the two boxes lets the pen through. */
+#side {
+  position: fixed;
+  top: var(--side-top);
+  left: var(--edge);
+  z-index: 11;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--bar-gap);
+  max-height: calc(100% - var(--side-top) - var(--status-room));
+  pointer-events: none;
+}
+
+#side > * {
+  pointer-events: auto;
+}
+
+#toolStrip {
+  width: var(--tool-strip-width);
+  padding: 7px;
+}
+
+#toolStrip .seg {
+  flex-direction: column;
+}
+
+#toolStrip > .seg button,
+#toolStrip > .dropdown > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 8px;
+}
+
+#toolStrip > .dropdown {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid #e2ded5;
+}
+
+#toolStrip > .dropdown > button {
+  justify-content: center;
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+#smartMenu {
+  width: var(--smart-menu-width);
+  max-height: calc(100vh - var(--side-top) - var(--status-room));
+  overflow-y: auto;
+  padding: 10px 12px;
+}
+
+#smartMenu section {
+  margin: 0;
+}
+
+#smartMenu section + section:not([hidden]) {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #e2ded5;
+}
+
+#smartMenu section[hidden] + section {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.option-row {
+  margin-top: 8px;
+}
+
+.option-row:first-child {
+  margin-top: 0;
+}
+
+.option-title {
+  margin-bottom: 3px;
+  color: #6d685f;
+}
+
+[data-command='cleanUp'] {
+  margin-top: 8px;
+}
+
+/* An action that needs something else first. It still takes a press, and
+   the status line then says what it needs. */
+button.waiting {
+  color: #b5afa3;
+}
+
+.dropdown {
+  position: relative;
+}
+
+.dropdown-box {
+  position: absolute;
+  top: calc(100% + var(--bar-gap));
+  left: 0;
+  z-index: 13;
+  width: max-content;
+  max-width: var(--dropdown-width);
+  padding: 10px 12px;
+  background: #fff;
+}
+
+#viewBar .dropdown-box {
+  right: 0;
+  left: auto;
+}
+
+/* The settings open beside the gear, over the smart menu, and scroll when
+   the window is too short for them. */
+#settingsMenu {
+  --gear-top: 232px;
+  top: 7px;
+  left: calc(100% + var(--bar-gap) + 7px);
+  width: var(--dropdown-width);
+  max-height: calc(100vh - var(--side-top) - var(--gear-top) - var(--status-room));
+  overflow-y: auto;
+}
+
+/* A menu of actions: one under the other. */
+#fileMenu .seg {
+  flex-direction: column;
+}
+
+#fileMenu button {
+  text-align: left;
+}
+
+.opener[aria-expanded='true']:not(.fold) {
+  background: #e6e1d6;
+}
+
+#topBar .opener::after,
+#viewBar .opener[aria-controls='showMenu']::after {
+  content: ' \25BE';
+  content: ' \25BE' / '';
 }
 
 .label {
@@ -102,9 +275,8 @@ section {
   margin-bottom: 4px;
 }
 
-/* A section title is a button that hides or shows the section (made in
-   src/ui/panel.js). Its arrow points right while the section is closed and
-   down while it is open. */
+/* The Advanced button hides or shows the sliders under it. Its arrow points
+   right while they are hidden and down while they show. */
 button.fold {
   --fold-arrow-gap: 4px;
   --fold-arrow-turn: 90deg;
@@ -112,8 +284,10 @@ button.fold {
   align-items: center;
   gap: var(--fold-arrow-gap);
   width: 100%;
+  margin-top: 8px;
   padding: 0;
   text-align: left;
+  color: #6d685f;
   background: none;
   border: none;
   border-radius: 0;
@@ -137,13 +311,9 @@ button.fold[aria-expanded='true']::before {
   transform: rotate(var(--fold-arrow-turn));
 }
 
-button.fold[aria-expanded='false'] {
-  margin-bottom: 0;
-}
-
-/* Option tooltips: every control in the panel has a data-tip text. Hovering
+/* Option tooltips: every control in the menus has a data-tip text. Hovering
    anywhere on its row shows the text in one shared box (#tip, made in
-   src/ui/tooltips.js), placed just to the right of the panel. */
+   src/ui/tooltips.js), placed next to its menu. */
 #tip {
   position: fixed;
   z-index: 20;
@@ -199,24 +369,11 @@ button:hover {
 .seg button.ax-y.active { background: #30a46c; border-color: #30a46c; color: #fff; }
 .seg button.ax-z.active { background: #3e63dd; border-color: #3e63dd; color: #fff; }
 
-.row {
-  display: flex;
-  gap: 6px;
-}
-
-.row button {
-  flex: 1;
-}
-
 label.check {
   display: flex;
   align-items: center;
   gap: 6px;
   margin: 3px 0;
-}
-
-label.check.indent {
-  padding-left: 22px;
 }
 
 label.slider {
@@ -242,18 +399,6 @@ kbd {
   color: #ddd;
   background: transparent;
   border-color: #777;
-}
-
-#help {
-  position: fixed;
-  right: 12px;
-  top: 12px;
-  padding: 8px 12px;
-  font-size: 12px;
-  color: #6d685f;
-  background: rgba(255, 255, 255, 0.85);
-  border: 1px solid #e2ded5;
-  border-radius: 10px;
 }
 
 /* The status line (src/ui/status.js). An error text shows in dark orange,
@@ -313,15 +458,6 @@ kbd {
 
 body.library-open #library {
   transform: none;
-}
-
-/* The help box moves left so the open library does not cover it. */
-#help {
-  transition: right 0.25s ease;
-}
-
-body.library-open #help {
-  right: calc(12px + 200px + 10px);
 }
 
 .lib-head {
@@ -587,11 +723,12 @@ body.library-open #libraryTab {
   background: #45413a;
 }
 
-/* The object bar: the open object's name, with Done and New object. Built by
-   src/ui/objectBar.js. */
+/* The object bar: the open object's name, with Done. Built by
+   src/ui/objectBar.js. It sits under the row of the two bars, so it never
+   covers them in a small window. */
 #objectBar {
   position: fixed;
-  top: 12px;
+  top: 62px;
   left: 50%;
   z-index: 10;
   display: flex;

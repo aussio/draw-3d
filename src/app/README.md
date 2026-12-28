@@ -9,7 +9,7 @@ Imports from: `modeling/`, `format/`, `doc/` and `core/`. The layer rules also a
 | `document.js` | The scene and the cut lines, with undo, shape versions and the `changed` notice. |
 | `session.js` | Live settings, the camera, the selection, the open object, the chosen face, the loose line and the library save frame. Undo leaves them alone. |
 | `fileActions.js` | Save, Open, adding a dropped file, and saving or adding a library tile. |
-| `objectActions.js` | Done, New object, Join, Separate, Clean up, Delete and "Make new object". |
+| `objectActions.js` | Done, Join, Separate, Clean up, Delete and "Make new object". `targets()` says what is selected and which of these actions can run now. |
 
 ## The document
 
@@ -26,7 +26,7 @@ Imports from: `modeling/`, `format/`, `doc/` and `core/`. The layer rules also a
 
 ## The session
 
-`createSession({ prefs, document })` loads the settings from the preferences and checks them. `setSetting(name, value)` is for a change the user makes in the panel, and is the only call that writes the preferences. `applyFileView(view)`, after Open, lays the file's good settings over the preferences for this session only, sets the camera and clears the selection, the open object and the save frame. When the document changes, the session drops tags and object ids that no longer exist, and drops the loose line. Every change sends `changed` through `session.onChanged(listener)`.
+`createSession({ prefs, document })` loads the settings from the preferences and checks them. `setSetting(name, value)` is for a change the user makes in the menus, and is the only call that writes the preferences. `applyFileView(view)`, after Open, lays the file's good settings over the preferences for this session only, sets the camera and clears the selection, the open object and the save frame. When the document changes, the session drops tags and object ids that no longer exist, and drops the loose line. Every change sends `changed` through `session.onChanged(listener)`.
 
 The open object is the one object that new lines go into, or null. The chosen face, `session.chosenFace`, is `{ objectId, faceId }` when the selection is exactly one face of the open object, and null otherwise. It comes from the selection and the open object, so it has no setter and is never saved. Draw and Cut work on its plane. The loose line is `{ objectId, edgeId }` of the last line when it touched nothing else in the open object, or null. It drives the "Make new object" button. A new open object, a file view or any document change drops it. Opening and closing an object is not an undo step.
 
@@ -36,9 +36,9 @@ The open object is the one object that new lines go into, or null. The chosen fa
 
 ## The object actions
 
-`createObjectActions({ document, session })` returns `{ openObject, done, newObject, join, separate, cleanUp, deleteSelection, makeNewObject }`. Each returns the message for the status line. A refusal, such as Join with fewer than two objects, is an `errorText`, and so is the reason an edit failed.
+`createObjectActions({ document, session })` returns `{ openObject, done, join, separate, cleanUp, deleteSelection, makeNewObject }`. Each returns the message for the status line. A refusal, such as Join with fewer than two objects, is an `errorText`, and so is the reason an edit failed.
 
-- Done and New object both close the open object. The next line then makes a new object, unless it starts or ends on a point of an object. Such a line goes into that object, and the object opens.
+- Done closes the open object. The next line then makes a new object, unless it starts or ends on a point of an object. Such a line goes into that object, and the object opens.
 - Join joins the objects that hold the selection. The open object stays if it is one of them. Otherwise the first of them in the scene stays.
 - Separate splits the open object into its loose pieces. With nothing open, it splits the one selected object.
 - Clean up tidies the open object with the clean up edit in `modeling/cleanUp.js`. It welds points up to 1 mm apart, removes walls inside a closed solid, and says how many points, lines and faces went. With nothing open, it asks you to open an object.
