@@ -73,21 +73,12 @@ export function createDrawTool(context) {
       const firstNewId = request.objectId === null ? null : scene.shapeOfObject(request.objectId).nextId;
       const drawn = drawLine(scene, request);
       if (drawn && makesBox) finishBox(scene, drawn, lineSettings.patchDetail);
-      return drawn && { drawn, loose: !makesBox && firstNewId !== null && touchesNothing(scene, drawn, firstNewId) };
+      return drawn && { drawn, loose: !makesBox && firstNewId !== null && isLoose(scene.shapeOfObject(drawn.objectId), drawn.edgeId, firstNewId) };
     });
     if (!added) return false;
     if (added.drawn.objectId !== session.openObjectId) session.setOpenObject(added.drawn.objectId);
     if (added.loose) session.setLooseLine(added.drawn);
     return true;
-  }
-
-  // Whether a new line and both its points are new, so the line touches
-  // nothing that the object held before. The object must hold more than the
-  // line, or there is nothing to move it away from.
-  function touchesNothing(scene, { objectId, edgeId }, firstNewId) {
-    const shape = scene.shapeOfObject(objectId);
-    const edge = shape.edge(edgeId);
-    return edgeId >= firstNewId && edge.a >= firstNewId && edge.b >= firstNewId && shape.points().some((point) => point.id < firstNewId);
   }
 
   // The drawLine arguments, in the space of the object the line goes into.
@@ -122,4 +113,16 @@ export function createDrawTool(context) {
   }
 
   return { name: 'draw', start: drawing.cancel, stop, down: drawing.down, move: drawing.move, up: drawing.up, cancel: drawing.cancel, clear: drawing.cancel, feedback: () => drawing.feedback() };
+}
+
+// Whether a new line is apart from all that its shape held before: every
+// point of the line's connected piece is new. `firstNewId` is the shape's
+// next id from before the line. A face joins the lines of its outline and
+// its holes, so a loop that became a hole in an older face is not loose. The
+// shape must have another piece, or there is nothing to move the line away
+// from.
+export function isLoose(shape, edgeId, firstNewId) {
+  const pieces = shape.connectedPieces();
+  const own = pieces.find((piece) => piece.edgeIds.includes(edgeId));
+  return pieces.length > 1 && own.pointIds.every((pointId) => pointId >= firstNewId);
 }
