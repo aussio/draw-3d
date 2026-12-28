@@ -61,7 +61,7 @@ export const COMMANDS = deepFreeze([
     setting: 'tool',
     value: 'cut',
     tooltip:
-      'Draw cut lines on the faces of a closed shape. When they close off an area of a face, a pink preview cuts straight through. Lines on another side narrow the cut down. Tap the pink part to cut.',
+      'Draw cut lines on the faces of a shape. When they close off an area of a face, a pink preview shows the part that goes. It goes straight through a closed shape, and it is only a part of the face on an open one. Lines on another side narrow the cut down. Tap the pink part to cut.',
   },
   {
     name: 'eraseTool',

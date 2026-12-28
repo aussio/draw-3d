@@ -6,7 +6,7 @@ Imports from: `core/`. Files in `doc/` may import each other.
 
 | File | Job |
 |---|---|
-| `shape.js` | The points, lines and faces of one shape, the one id counter they share, and lookup maps for the queries. It also holds the default fields of lines and faces, and small helpers such as `edgeIdsOf`, `facesAtPoint` and `otherEnd`. |
+| `shape.js` | The points, lines and faces of one shape, the one id counter they share, and lookup maps for the queries. It also holds the default fields of lines and faces, and small helpers such as `edgeIdsOf`, `facesAtPoint`, `otherEnd` and `removeUnused`. |
 | `linePath.js` | Where a line of a shape runs, as points. `linePoints(shape, edge)` gives one line from `a` to `b`. `entryPath` gives one loop entry in its own direction, and `loopPath` gives a whole loop. The mesh, the face rules and Cut read lines from here. |
 | `scene.js` | Objects and shapes, the model-wide counter for `s` and `o` ids, plain data in and out, `extract`, and the one conversion between world space and object space. `objectName(object)` gives the name to show, or "Object 4" for an object with no name. The id letters, the id pattern and the default transform are here too. |
 | `faceFinding.js` | The faces that a new line makes: it splits a face when the line completes a path across it, see "Paths across a face" below, or fills the loops that the line closes. A loop inside a face becomes a hole with a new face in it, see "Loops inside a face" below. A loop whose lines all had 2 faces before the fill sits inside a closed solid, so it gets no face. It also turns faces so that they point outward. `withoutLooseFaces` and `isClosed` say which faces make a closed surface, and Cut uses both. |

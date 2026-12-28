@@ -1,7 +1,7 @@
 // One shape: loading and giving back plain data, the one id counter, the
 // queries and the checks that make mistakes fail loudly.
 import { describe, expect, it } from 'vitest';
-import { byNumber, createShape, edgeIdsOf, facesAtPoint, otherEnd } from '../../src/doc/shape.js';
+import { byNumber, createShape, edgeIdsOf, facesAtPoint, otherEnd, removeUnused } from '../../src/doc/shape.js';
 import { readShapeFile } from './shapeChecks.js';
 
 // Box ids from test/shapes/buildShapes.js: point 1 is a corner, line 9 runs
@@ -136,6 +136,17 @@ describe('shape helpers', () => {
     expect(otherEnd({ a: 5, b: 6 }, 5)).toBe(6);
     expect(otherEnd({ a: 5, b: 6 }, 6)).toBe(5);
     expect(otherEnd({ a: 5, b: 5 }, 5)).toBe(5);
+  });
+
+  it('removes only the lines and points that nothing uses', () => {
+    const shape = twoSquares();
+    const [gone, kept] = shape.faces();
+    const linesOf = [gone, kept].map(edgeIdsOf);
+    const pointsOf = [gone, kept].map((face) => shape.loopPoints(face.loops[0]));
+    shape.removeFace(gone.id);
+    removeUnused(shape, linesOf.flat(), pointsOf.flat());
+    expect(shape.edges().map((edge) => edge.id)).toEqual(linesOf[1]);
+    expect(shape.points().map((point) => point.id)).toEqual(pointsOf[1]);
   });
 
   it('sorts ids as numbers', () => {

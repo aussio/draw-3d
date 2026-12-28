@@ -3,6 +3,7 @@ import {
   closestOnSegment,
   distance,
   flatDistance,
+  fromFlat,
   mix,
   newellNormal,
   planeFrame,
@@ -33,7 +34,7 @@ describe('newellNormal', () => {
   });
 });
 
-describe('planeFrame and toFlat', () => {
+describe('planeFrame, toFlat and fromFlat', () => {
   it('makes u and v at right angles with u × v along the normal', () => {
     for (const normal of [[0, 0, 1], [0, 1, 0], [1, 2, 3]]) {
       const frame = planeFrame(normal);
@@ -50,9 +51,10 @@ describe('planeFrame and toFlat', () => {
     expectClose(frame.v, [0, 1, 0]);
   });
 
-  it('flattens points relative to the origin', () => {
+  it('flattens points relative to the origin, and puts them back', () => {
     const frame = planeFrame([0, 0, 1], [1, 1, 5], [1, 0, 0]);
     expectClose(toFlat([3, 4, 5], frame), [2, 3]);
+    expectClose(fromFlat([2, 3], frame), [3, 4, 5]);
   });
 });
 

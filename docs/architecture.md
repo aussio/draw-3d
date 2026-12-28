@@ -85,7 +85,7 @@ If a lower layer needs something that a higher layer owns, `main.js` passes it i
 - `tolerances.js`. Every shared geometry tolerance, with the order rule `ROUND_STEP < POINT_JOIN_DISTANCE < ON_SURFACE_TOLERANCE` checked by a test.
 - `curves.js`. One table entry per curve type (`line` and `path` now, exact arcs and circles maybe later). Every function takes the curve and the two end positions, and knows nothing about ids. Each entry starts with `pointAt(t)`, `sample(segments)`, `piece(t0, t1)`, `reversed`, `closestT(point)`, `fromWorldPoints(points, a, b)`, `check`, `round` and `closedAllowed`. A new function joins the table at the moment a real caller needs it, and not before. For a path, t is the fraction of the drawn length, from 0 at `a` to 1 at `b`. A path can be open, with `[along, side]` points, or closed, with `a` equal to `b` and `[x, y]` meter points along `u` and `n × u`. `sample` returns points with their t values, so a hit on the drawn line maps back to the curve. Next to the table, `curvePoints` gives the points of a line that is not in a shape, and `segmentsForNewLine` gives the number of pieces of a new line.
 - `strokeFit.js`. Turns world-space pen points into a path curve, open or closed. The tool projects the pen samples onto the drawing plane first, because that needs the camera. Path fit converts them to `[along, side]`, or to `[x, y]` meters for a closed loop, and drops repeats. Next it simplifies to a tolerance, a fraction of the line length. If the point count is over the maximum, it raises the tolerance until the count fits. Last, it rounds. Points may turn back and cross, so a rainbow or a figure 8 keeps its shape. There is no smoothing, so deliberate zigzags stay.
-- `planar.js`. `newellNormal`, `planeFrame`, `signedArea`, `pointInLoops`, `segmentCrossings`, `closestOnSegment`, `triangulateFlat`, and the small math on positions: `distance`, `flatDistance`, `mix`, `sameSpot`, `positiveModulo`.
+- `planar.js`. `newellNormal`, `planeFrame`, `toFlat`, `fromFlat`, `signedArea`, `pointInLoops`, `segmentCrossings`, `closestOnSegment`, `triangulateFlat`, and the small math on positions: `distance`, `flatDistance`, `mix`, `sameSpot`, `positiveModulo`.
 - `freeze.js`. `deepFreeze`, which stops any later change to a value and to everything inside it.
 - `statusText.js`. `errorText(text)`, a status line text that says the user's action did not happen or failed. The app, the tools and the panel return it, and the status line flashes orange for it. Every other status text is a plain string.
 - `settings.js`. The settings table: each setting has a name, default, type and range, plus one check function. The panel, the saved preferences and the file reader all read this table. New settings: stroke tolerance, maximum stroke points, stroke segments (default 16) and patch detail (default 16).
@@ -112,11 +112,12 @@ The only code that changes a shape. It never reads settings. A value such as `se
 
 ### cut/: the Cut tool's math
 
-Every cut line cuts as the user drew it, pushed straight through the piece. `src/cut/README.md` has the steps.
+Every cut line cuts as the user drew it, pushed straight through a closed piece. In a wall that is not part of a closed solid, it cuts only that wall. `src/cut/README.md` has the steps.
 
 - `plan.js` finds the cut that the cut lines make on one piece. `surfaces.js` finds the flat surfaces that the lines lie on, `areas.js` the areas that they close off, and `sweep.js` pushes those areas through the piece.
 - `solid.js` turns a piece into a Manifold solid. Face fields carry through Manifold's face ids, and so do the walls that a drawn line makes.
 - `faces.js` turns the solid that stays back into faces and lines. `chainLines.js` picks each line, and `sheets.js` splits bent walls into parts that the screen can draw.
+- `wallCut.js` cuts one wall of an open or flat shape. It draws the cut lines with `drawLine` from `doc/` and finds the faces inside them.
 - `apply.js` writes the result into the shape. It rounds new points at creation and returns edits for `doc/`.
 - `cutPlans.js` keeps the plan and the removed-piece triangles for each piece. It reuses a plan while the cut lines near the piece, the "Line pieces" setting and the version of the shape stay the same. The Cut tool, picking, the preview drawing and the status line all read the same plans. The first answer waits for Manifold to load.
 

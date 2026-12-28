@@ -82,6 +82,11 @@ export function toFlat(point, frame) {
   return [offset.dot(new Vector3(...frame.u)), offset.dot(new Vector3(...frame.v))];
 }
 
+// The place in space of a flat point on a plane frame.
+export function fromFlat([x, y], frame) {
+  return new Vector3(...frame.origin).addScaledVector(new Vector3(...frame.u), x).addScaledVector(new Vector3(...frame.v), y).toArray();
+}
+
 // The area of a flat loop. Positive when the loop runs counterclockwise.
 export function signedArea(points) {
   let twiceArea = 0;

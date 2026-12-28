@@ -61,14 +61,22 @@ function onSlope(positions, direction) {
   });
 }
 
+// The new line through positions on the plane with this normal, as { fields },
+// or null when no line has enough pieces. Positions that end where they start
+// make a closed line.
+export function lineThrough(positions, normal) {
+  return isStraight(positions) ? newLine(STRAIGHT_CURVE, EDGE_DEFAULTS.segments) : bentLine(positions, normal);
+}
+
 // A drawn line through the positions, with the fewest pieces that keep every
 // position on it, or null when they do not lie in one plane.
-function bentLine(positions) {
+function bentLine(positions, normal = planeNormal(positions)) {
   const [a, b] = [positions[0], positions[positions.length - 1]];
-  const normal = planeNormal(positions);
   if (!normal) return null;
   const inside = positions.slice(1, -1);
-  const curve = pathFromWorldPoints(inside, a, b, { normal, tolerance: POINT_JOIN_DISTANCE / distance(a, b), maximumPoints: STROKE_POINT_LIMIT });
+  // A closed line has no distance between its ends, so it keeps every bend.
+  const tolerance = POINT_JOIN_DISTANCE / (distance(a, b) || Infinity);
+  const curve = pathFromWorldPoints(inside, a, b, { normal, tolerance, maximumPoints: STROKE_POINT_LIMIT });
   if (curve.type === STRAIGHT_CURVE.type) return null;
   const segments = segmentsThrough(curve, positions, curve.points.length + 1);
   return segments && newLine(curve, segments);
