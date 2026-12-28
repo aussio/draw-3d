@@ -67,7 +67,7 @@ describe('the panel sections', () => {
     const { namesIn } = panelSetUp();
     expect(namesIn('Clean up')).toEqual(['cleanUp', 'cleanUpDistance', 'showOpenings', 'cleanUpAfterCut']);
     expect(namesIn('Objects')).toEqual(['join', 'separate', 'deleteSelection']);
-    expect(namesIn('Shape')).toEqual(['showFaces', 'boxFromThreeLines', 'handWobble']);
+    expect(namesIn('Shape')).toEqual(['showFaces', 'showPoints', 'boxFromThreeLines', 'handWobble']);
     const everywhere = SECTION_TITLES.flatMap(namesIn);
     for (const name of ['cleanUp', 'cleanUpDistance', 'showOpenings', 'cleanUpAfterCut']) expect(everywhere.filter((found) => found === name)).toEqual([name]);
   });

@@ -161,6 +161,14 @@ export const COMMANDS = deepFreeze([
     tooltip: 'Fill in the faces that lines close off. Turn it off to see only the lines.',
   },
   {
+    name: 'showPoints',
+    label: 'Show points',
+    key: 'h',
+    group: 'shape',
+    setting: 'showPoints',
+    tooltip: 'Show a ball on each point. Turn it off to hide them. Selected points still show, and every tool still works on hidden points.',
+  },
+  {
     name: 'boxFromThreeLines',
     label: 'Box from 3 lines',
     key: 'b',

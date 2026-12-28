@@ -56,8 +56,8 @@ const OPEN_BOX_GAP = 0.04;
 //   stage      from view/stage.js
 //   palette    from view/palette.js
 //   document   from app/document.js
-//   session    from app/session.js, for show faces, the selection, the open
-//              object and the save frame
+//   session    from app/session.js, for show faces, show points, the
+//              selection, the open object and the save frame
 //   meshCache  from mesh/meshCache.js
 //   viewport   from query/viewport.js
 export function createSceneView({ stage, palette, document, session, meshCache, viewport }) {
@@ -79,8 +79,8 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
   let pointBalls = [];
 
   // Builds every object again. It runs after each document change and
-  // after show faces, the selection, the open object or the save frame
-  // changes.
+  // after show faces, show points, the selection, the open object or the
+  // save frame changes.
   function rebuild() {
     clear();
     const scene = document.scene;
@@ -151,7 +151,10 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
     if (session.settings.showFaces) {
       for (const [faceId, mesh] of meshCache.shapeMeshes(shape)) group.add(faceObject(mesh, selected.face.has(faceId), faded));
     }
-    for (const point of shape.points()) group.add(pointBall(group, shape.pointPosition(point.id), selected.point.has(point.id), faded));
+    for (const point of shape.points()) {
+      const isSelected = selected.point.has(point.id);
+      if (session.settings.showPoints || isSelected) group.add(pointBall(group, shape.pointPosition(point.id), isSelected, faded));
+    }
     return group;
   }
 

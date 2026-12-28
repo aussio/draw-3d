@@ -292,10 +292,11 @@ doc.onChanged(() => {
   pointer.replay();
 });
 
-// Show faces, the selection, the open object and the save frame decide what
-// the 3D scene shows, so a change to any of them rebuilds it. While the frame is up, the
-// grid and the axis lines hide and a plain drag turns the view.
+// Show faces, show points, the selection, the open object and the save frame
+// decide what the 3D scene shows, so a change to any of them rebuilds it.
+// While the frame is up, the grid and the axis lines hide and a plain drag turns the view.
 let shownFaces = session.settings.showFaces;
+let shownPoints = session.settings.showPoints;
 let shownSelection = session.selection;
 let shownFrame = session.saveFrame;
 let shownOpenObject = session.openObjectId;
@@ -307,8 +308,11 @@ session.onChanged(() => {
   stage.setGridSize(session.settings.gridSize);
   const frameChanged = session.saveFrame !== shownFrame;
   const openChanged = session.openObjectId !== shownOpenObject;
-  if (session.settings.showFaces !== shownFaces || session.selection !== shownSelection || frameChanged || openChanged) {
+  const facesChanged = session.settings.showFaces !== shownFaces;
+  const pointsChanged = session.settings.showPoints !== shownPoints;
+  if (facesChanged || pointsChanged || session.selection !== shownSelection || frameChanged || openChanged) {
     shownFaces = session.settings.showFaces;
+    shownPoints = session.settings.showPoints;
     shownSelection = session.selection;
     shownFrame = session.saveFrame;
     shownOpenObject = session.openObjectId;
