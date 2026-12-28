@@ -95,7 +95,7 @@ export function sceneCounts(scene, cuts) {
   return counts;
 }
 
-// What Show openings found, from doc/openings.js `findOpenings(scene)`, such
+// What Show openings found, from modeling/openings.js `findOpenings(scene)`, such
 // as "2 openings (12 lines), no extra faces".
 export function openingsText({ openings, openingLines, extraFaceLines }) {
   if (!openings && !extraFaceLines) return 'No openings and no extra faces. Every line with a face has 2 faces.';

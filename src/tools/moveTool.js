@@ -8,7 +8,7 @@
 // moves the whole selection in that object: its points, the ends of its
 // lines and the corners of its faces. The pen's spot snaps, and every point
 // moves by the same offset. Only a grabbed point joins a point it lands on.
-import { joinPoints, movePoints } from '../doc/edits.js';
+import { joinPoints, movePoints } from '../modeling/edits.js';
 import { preferredAt } from '../query/snapping.js';
 import { createLineDrag } from './lineDrag.js';
 import { EMPTY_FEEDBACK, directionText, dragStatus, joinsOnly, snapMarkers } from './snapFeedback.js';

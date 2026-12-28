@@ -3,9 +3,9 @@
 import { Triangle, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '../../src/app/document.js';
-import { drawLine, erase } from '../../src/doc/edits.js';
 import { linePoints } from '../../src/doc/linePath.js';
 import { meshFace } from '../../src/mesh/meshing.js';
+import { drawLine, erase } from '../../src/modeling/edits.js';
 import { readShapeFile } from '../doc/shapeChecks.js';
 import { boxDocument, circleArea, circleLine, counts, cutPlansFor, cutWith, shapeOf } from './cutHelpers.js';
 

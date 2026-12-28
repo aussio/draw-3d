@@ -4,7 +4,7 @@
 // get two objects.
 import { describe, expect, it } from 'vitest';
 import { createObjectActions } from '../../src/app/objectActions.js';
-import { drawLine, insertSceneData } from '../../src/doc/edits.js';
+import { drawLine, insertSceneData } from '../../src/modeling/edits.js';
 import { createEraseTool } from '../../src/tools/eraseTool.js';
 import { createSelectTool } from '../../src/tools/selectTool.js';
 import { toolEvent } from '../../src/input/pointer.js';

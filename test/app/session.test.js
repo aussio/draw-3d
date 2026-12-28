@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createDocument } from '../../src/app/document.js';
 import { createSession } from '../../src/app/session.js';
 import { defaultSettings } from '../../src/core/settings.js';
-import { erase } from '../../src/doc/edits.js';
+import { erase } from '../../src/modeling/edits.js';
 import { createPrefs } from '../../src/storage/prefs.js';
 import { readShapeFile } from '../doc/shapeChecks.js';
 import { blockedStorage, memoryStorage } from './fakes.js';

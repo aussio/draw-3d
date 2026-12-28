@@ -12,6 +12,7 @@ const LAYER_ROWS = [
   ['core'],
   ['doc'],
   ['format', 'mesh', 'storage'],
+  ['modeling'],
   ['cut'],
   ['app'],
   ['query'],
@@ -20,7 +21,7 @@ const LAYER_ROWS = [
 ];
 
 // These layers are plain data and math, so they run in Node tests.
-const NO_DOM_LAYERS = ['core', 'doc', 'format', 'mesh', 'cut'];
+const NO_DOM_LAYERS = ['core', 'doc', 'format', 'mesh', 'modeling', 'cut'];
 
 // The Three.js names that the no-DOM layers may import: math only.
 const THREE_MATH_NAMES = [
@@ -126,7 +127,7 @@ describe('layers', () => {
 
   it('allows imports from lower rows and from its own folder', () => {
     const files = [
-      { path: 'doc/edits.js', text: "import { curves } from '../core/curves.js';\nimport { x } from './shape.js';" },
+      { path: 'modeling/edits.js', text: "import { curves } from '../core/curves.js';\nimport { x } from './faceFinding.js';" },
       { path: 'tools/drawTool.js', text: "import { snap } from '../query/snapping.js';\nimport { Mesh } from 'three';" },
     ];
     expect(findLayerProblems(files)).toEqual([]);

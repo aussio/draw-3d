@@ -16,6 +16,9 @@ const ORIGIN = [0, 0, 0];
 // A tetrahedron's volume is the triple product of its sides over 6.
 export const TRIPLE_PRODUCT_PER_VOLUME = 6;
 
+// A loop with fewer points than this has no inside.
+export const MIN_LOOP_POINTS = 3;
+
 // The distance between two [x, y, z] positions.
 export function distance(first, second) {
   return Math.hypot(first[0] - second[0], first[1] - second[1], first[2] - second[2]);
@@ -42,6 +45,16 @@ export function sameSpot(first, second) {
 // value below 0 counts back from the end.
 export function positiveModulo(value, size) {
   return ((value % size) + size) % size;
+}
+
+// Sorts numbers, such as point, line and face ids, from low to high.
+export function byNumber(first, second) {
+  return first - second;
+}
+
+// The smallest and the largest of some numbers.
+export function rangeOf(values) {
+  return [Math.min(...values), Math.max(...values)];
 }
 
 // The average facing direction of a loop, which also works for a bent loop.
@@ -85,6 +98,11 @@ export function toFlat(point, frame) {
 // The place in space of a flat point on a plane frame.
 export function fromFlat([x, y], frame) {
   return new Vector3(...frame.origin).addScaledVector(new Vector3(...frame.u), x).addScaledVector(new Vector3(...frame.v), y).toArray();
+}
+
+// How far a spot is above a plane or a plane frame.
+export function heightAbove(point, plane) {
+  return new Vector3(...point).sub(new Vector3(...plane.origin)).dot(new Vector3(...plane.normal));
 }
 
 // The area of a flat loop. Positive when the loop runs counterclockwise.

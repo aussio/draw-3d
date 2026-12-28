@@ -30,7 +30,7 @@ export function createOpeningsView({ stage, palette, document }) {
     return new LineMaterial({ color: new Color(color), linewidth: LINE_WIDTH, depthTest: false, transparent: true });
   }
 
-  // Shows what doc/openings.js `findOpenings(scene)` found, or nothing for
+  // Shows what modeling/openings.js `findOpenings(scene)` found, or nothing for
   // null. It builds only when it gets a new result.
   function show(found) {
     if (found === shown) return;

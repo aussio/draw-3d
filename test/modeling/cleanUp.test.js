@@ -1,12 +1,13 @@
-// Clean up in doc/cleanUp.js: each step on small shapes built here, what it
+// Clean up in modeling/cleanUp.js: each step on small shapes built here, what it
 // must leave alone, and the user's empty cube, want to join tile and thin
 // walls scene from bug reports.
 import { describe, expect, it } from 'vitest';
+import { byNumber } from '../../src/core/planar.js';
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE } from '../../src/core/tolerances.js';
-import { cleanUp } from '../../src/doc/cleanUp.js';
-import { erase } from '../../src/doc/edits.js';
 import { createScene } from '../../src/doc/scene.js';
-import { enclosedVolume, isClosedSurface, sceneFromFile, sharedLineSigns } from './shapeChecks.js';
+import { cleanUp } from '../../src/modeling/cleanUp.js';
+import { erase } from '../../src/modeling/edits.js';
+import { enclosedVolume, isClosedSurface, sceneFromFile, sharedLineSigns } from '../doc/shapeChecks.js';
 
 // Half the point join distance: two points this far apart weld.
 const WELD_GAP = POINT_JOIN_DISTANCE / 2;

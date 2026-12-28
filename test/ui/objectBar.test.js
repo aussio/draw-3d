@@ -1,7 +1,7 @@
 // The object bar's plain helpers: the "Drawing in" text and the spot of the
 // "Make new object" button.
 import { describe, expect, it } from 'vitest';
-import { drawLine } from '../../src/doc/edits.js';
+import { drawLine } from '../../src/modeling/edits.js';
 import { COMMANDS } from '../../src/ui/commands.js';
 import { looseLineSpot, objectBarText } from '../../src/ui/objectBar.js';
 import { sceneFromFile } from '../doc/shapeChecks.js';

@@ -8,17 +8,18 @@
 // line that runs in the cut's direction from the first side sets how deep the
 // cut goes. A closed line trims the cut to its inside. Any other line keeps
 // the side of it that holds the middle of the outline.
-import { Box3, Vector3 } from 'three';
+import { Vector3 } from 'three';
 import { STRAIGHT_CURVE, curvePoints, isClosedPath, segmentsForNewLine } from '../core/curves.js';
-import { flatDistance, fromFlat, mix, planeFrame, signedArea, toFlat } from '../core/planar.js';
-import { NEAR_ZERO, ON_SURFACE_TOLERANCE, PARALLEL_SINE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
-import { isClosed, withoutLooseFaces } from '../doc/faceFinding.js';
-import { linePoints } from '../doc/linePath.js';
-import { byNumber } from '../doc/shape.js';
-import { cutAreas, distanceToLine, loopSides, ringAreas, ringsOf } from './areas.js';
-import { SOLID_OK, pieceSolid, solidData } from './solid.js';
-import { heightAbove, pieceSurfaces, placeCutLines } from './surfaces.js';
-import { cutterReach, sideOfLine, sweptSolid, wallsOfLine } from './sweep.js';
+import { centerOf, grownLoop, ringsOf, sideOfLine } from '../core/flatAreas.js';
+import { distanceToLine, isStraight } from '../core/paths.js';
+import { byNumber, fromFlat, heightAbove, mix, planeFrame, rangeOf, signedArea, toFlat } from '../core/planar.js';
+import { ON_SURFACE_TOLERANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
+import { closedPart } from '../modeling/faceFinding.js';
+import { pieceSize, worldTriangles } from '../modeling/measure.js';
+import { SOLID_OK, isCrumb, pieceSolid, solidData } from '../modeling/solid.js';
+import { reachThrough, sweptSolid, wallsOfLine } from '../modeling/sweep.js';
+import { cutAreas, ringAreas } from './areas.js';
+import { pieceSurfaces, placeCutLines } from './surfaces.js';
 import { wallCut } from './wallCut.js';
 
 const NOT_CLOSED = 'Cut needs a closed shape: every side needs a face.';
@@ -28,9 +29,6 @@ const CROSSED = 'A cut line crosses or meets itself, so Cut cannot tell which si
 const MIN_REMOVED_VOLUME = 1e-9;
 // A cut that would remove all but this share of the piece is no cut.
 const WHOLE_PIECE_SHARE = 1 - 1e-6;
-// The middle of an area is the sum over its sides of the side's two ends
-// added up, times its cross product, over this many times the area.
-const CENTER_SUM_PER_AREA = 6;
 
 // The cut for one piece, or null when its cut lines make no cut. Returns
 // { plan } or { problem }.
@@ -43,6 +41,7 @@ const CENTER_SUM_PER_AREA = 6;
 export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines, strokeSegments }) {
   if (!wholePiece.faceIds.length || !cutLines.length) return null;
   const shape = scene.shapeOfObject(objectId);
+  // Stray faces stay out of the cut, and it leaves them as they are.
   const piece = closedPart(shape, wholePiece);
   const space = scene.space(objectId);
   const objectCutLines = cutLines.map((cutLine) => ({
@@ -66,7 +65,7 @@ export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines
 function solidPlan({ manifold, shape, objectId, piece, surfaces, space, strokeSegments }) {
   const outline = cutOutline(surfaces);
   if (!outline) return null;
-  const reach = cutterReach(pieceSize(shape, piece));
+  const reach = reachThrough(pieceSize(shape, piece));
   const trims = cutTrims(surfaces, outline, reach);
   if (trims.problem) return trims;
   const sweeps = withWallIds([outline, ...trims], shape.nextId);
@@ -122,7 +121,7 @@ function usedCutLines(surfaces) {
 // agree. A drawn line that nowhere leaves its straight line is that line.
 export function cutLinePoints({ a, b, curve = STRAIGHT_CURVE }, strokeSegments) {
   const points = curvePoints(curve, a, b, segmentsForNewLine(curve, strokeSegments));
-  return points.every((point) => distanceToLine(point, [a, b]) < ON_SURFACE_TOLERANCE) ? [a, b] : points;
+  return isStraight(points) ? [a, b] : points;
 }
 
 // Gives each curved wall an id of its own, from `firstId` up. The shape has
@@ -130,29 +129,6 @@ export function cutLinePoints({ a, b, curve = STRAIGHT_CURVE }, strokeSegments) 
 function withWallIds(sweeps, firstId) {
   let nextId = firstId;
   return sweeps.map((sweep) => ({ ...sweep, walls: sweep.walls.map((wall) => ({ ...wall, id: nextId++ })) }));
-}
-
-// The part of the piece that makes a closed surface, as a piece, or null
-// when no part does. Faces that cannot be part of one are stray: they stay
-// out of the cut, and the cut leaves them as they are. Lines and points that
-// only stray faces use stay out too.
-function closedPart(shape, piece) {
-  const kept = withoutLooseFaces(shape, piece.faceIds);
-  const faceIds = [...kept];
-  if (!faceIds.length || !isClosed(shape, faceIds)) return null;
-  if (faceIds.length === piece.faceIds.length) return piece;
-  const pieceFaces = new Set(piece.faceIds);
-  const onlyStray = (edgeId) => {
-    const users = shape.facesUsingEdge(edgeId).filter((faceId) => pieceFaces.has(faceId));
-    return users.length > 0 && users.every((faceId) => !kept.has(faceId));
-  };
-  const edgeIds = piece.edgeIds.filter((edgeId) => !onlyStray(edgeId));
-  const keptEdges = new Set(edgeIds);
-  const pointIds = piece.pointIds.filter((pointId) => {
-    const edges = shape.edgesAt(pointId);
-    return !edges.length || edges.some((edgeId) => keptEdges.has(edgeId));
-  });
-  return { pointIds, edgeIds, faceIds };
 }
 
 // --- the outline ----------------------------------------------------------------
@@ -180,7 +156,7 @@ function cutOutline(surfaces) {
   return {
     frame,
     loops: bases.flatMap(({ surface, areas }) => areas.map(({ loop }) => toOutline(surface, loop))),
-    cutLoops: bases.flatMap(({ surface, areas }) => areas.map(({ loop }) => toOutline(surface, grownLoop(loop, surface)))),
+    cutLoops: bases.flatMap(({ surface, areas }) => areas.map(({ loop }) => toOutline(surface, cutterLoop(loop, surface)))),
     walls: bases.flatMap(({ surface }) => surfaceWalls(surface, frame)),
     surfaces: bases.map(({ surface }) => surface),
   };
@@ -206,41 +182,17 @@ function surfaceWalls(surface, frame) {
   return lines.flatMap((points) => wallsOfLine(points, frame));
 }
 
-// A counterclockwise area loop with each side that runs along the surface's
-// edge, and not along a cut line, moved outward by that edge's growth. Each
-// corner moves to where its two sides meet after the move, so sides on cut
-// lines stay on their lines.
-function grownLoop(loop, surface) {
+// An area loop as the cutter takes it: each side that runs along the surface's
+// edge, and not along a cut line, moves outward by that edge's growth.
+function cutterLoop(loop, surface) {
   if (surface.edges.every((edge) => !edge.growth)) return loop;
-  const sides = loopSides(loop).map(([start, end]) => {
-    const length = flatDistance(start, end);
-    if (length < NEAR_ZERO) return null;
-    const along = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
-    const shift = sideGrowth(mix(start, end, 1 / 2), surface);
-    return { point: [start[0] + along[1] * shift, start[1] - along[0] * shift], along };
-  });
-  return loop.map((corner, index) => {
-    const before = sides[(index - 1 + loop.length) % loop.length];
-    const after = sides[index];
-    if (!before || !after) return corner;
-    return lineMeeting(before, after) ?? after.point;
-  });
+  return grownLoop(loop, (middle) => sideGrowth(middle, surface));
 }
 
 function sideGrowth(middle, surface) {
   if (surface.lines.some((line) => line.parts.some((part) => distanceToLine(middle, part) < ON_SURFACE_TOLERANCE))) return 0;
   const edge = surface.edges.find(({ flat }) => distanceToLine(middle, flat) < ON_SURFACE_TOLERANCE);
   return edge?.growth ?? 0;
-}
-
-// Where two lines, each a point and a unit direction, meet, or null when
-// they run side by side.
-function lineMeeting(first, second) {
-  const denominator = first.along[0] * second.along[1] - first.along[1] * second.along[0];
-  if (Math.abs(denominator) < PARALLEL_SINE) return null;
-  const offset = [second.point[0] - first.point[0], second.point[1] - first.point[1]];
-  const t = (offset[0] * second.along[1] - offset[1] * second.along[0]) / denominator;
-  return [first.point[0] + first.along[0] * t, first.point[1] + first.along[1] * t];
 }
 
 // --- the trims ------------------------------------------------------------------
@@ -271,7 +223,7 @@ function cutTrims(surfaces, outline, reach) {
     }
     const rings = [...others.flatMap(({ ring }) => (ring ? [ring] : [])), ...ringsOf(open.flatMap(({ line }) => line.parts))];
     const loops = rings.length ? ringAreas(surface.loops, others.flatMap((line) => line.parts), rings) : [];
-    if (loops.length) trims.push({ frame, cutLoops: loops.map((loop) => grownLoop(loop, surface)), walls: surfaceWalls(surface, frame) });
+    if (loops.length) trims.push({ frame, cutLoops: loops.map((loop) => cutterLoop(loop, surface)), walls: surfaceWalls(surface, frame) });
     for (const { line, loop } of open) if (loop && !isOnRing(line, rings)) trims.push({ frame, cutLoops: [loop], walls: wallsOfLine(line.span, frame) });
   }
   return trims;
@@ -332,17 +284,18 @@ function cutSolids(manifold, shape, piece, [outline, ...trims], reach) {
     made.push(solid);
     return solid;
   };
+  const pushedThrough = ({ frame, cutLoops, walls }) => keep(sweptSolid(manifold, { frame, loops: cutLoops, walls }, reach));
   try {
     const solid = pieceSolid(manifold, shape, piece.faceIds);
     if (!solid) return { problem: NOT_CLOSED };
     keep(solid);
     const pieceVolume = Math.abs(solid.volume());
     if (pieceVolume < MIN_REMOVED_VOLUME) return { problem: NOT_CLOSED };
-    let cutter = keep(sweptSolid(manifold, outline, reach));
+    let cutter = pushedThrough(outline);
     if (cutter.status() !== SOLID_OK) return null;
     let removed = keep(solid.intersect(cutter));
     for (const trim of trims) {
-      const trimmed = keep(cutter.intersect(keep(sweptSolid(manifold, trim, reach))));
+      const trimmed = keep(cutter.intersect(pushedThrough(trim)));
       const trimmedRemoved = keep(solid.intersect(trimmed));
       if (trimmedRemoved.isEmpty() || Math.abs(trimmedRemoved.volume()) < MIN_REMOVED_VOLUME) continue;
       cutter = trimmed;
@@ -352,49 +305,11 @@ function cutSolids(manifold, shape, piece, [outline, ...trims], reach) {
     if (removed.isEmpty() || removedVolume < MIN_REMOVED_VOLUME || removedVolume > pieceVolume * WHOLE_PIECE_SHARE) return null;
     const left = keep(solid.subtract(cutter));
     const parts = left.decompose().map(keep);
+    // Where a new wall crosses an old bent wall at a low angle, crumbs stay
+    // between the two.
     const whole = parts.filter((part) => !isCrumb(part));
     return { result: solidData(whole.length ? whole : [left]), removed: solidData([removed]), removedVolume };
   } finally {
     for (const solid of made) solid.delete();
   }
-}
-
-// Whether a loose part of the result is thinner than the tolerance. Where a
-// new wall crosses an old bent wall at a low angle, such crumbs stay between
-// the two. A plate has half its thickness in volume for each bit of surface.
-function isCrumb(part) {
-  return Math.abs(part.volume()) < (part.surfaceArea() * ON_SURFACE_TOLERANCE) / 2;
-}
-
-// The length of the piece's box from corner to corner, with its lines as
-// they bend.
-function pieceSize(shape, piece) {
-  const box = new Box3();
-  for (const edgeId of piece.edgeIds) for (const point of linePoints(shape, shape.edge(edgeId))) box.expandByPoint(new Vector3(...point));
-  return box.getSize(new Vector3()).length();
-}
-
-// The removed piece's triangles in world space, three points each, for the
-// preview and for tapping it.
-function worldTriangles(data, space) {
-  const triangles = [];
-  for (const index of data.triangles) triangles.push(...space.toWorld(data.positions.slice(index * 3, index * 3 + 3)));
-  return triangles;
-}
-
-// --- small helpers --------------------------------------------------------------
-
-// The middle of flat areas: the spot where they would balance.
-function centerOf(loops) {
-  const sum = [0, 0];
-  for (const [first, second] of loops.flatMap(loopSides)) {
-    const cross = first[0] * second[1] - second[0] * first[1];
-    sum.forEach((value, axis) => (sum[axis] = value + (first[axis] + second[axis]) * cross));
-  }
-  const area = loops.reduce((total, loop) => total + signedArea(loop), 0);
-  return sum.map((value) => value / (CENTER_SUM_PER_AREA * area));
-}
-
-function rangeOf(values) {
-  return [Math.min(...values), Math.max(...values)];
 }

@@ -1,7 +1,7 @@
 // Helpers for the tool tests: a document from a test
 // shape, a session on it, the tool, and pen events along world positions.
 import { STRAIGHT_CURVE } from '../../src/core/curves.js';
-import { drawLine } from '../../src/doc/edits.js';
+import { drawLine } from '../../src/modeling/edits.js';
 import { createSession } from '../../src/app/session.js';
 import { toolEvent } from '../../src/input/pointer.js';
 import { createPrefs } from '../../src/storage/prefs.js';

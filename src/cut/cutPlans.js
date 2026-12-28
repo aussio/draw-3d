@@ -4,21 +4,9 @@
 // plan while its shape's version, its object's place, the cut lines near it
 // and the number of pieces of a drawn line stay the same.
 import { Box3, Vector3 } from 'three';
-import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
-import { loopPath } from '../doc/linePath.js';
+import { pieceWorldBox } from '../modeling/measure.js';
 import { FAILED_MESSAGE } from './apply.js';
 import { cutLinePoints, planCut } from './plan.js';
-import { faceBend } from './surfaces.js';
-
-// A cut line on a bent face lies on the face's flat plane, which can sit off
-// the face's lines by up to the face's bend. The piece's box grows by this
-// many times the most any of its faces bends, so such a cut line still
-// counts as near: once for its height off the plane, once for how far the
-// plane reaches past the lines.
-const BEND_BOX_FACTOR = 2;
-// A box has 8 corners: bit 0 picks x, bit 1 y and bit 2 z.
-const BOX_CORNERS = 8;
-const AXIS_BITS = [1, 2, 4];
 
 const NO_PLANS = Object.freeze({ plans: [], problem: null, loading: false });
 const LOADING = Object.freeze({ plans: [], problem: null, loading: true });
@@ -87,7 +75,7 @@ export function createCutPlans({ doc, loadManifold, strokeSegments }) {
     if (known?.placeKey === placeKey) return known;
     const shape = doc.scene.shape(item.shape);
     const space = doc.scene.space(item.id);
-    const pieces = shape.connectedPieces().map((piece) => ({ piece, box: worldBox(shape, space, piece), linesKey: null, answer: null }));
+    const pieces = shape.connectedPieces().map((piece) => ({ piece, box: pieceWorldBox(shape, piece, space), linesKey: null, answer: null }));
     const entry = { placeKey, pieces };
     objectEntries.set(item.id, entry);
     return entry;
@@ -109,27 +97,6 @@ export function createCutPlans({ doc, loadManifold, strokeSegments }) {
   }
 
   return { ready, current, find };
-}
-
-// The piece's box in world space, a little bigger so a cut line that lies
-// on a face still touches it. The box holds the faces' lines as they bend,
-// not only their end points, and grows by the faces' bend, so a cut line on
-// a bent face's plane touches it too.
-function worldBox(shape, space, piece) {
-  const box = new Box3();
-  let bend = 0;
-  for (const faceId of piece.faceIds) {
-    for (const point of shape.face(faceId).loops.flatMap((loop) => loopPath(shape, loop))) box.expandByPoint(new Vector3(...point));
-    bend = Math.max(bend, faceBend(shape, faceId)?.bend ?? 0);
-  }
-  if (box.isEmpty()) return box;
-  box.expandByScalar(BEND_BOX_FACTOR * bend);
-  const world = new Box3();
-  for (let corner = 0; corner < BOX_CORNERS; corner++) {
-    const position = [0, 1, 2].map((axis) => (corner & AXIS_BITS[axis] ? box.max : box.min).getComponent(axis));
-    world.expandByPoint(new Vector3(...space.toWorld(position)));
-  }
-  return world.expandByScalar(ON_SURFACE_TOLERANCE);
 }
 
 function touchesBox(cutLine, box, segments) {

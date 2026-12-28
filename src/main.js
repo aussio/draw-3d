@@ -4,7 +4,7 @@
 import Module from 'manifold-3d';
 import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
 import { errorText } from './core/statusText.js';
-import { findOpenings } from './doc/openings.js';
+import { findOpenings } from './modeling/openings.js';
 import { createDocument } from './app/document.js';
 import { createFileActions } from './app/fileActions.js';
 import { createObjectActions } from './app/objectActions.js';

@@ -8,10 +8,10 @@ import { CLOSED_LINE_SEGMENTS } from '../../src/core/curves.js';
 import { POINT_DECIMALS, ON_SURFACE_TOLERANCE, roundToDecimals } from '../../src/core/tolerances.js';
 import { cutEdit } from '../../src/cut/apply.js';
 import { planCut } from '../../src/cut/plan.js';
-import { drawLine } from '../../src/doc/edits.js';
-import { facePlane } from '../../src/doc/faceFinding.js';
 import { loopPath } from '../../src/doc/linePath.js';
-import { shapeOpenings } from '../../src/doc/openings.js';
+import { drawLine } from '../../src/modeling/edits.js';
+import { facePlane } from '../../src/modeling/faceFinding.js';
+import { shapeOpenings } from '../../src/modeling/openings.js';
 import { enclosedVolume, readShapeFile } from '../doc/shapeChecks.js';
 import { boxDocument, circleLine, counts, cutPlansFor, cutWith, expectSoundShape, loadManifold, shapeOf, solidVolume, spotOnLine, turned } from './cutHelpers.js';
 

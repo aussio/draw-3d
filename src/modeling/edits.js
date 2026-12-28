@@ -3,9 +3,12 @@
 // `segments` and `detail` come in as arguments. Positions are in object space.
 import { Vector3 } from 'three';
 import { STRAIGHT_CURVE, curveInSpace, curvePoints, curves, isClosedPath, isGoodClosedCurve } from '../core/curves.js';
-import { closestOnSegment, distance } from '../core/planar.js';
+import { byNumber, closestOnSegment, distance } from '../core/planar.js';
 import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, roundPosition } from '../core/tolerances.js';
+import { linePoints, loopPath } from '../doc/linePath.js';
+import { idNumber } from '../doc/scene.js';
+import { EDGE_DEFAULTS, FACE_DEFAULTS, faceFields, facesAtPoint, otherEnd, removeUnused } from '../doc/shape.js';
 import {
   closeHolesAlong,
   facePlane,
@@ -21,10 +24,7 @@ import {
   withoutBackAndForth,
 } from './faceFinding.js';
 import { closedInByDrawing, closedInByJoin, openLines, removeInsideFaces } from './insideFaces.js';
-import { linePoints, loopPath } from './linePath.js';
 import { SOLID_FACE_COUNT } from './openings.js';
-import { idNumber } from './scene.js';
-import { EDGE_DEFAULTS, FACE_DEFAULTS, byNumber, faceFields, facesAtPoint, otherEnd, removeUnused } from './shape.js';
 
 const NO_OFFSET = Object.freeze([0, 0, 0]);
 
@@ -463,6 +463,13 @@ export function boxFromThreeLines(scene, { objectId, pointId, detail = FACE_DEFA
   return true;
 }
 
+// boxFromThreeLines at the end of the line where it can make a box. Returns
+// whether it made one.
+export function boxFromLine(scene, { objectId, edgeId, detail }) {
+  const edge = scene.shapeOfObject(objectId).edge(edgeId);
+  return boxFromThreeLines(scene, { objectId, pointId: edge.a, detail }) || boxFromThreeLines(scene, { objectId, pointId: edge.b, detail });
+}
+
 // A side of the box gets no face from the search around its lines when an
 // older line runs from the corner into that side, as when the box stands half
 // on a face and half past it. This adds those faces. `sides` holds the four
@@ -591,7 +598,7 @@ function createJoinRecord(shape, objectId) {
   return { owners, replaced, record, firstNewId: shape.nextId };
 }
 
-// Join and Separate move items between shapes, which is only safe when each
+// joinObjects and separate move items between shapes, which is only safe when each
 // object has a shape of its own.
 function checkOwnShapes(scene, objectIds) {
   for (const objectId of objectIds) {
@@ -638,7 +645,7 @@ function weldNewPoints(shape, join, detail) {
 }
 
 // Splits each line where a point of another object lands in its middle,
-// closer than POINT_JOIN_DISTANCE. Join treats a point that close to a line
+// closer than POINT_JOIN_DISTANCE. joinObjects treats a point that close to a line
 // the same way as a point that close to another point: as touching. Snapping
 // puts a point on a line to within the 6-decimal rounding, far inside this
 // distance, while a point that the user set apart from a line by eye sits
@@ -668,7 +675,7 @@ function lineThrough(shape, pointId, join) {
 
 // Where a position lands on the closest of these lines, as { edgeId, t,
 // distance, position }, or null when it lands on none (see landingOn). On a
-// tie the first line in the list wins. Draw and Join both use this.
+// tie the first line in the list wins.
 function closestLanding(shape, edges, position) {
   let best = null;
   for (const edge of edges) {

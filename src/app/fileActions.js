@@ -3,8 +3,8 @@
 // Each action returns the message for the status line. A message that says
 // the action failed is an error text, so the status line flashes.
 import { errorText } from '../core/statusText.js';
-import { insertSceneData } from '../doc/edits.js';
 import { readScene, writeScene } from '../format/sceneFormat.js';
+import { insertSceneData } from '../modeling/edits.js';
 
 // Saved files are named like line-cube-2026-12-23-1405.json, as in the old app.
 const FILE_NAME_START = 'line-cube';

@@ -2,7 +2,7 @@
 // error, and how long each one stays.
 import { describe, expect, it } from 'vitest';
 import { errorText, readStatusText } from '../../src/core/statusText.js';
-import { findOpenings } from '../../src/doc/openings.js';
+import { findOpenings } from '../../src/modeling/openings.js';
 import { createStatus, openingsText } from '../../src/ui/status.js';
 import { sceneFromFile } from '../doc/shapeChecks.js';
 

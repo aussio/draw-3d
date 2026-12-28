@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { writeScene } from '../../src/format/sceneFormat.js';
 import { createScene, objectName } from '../../src/doc/scene.js';
-import { insertSceneData } from '../../src/doc/edits.js';
+import { insertSceneData } from '../../src/modeling/edits.js';
 import { readShapeFile, sceneFromFile, shapeFileText } from './shapeChecks.js';
 
 const TEST_SHAPE_FILES = ['box.json', 'donut.json', 'faceWithHole.json', 'strokes.json', 'cutLines.json'];

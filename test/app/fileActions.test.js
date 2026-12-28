@@ -5,7 +5,7 @@ import { createDocument } from '../../src/app/document.js';
 import { createFileActions } from '../../src/app/fileActions.js';
 import { createSession } from '../../src/app/session.js';
 import { defaultSettings } from '../../src/core/settings.js';
-import { drawLine } from '../../src/doc/edits.js';
+import { drawLine } from '../../src/modeling/edits.js';
 import { readScene, writeScene } from '../../src/format/sceneFormat.js';
 import { createPrefs } from '../../src/storage/prefs.js';
 import { shapeFileText } from '../doc/shapeChecks.js';

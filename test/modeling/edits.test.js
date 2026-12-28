@@ -1,13 +1,12 @@
-// Each edit in doc/edits.js, on the test shapes and on shapes built here.
+// Each edit in modeling/edits.js, on the test shapes and on shapes built here.
 import { describe, expect, it } from 'vitest';
-import { curves } from '../../src/core/curves.js';
-import { readScene, writeScene } from '../../src/format/sceneFormat.js';
-import { POINT_JOIN_DISTANCE } from '../../src/core/tolerances.js';
 import { createDocument } from '../../src/app/document.js';
-import { cleanUp } from '../../src/doc/cleanUp.js';
+import { curves } from '../../src/core/curves.js';
+import { POINT_JOIN_DISTANCE } from '../../src/core/tolerances.js';
 import { loopPath } from '../../src/doc/linePath.js';
-import { shapeOpenings } from '../../src/doc/openings.js';
 import { createScene } from '../../src/doc/scene.js';
+import { readScene, writeScene } from '../../src/format/sceneFormat.js';
+import { cleanUp } from '../../src/modeling/cleanUp.js';
 import {
   boxFromThreeLines,
   drawLine,
@@ -18,8 +17,9 @@ import {
   movePoints,
   separate,
   splitLine,
-} from '../../src/doc/edits.js';
-import { enclosedVolume, isClosedSurface, readShapeFile, sceneFromFile, sharedLineSigns } from './shapeChecks.js';
+} from '../../src/modeling/edits.js';
+import { shapeOpenings } from '../../src/modeling/openings.js';
+import { enclosedVolume, isClosedSurface, readShapeFile, sceneFromFile, sharedLineSigns } from '../doc/shapeChecks.js';
 
 const VOLUME_DIGITS = 9;
 const POSITION_DIGITS = 9;

@@ -2,7 +2,7 @@
 // the changed notice.
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '../../src/app/document.js';
-import { drawLine, erase, movePoints } from '../../src/doc/edits.js';
+import { drawLine, erase, movePoints } from '../../src/modeling/edits.js';
 import { readShapeFile } from '../doc/shapeChecks.js';
 
 // Box ids from test/shapes/buildShapes.js: point 5 sits at (0, 0, 1), and

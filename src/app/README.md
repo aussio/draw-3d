@@ -2,7 +2,7 @@
 
 The document, the session, the file actions and the object actions. This is where state lives. Tools and the UI change the drawing only through the document, and change settings, the camera and the selection only through the session. "Three kinds of state" in [docs/architecture.md](../../docs/architecture.md) says which state goes where.
 
-Imports from: `format/`, `doc/` and `core/`. The layer rules also allow `cut/`, `mesh/` and `storage/`. Files in `app/` may import each other. Browser stores come in as needs, so every file here runs in Node tests.
+Imports from: `modeling/`, `format/`, `doc/` and `core/`. The layer rules also allow `cut/`, `mesh/` and `storage/`. Files in `app/` may import each other. Browser stores come in as needs, so every file here runs in Node tests.
 
 | File | Job |
 |---|---|
@@ -41,7 +41,7 @@ The open object is the one object that new lines go into, or null. The chosen fa
 - Done and New object both close the open object. The next line then makes a new object, unless it starts or ends on a point of an object. Such a line goes into that object, and the object opens.
 - Join joins the objects that hold the selection. The open object stays if it is one of them. Otherwise the first of them in the scene stays.
 - Separate splits the open object into its loose pieces. With nothing open, it splits the one selected object.
-- Clean up tidies the open object with the clean up edit in `doc/cleanUp.js`. It welds points up to 1 mm apart, removes walls inside a closed solid, and says how many points, lines and faces went. With nothing open, it asks you to open an object.
+- Clean up tidies the open object with the clean up edit in `modeling/cleanUp.js`. It welds points up to 1 mm apart, removes walls inside a closed solid, and says how many points, lines and faces went. With nothing open, it asks you to open an object.
 - Delete (`deleteSelection`) removes what is selected in the open object with the `erase` edit. A selected face goes alone and its lines stay. Selected lines and points go the way the Erase tool erases them. With nothing open, or nothing of the open object selected, it returns an error text. The session then drops the deleted items from the selection.
 - "Make new object" moves the loose line into a new object with no name, and opens that object.
 - Join, Separate, Clean up, Delete and Make new object are one undo step each. Join, Separate, Clean up and Make new object read the selection before the edit and move it to the new ids through the map that the edit returns. If an action cannot run, it returns a plain message and makes no undo step.

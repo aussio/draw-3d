@@ -7,10 +7,10 @@
 // status line flashes. The clean up preview shows what Clean up would
 // change at the current Clean up distance.
 import { errorText } from '../core/statusText.js';
-import { cleanUp as cleanUpObject } from '../doc/cleanUp.js';
-import { previewCleanUp } from '../doc/cleanUpPreview.js';
-import { erase, joinObjects, separate } from '../doc/edits.js';
 import { objectName } from '../doc/scene.js';
+import { cleanUp as cleanUpObject } from '../modeling/cleanUp.js';
+import { previewCleanUp } from '../modeling/cleanUpPreview.js';
+import { erase, joinObjects, separate } from '../modeling/edits.js';
 
 const JOIN_LABEL = 'Join objects';
 const SEPARATE_LABEL = 'Separate';
@@ -126,7 +126,7 @@ export function createObjectActions({ document, session }) {
 
   // --- Clean up -----------------------------------------------------------------
 
-  // Tidies the open object (see doc/cleanUp.js) at the Clean up distance,
+  // Tidies the open object (see modeling/cleanUp.js) at the Clean up distance,
   // and says what went.
   function cleanUp() {
     const objectId = session.openObjectId;
@@ -162,7 +162,7 @@ export function createObjectActions({ document, session }) {
   }
 
   // What Clean up would change in the open object, from previewCleanUp in
-  // doc/cleanUpPreview.js, or null when nothing is open. The preview runs
+  // modeling/cleanUpPreview.js, or null when nothing is open. The preview runs
   // again only when the open object, its shape or the distance changes.
   function cleanUpPreview() {
     const objectId = session.openObjectId;

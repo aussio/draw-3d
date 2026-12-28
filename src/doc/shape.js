@@ -2,6 +2,7 @@
 // lookup maps so that queries never scan the whole shape.
 import { STRAIGHT_CURVE } from '../core/curves.js';
 import { deepFreeze } from '../core/freeze.js';
+import { byNumber } from '../core/planar.js';
 import { roundPosition } from '../core/tolerances.js';
 
 // The smallest id. A new shape, and a new scene, hand out ids from here.
@@ -319,9 +320,4 @@ export function otherEnd(edge, pointId) {
 export function removeUnused(shape, edgeIds, pointIds) {
   for (const edgeId of edgeIds) if (shape.hasEdge(edgeId) && !shape.facesUsingEdge(edgeId).length) shape.removeEdge(edgeId);
   for (const pointId of pointIds) if (shape.hasPoint(pointId) && !shape.edgesAt(pointId).length) shape.removePoint(pointId);
-}
-
-// Sorts numbers, such as point, line and face ids, from low to high.
-export function byNumber(first, second) {
-  return first - second;
 }

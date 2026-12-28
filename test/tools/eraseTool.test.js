@@ -1,7 +1,7 @@
 // The Erase tool: a tap or a scrub erases points and lines live, and the
 // whole scrub is one undo step.
 import { describe, expect, it } from 'vitest';
-import { drawLine } from '../../src/doc/edits.js';
+import { drawLine } from '../../src/modeling/edits.js';
 import { createEraseTool } from '../../src/tools/eraseTool.js';
 import { sceneCounts } from '../../src/ui/status.js';
 import { dragBetween, penEvent, tapAt, toolSetup } from './toolSetup.js';

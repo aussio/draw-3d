@@ -1,7 +1,7 @@
 // The Erase tool: tap or scrub over points and lines to erase them. A point
 // under the pen goes with its lines; otherwise every line under the pen goes.
 // The scene changes live, and the whole scrub is one undo step.
-import { erase } from '../doc/edits.js';
+import { erase } from '../modeling/edits.js';
 import { EMPTY_FEEDBACK } from './snapFeedback.js';
 import { tagKey } from './tags.js';
 
