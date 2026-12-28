@@ -6,9 +6,9 @@ import { Vector3 } from 'three';
 import { STRAIGHT_TYPE } from '../core/curves.js';
 import { TRIPLE_PRODUCT_PER_VOLUME, closestOnSegment, flatDistance, loopCrossesItself, mix, newellNormal, planeFrame, pointInLoops, positiveModulo, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
-import { entryPath, loopPath } from './linePath.js';
+import { entryPath, loopPath } from '../doc/linePath.js';
 import { SOLID_FACE_COUNT, faceUses } from './openings.js';
-import { FACE_DEFAULTS, byNumber, edgeIdsOf, faceFields } from './shape.js';
+import { FACE_DEFAULTS, byNumber, edgeIdsOf, faceFields } from '../doc/shape.js';
 
 // A loop of straight lines needs three entries to hold an area. A loop with
 // a curved line can hold one with fewer: one closed line, such as a drawn

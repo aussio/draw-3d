@@ -3,8 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { newellNormal } from '../../src/core/planar.js';
 import { createScene } from '../../src/doc/scene.js';
-import { drawLine } from '../../src/doc/edits.js';
-import { enclosedVolume, isClosedSurface, sceneFromFile, sharedLineSigns } from './shapeChecks.js';
+import { drawLine } from '../../src/modeling/edits.js';
+import { enclosedVolume, isClosedSurface, sceneFromFile, sharedLineSigns } from '../doc/shapeChecks.js';
 
 const VOLUME_DIGITS = 9;
 const PATCH_DETAIL = 16;

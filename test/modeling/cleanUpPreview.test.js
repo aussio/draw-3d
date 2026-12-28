@@ -2,10 +2,10 @@
 // real Clean up does, and the user's two untidy corners from a bug report.
 import { describe, expect, it } from 'vitest';
 import { ON_SURFACE_TOLERANCE } from '../../src/core/tolerances.js';
-import { cleanUp } from '../../src/doc/cleanUp.js';
-import { previewCleanUp } from '../../src/doc/cleanUpPreview.js';
+import { cleanUp } from '../../src/modeling/cleanUp.js';
+import { previewCleanUp } from '../../src/modeling/cleanUpPreview.js';
 import { meshFace } from '../../src/mesh/meshing.js';
-import { enclosedVolume, sceneFromFile, sharedLineSigns } from './shapeChecks.js';
+import { enclosedVolume, sceneFromFile, sharedLineSigns } from '../doc/shapeChecks.js';
 
 // The user's shape: thin walls, with two corners at the bottom where a few
 // points sit close together because the walls do not quite line up. Points

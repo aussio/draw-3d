@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { createDocument } from '../../src/app/document.js';
 import { createObjectActions } from '../../src/app/objectActions.js';
 import { createSession } from '../../src/app/session.js';
-import { drawLine, insertSceneData } from '../../src/doc/edits.js';
+import { drawLine, insertSceneData } from '../../src/modeling/edits.js';
 import { createPrefs } from '../../src/storage/prefs.js';
 import { sceneCounts } from '../../src/ui/status.js';
 import { readShapeFile } from '../doc/shapeChecks.js';

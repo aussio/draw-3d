@@ -9,9 +9,9 @@ import { closestOnSegment, distance } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
 import { MIN_LOOP_LENGTH, holdsArea, loopKey, withoutBackAndForth } from './faceFinding.js';
 import { removeInsideFaces } from './insideFaces.js';
-import { loopPath } from './linePath.js';
+import { loopPath } from '../doc/linePath.js';
 import { SOLID_FACE_COUNT } from './openings.js';
-import { facesAtPoint, otherEnd } from './shape.js';
+import { facesAtPoint, otherEnd } from '../doc/shape.js';
 
 // A spare point has exactly this many lines.
 const SPARE_POINT_LINES = 2;

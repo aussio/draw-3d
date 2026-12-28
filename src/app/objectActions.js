@@ -7,9 +7,9 @@
 // status line flashes. The clean up preview shows what Clean up would
 // change at the current Clean up distance.
 import { errorText } from '../core/statusText.js';
-import { cleanUp as cleanUpObject } from '../doc/cleanUp.js';
-import { previewCleanUp } from '../doc/cleanUpPreview.js';
-import { erase, joinObjects, separate } from '../doc/edits.js';
+import { cleanUp as cleanUpObject } from '../modeling/cleanUp.js';
+import { previewCleanUp } from '../modeling/cleanUpPreview.js';
+import { erase, joinObjects, separate } from '../modeling/edits.js';
 import { objectName } from '../doc/scene.js';
 
 const JOIN_LABEL = 'Join objects';

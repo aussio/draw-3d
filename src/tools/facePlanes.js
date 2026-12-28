@@ -4,7 +4,7 @@
 // lines stray from it, so its points and lines still count as on it.
 import { Vector3 } from 'three';
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
-import { facePlane } from '../doc/faceFinding.js';
+import { facePlane } from '../modeling/faceFinding.js';
 import { loopPath } from '../doc/linePath.js';
 
 // The face's plane as { origin, normal, reach } in world space, with a unit

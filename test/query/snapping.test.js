@@ -1,7 +1,7 @@
 // Snapping: one rule set for both ends of a line, in world space, and
 // snapping onto a stroke's drawn curve.
 import { describe, expect, it } from 'vitest';
-import { insertSceneData } from '../../src/doc/edits.js';
+import { insertSceneData } from '../../src/modeling/edits.js';
 import { readShapeFile } from '../doc/shapeChecks.js';
 import { distance, queryParts, settingsWith } from './viewHelpers.js';
 

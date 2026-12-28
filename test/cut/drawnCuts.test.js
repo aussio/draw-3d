@@ -3,7 +3,7 @@
 // checks the removed volume and that what stays is a clean solid.
 import { describe, expect, it } from 'vitest';
 import { CLOSED_LINE_SEGMENTS } from '../../src/core/curves.js';
-import { drawLine } from '../../src/doc/edits.js';
+import { drawLine } from '../../src/modeling/edits.js';
 import { boxDocument, circleArea, circleLine, counts, cutPlansFor, cutWith, expectSoundShape, shapeOf, solidVolume, turned } from './cutHelpers.js';
 
 const VOLUME_DIGITS = 6;

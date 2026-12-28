@@ -4,7 +4,7 @@
 import { Vector3 } from 'three';
 import { distance, planeFrame, pointInLoops, signedArea, toFlat } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
-import { facePlane, isOnPlane } from '../doc/faceFinding.js';
+import { facePlane, isOnPlane } from '../modeling/faceFinding.js';
 import { entryPath, loopPath } from '../doc/linePath.js';
 import { partsInside, stretch } from './areas.js';
 import { sheetOfFace } from './sheets.js';

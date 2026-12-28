@@ -21,10 +21,10 @@ import {
   withoutBackAndForth,
 } from './faceFinding.js';
 import { closedInByDrawing, closedInByJoin, openLines, removeInsideFaces } from './insideFaces.js';
-import { linePoints, loopPath } from './linePath.js';
+import { linePoints, loopPath } from '../doc/linePath.js';
 import { SOLID_FACE_COUNT } from './openings.js';
-import { idNumber } from './scene.js';
-import { EDGE_DEFAULTS, FACE_DEFAULTS, byNumber, faceFields, facesAtPoint, otherEnd, removeUnused } from './shape.js';
+import { idNumber } from '../doc/scene.js';
+import { EDGE_DEFAULTS, FACE_DEFAULTS, byNumber, faceFields, facesAtPoint, otherEnd, removeUnused } from '../doc/shape.js';
 
 const NO_OFFSET = Object.freeze([0, 0, 0]);
 

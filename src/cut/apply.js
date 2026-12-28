@@ -1,7 +1,7 @@
 // Writes a cut plan into the scene: the result of the cut takes the place of
 // the piece that it cut, or a wall loses the part inside the outline.
 // `cutEdit` gives the doc/ edit for that.
-import { cleanUp as cleanUpShape } from '../doc/cleanUp.js';
+import { cleanUp as cleanUpShape } from '../modeling/cleanUp.js';
 import { edgeIdsOf, faceFields, removeUnused } from '../doc/shape.js';
 import { resultFaces } from './faces.js';
 import { drawWallCut } from './wallCut.js';

@@ -3,7 +3,7 @@
 // same undo step. See "Inside faces" in doc/README.md for the rule.
 import { orientClosedSurfaces } from './faceFinding.js';
 import { SOLID_FACE_COUNT } from './openings.js';
-import { byNumber, edgeIdsOf } from './shape.js';
+import { byNumber, edgeIdsOf } from '../doc/shape.js';
 
 // A line with this many faces or more has a face too many for a solid.
 const CROWDED_FACE_COUNT = 3;

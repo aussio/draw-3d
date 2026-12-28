@@ -5,9 +5,9 @@
 // a Move join on a closed solid fills no walls inside it.
 import { describe, expect, it } from 'vitest';
 import { createScene } from '../../src/doc/scene.js';
-import { drawLine, erase, joinObjects, joinPoints, splitLine } from '../../src/doc/edits.js';
-import { removeInsideFaces } from '../../src/doc/insideFaces.js';
-import { enclosedVolume, isClosedSurface, sceneFromFile, sharedLineSigns } from './shapeChecks.js';
+import { drawLine, erase, joinObjects, joinPoints, splitLine } from '../../src/modeling/edits.js';
+import { removeInsideFaces } from '../../src/modeling/insideFaces.js';
+import { enclosedVolume, isClosedSurface, sceneFromFile, sharedLineSigns } from '../doc/shapeChecks.js';
 
 const PATCH_DETAIL = 16;
 // Every line of a closed solid has 2 faces. A line where a wall meets the

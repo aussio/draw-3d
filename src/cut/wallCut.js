@@ -4,8 +4,8 @@
 import { curves } from '../core/curves.js';
 import { distance, fromFlat, mix, pointInLoops, toFlat } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
-import { drawLine } from '../doc/edits.js';
-import { isOnPlane } from '../doc/faceFinding.js';
+import { drawLine } from '../modeling/edits.js';
+import { isOnPlane } from '../modeling/faceFinding.js';
 import { entryPath, linePoints, loopPath } from '../doc/linePath.js';
 import { createScene } from '../doc/scene.js';
 import { edgeIdsOf } from '../doc/shape.js';

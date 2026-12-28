@@ -8,7 +8,7 @@
 // points of every other object. A line that starts and ends on nothing, with
 // no object open, makes a new object.
 import { createScene } from '../doc/scene.js';
-import { boxFromThreeLines, drawLine } from '../doc/edits.js';
+import { boxFromThreeLines, drawLine } from '../modeling/edits.js';
 import { createLineDrawing } from './lineDrawing.js';
 import { directionText, goesToPoint, joinsOnly } from './snapFeedback.js';
 import { workObjectId } from './workObject.js';

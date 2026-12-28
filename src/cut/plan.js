@@ -12,7 +12,7 @@ import { Box3, Vector3 } from 'three';
 import { STRAIGHT_CURVE, curvePoints, isClosedPath, segmentsForNewLine } from '../core/curves.js';
 import { flatDistance, fromFlat, mix, planeFrame, signedArea, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, PARALLEL_SINE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
-import { isClosed, withoutLooseFaces } from '../doc/faceFinding.js';
+import { isClosed, withoutLooseFaces } from '../modeling/faceFinding.js';
 import { linePoints } from '../doc/linePath.js';
 import { byNumber } from '../doc/shape.js';
 import { cutAreas, distanceToLine, loopSides, ringAreas, ringsOf } from './areas.js';

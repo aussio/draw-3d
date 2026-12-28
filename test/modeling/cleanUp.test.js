@@ -3,10 +3,10 @@
 // walls scene from bug reports.
 import { describe, expect, it } from 'vitest';
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE } from '../../src/core/tolerances.js';
-import { cleanUp } from '../../src/doc/cleanUp.js';
-import { erase } from '../../src/doc/edits.js';
+import { cleanUp } from '../../src/modeling/cleanUp.js';
+import { erase } from '../../src/modeling/edits.js';
 import { createScene } from '../../src/doc/scene.js';
-import { enclosedVolume, isClosedSurface, sceneFromFile, sharedLineSigns } from './shapeChecks.js';
+import { enclosedVolume, isClosedSurface, sceneFromFile, sharedLineSigns } from '../doc/shapeChecks.js';
 
 // Half the point join distance: two points this far apart weld.
 const WELD_GAP = POINT_JOIN_DISTANCE / 2;

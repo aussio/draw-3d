@@ -4,9 +4,9 @@ import { curves } from '../../src/core/curves.js';
 import { readScene, writeScene } from '../../src/format/sceneFormat.js';
 import { POINT_JOIN_DISTANCE } from '../../src/core/tolerances.js';
 import { createDocument } from '../../src/app/document.js';
-import { cleanUp } from '../../src/doc/cleanUp.js';
+import { cleanUp } from '../../src/modeling/cleanUp.js';
 import { loopPath } from '../../src/doc/linePath.js';
-import { shapeOpenings } from '../../src/doc/openings.js';
+import { shapeOpenings } from '../../src/modeling/openings.js';
 import { createScene } from '../../src/doc/scene.js';
 import {
   boxFromThreeLines,
@@ -18,8 +18,8 @@ import {
   movePoints,
   separate,
   splitLine,
-} from '../../src/doc/edits.js';
-import { enclosedVolume, isClosedSurface, readShapeFile, sceneFromFile, sharedLineSigns } from './shapeChecks.js';
+} from '../../src/modeling/edits.js';
+import { enclosedVolume, isClosedSurface, readShapeFile, sceneFromFile, sharedLineSigns } from '../doc/shapeChecks.js';
 
 const VOLUME_DIGITS = 9;
 const POSITION_DIGITS = 9;
