@@ -2,7 +2,7 @@
 // open box or a lone flat face. There is no solid to cut, so the cut lines go
 // in as Draw puts lines in, and then the faces inside the outline go.
 import { curves } from '../core/curves.js';
-import { distance, mix, pointInLoops, toFlat } from '../core/planar.js';
+import { distance, fromFlat, mix, pointInLoops, toFlat } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { drawLine } from '../doc/edits.js';
 import { isOnPlane } from '../doc/faceFinding.js';
@@ -12,7 +12,6 @@ import { edgeIdsOf } from '../doc/shape.js';
 import { flatMesh } from '../mesh/meshing.js';
 import { distanceToLine, piecesBetween, spotInside } from './areas.js';
 import { lineThrough } from './chainLines.js';
-import { fromFlat } from './surfaces.js';
 
 // The cut that takes `areas` out of a surface and leaves the areas in
 // `staying` (see cutAreas), or null when Draw cannot split the wall along

@@ -314,6 +314,13 @@ export function otherEnd(edge, pointId) {
   return edge.a === pointId ? edge.b : edge.a;
 }
 
+// Removes those of the lines that no face uses, and then those of the points
+// that no line uses.
+export function removeUnused(shape, edgeIds, pointIds) {
+  for (const edgeId of edgeIds) if (shape.hasEdge(edgeId) && !shape.facesUsingEdge(edgeId).length) shape.removeEdge(edgeId);
+  for (const pointId of pointIds) if (shape.hasPoint(pointId) && !shape.edgesAt(pointId).length) shape.removePoint(pointId);
+}
+
 // Sorts numbers, such as point, line and face ids, from low to high.
 export function byNumber(first, second) {
   return first - second;

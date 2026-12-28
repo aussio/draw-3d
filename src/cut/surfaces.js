@@ -165,11 +165,6 @@ function widthOf(path, plane) {
   return Math.abs(signedArea(path.map((point) => toFlat(point, frame)))) / longest;
 }
 
-// The place in space of a flat point on a plane frame.
-export function fromFlat([x, y], frame) {
-  return new Vector3(...frame.origin).addScaledVector(new Vector3(...frame.u), x).addScaledVector(new Vector3(...frame.v), y).toArray();
-}
-
 // How far a spot is above a plane or a plane frame.
 export function heightAbove(point, plane) {
   return new Vector3(...point).sub(new Vector3(...plane.origin)).dot(new Vector3(...plane.normal));

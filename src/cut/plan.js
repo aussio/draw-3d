@@ -10,14 +10,14 @@
 // the side of it that holds the middle of the outline.
 import { Box3, Vector3 } from 'three';
 import { STRAIGHT_CURVE, curvePoints, isClosedPath, segmentsForNewLine } from '../core/curves.js';
-import { flatDistance, mix, planeFrame, signedArea, toFlat } from '../core/planar.js';
+import { flatDistance, fromFlat, mix, planeFrame, signedArea, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, PARALLEL_SINE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
 import { isClosed, withoutLooseFaces } from '../doc/faceFinding.js';
 import { linePoints } from '../doc/linePath.js';
 import { byNumber } from '../doc/shape.js';
 import { cutAreas, distanceToLine, loopSides, ringAreas, ringsOf } from './areas.js';
 import { SOLID_OK, pieceSolid, solidData } from './solid.js';
-import { fromFlat, heightAbove, pieceSurfaces, placeCutLines } from './surfaces.js';
+import { heightAbove, pieceSurfaces, placeCutLines } from './surfaces.js';
 import { cutterReach, sideOfLine, sweptSolid, wallsOfLine } from './sweep.js';
 import { wallCut } from './wallCut.js';
 

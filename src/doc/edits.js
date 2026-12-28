@@ -24,7 +24,7 @@ import { closedInByDrawing, closedInByJoin, openLines, removeInsideFaces } from 
 import { linePoints, loopPath } from './linePath.js';
 import { SOLID_FACE_COUNT } from './openings.js';
 import { idNumber } from './scene.js';
-import { EDGE_DEFAULTS, FACE_DEFAULTS, byNumber, faceFields, facesAtPoint, otherEnd } from './shape.js';
+import { EDGE_DEFAULTS, FACE_DEFAULTS, byNumber, faceFields, facesAtPoint, otherEnd, removeUnused } from './shape.js';
 
 const NO_OFFSET = Object.freeze([0, 0, 0]);
 
@@ -185,9 +185,7 @@ export function erase(scene, { objectId, pointIds = [], edgeIds = [], faceIds = 
   for (const pointId of pointIds) {
     if (shape.hasPoint(pointId)) erasePoint(shape, pointId, leftAlone);
   }
-  for (const pointId of [...leftAlone].sort(byNumber)) {
-    if (shape.hasPoint(pointId) && !shape.edgesAt(pointId).length) shape.removePoint(pointId);
-  }
+  removeUnused(shape, [], leftAlone);
   if (shape.isEmpty()) removeEmptyObject(scene, objectId, shape.id);
 }
 

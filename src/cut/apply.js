@@ -2,7 +2,7 @@
 // the piece that it cut, or a wall loses the part inside the outline.
 // `cutEdit` gives the doc/ edit for that.
 import { cleanUp as cleanUpShape } from '../doc/cleanUp.js';
-import { edgeIdsOf, faceFields } from '../doc/shape.js';
+import { edgeIdsOf, faceFields, removeUnused } from '../doc/shape.js';
 import { resultFaces } from './faces.js';
 import { drawWallCut } from './wallCut.js';
 
@@ -48,13 +48,6 @@ function cutOutWall(scene, shape, { objectId, wall }) {
   const pointIds = new Set([...edgeIds].flatMap((edgeId) => [shape.edge(edgeId).a, shape.edge(edgeId).b]));
   for (const faceId of drawn.faceIds) shape.removeFace(faceId);
   removeUnused(shape, edgeIds, pointIds);
-}
-
-// Removes those of the lines that no face uses, and then those of the points
-// that no line uses.
-function removeUnused(shape, edgeIds, pointIds) {
-  for (const edgeId of edgeIds) if (shape.hasEdge(edgeId) && !shape.facesUsingEdge(edgeId).length) shape.removeEdge(edgeId);
-  for (const pointId of pointIds) if (shape.hasPoint(pointId) && !shape.edgesAt(pointId).length) shape.removePoint(pointId);
 }
 
 function writePiece(shape, plan, { vertices, faces, chains }) {
