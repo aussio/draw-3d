@@ -16,6 +16,9 @@ import { loadManifold } from '../cut/cutHelpers.js';
 import { readShapeFile } from '../doc/shapeChecks.js';
 import { queryParts, viewportLookingAt } from '../query/viewHelpers.js';
 import { errorText } from '../../src/core/statusText.js';
+import { isClosedPath } from '../../src/core/curves.js';
+import { readScene, writeScene } from '../../src/format/sceneFormat.js';
+import { dragThrough, levelCircle } from './toolSetup.js';
 
 const CAMERA = [3, 4, 5];
 const TARGET = [0.5, 0.5, 0.5];
@@ -228,6 +231,25 @@ function backFaceSetup(settingChanges = {}) {
   return setup;
 }
 
+const TOP_FACE_HEIGHT = 1;
+const CIRCLE_RADIUS = 0.3;
+// Out to one spot and back, so the loop has too few points to close.
+const THIN_LOOP = Object.freeze([
+  [0.2, 1, 0.5],
+  [0.6, 1, 0.5],
+  [0.2, 1, 0.5],
+]);
+
+// Cut with hand wobble on and the box's top face chosen.
+function topFaceSetup() {
+  const setup = cutSetup({ handWobble: 1 });
+  const shape = setup.doc.scene.shapeOfObject('o2');
+  const topFace = shape.faces().find((face) => face.loops[0].flatMap((id) => [shape.edge(Math.abs(id)).a, shape.edge(Math.abs(id)).b]).every((id) => shape.pointPosition(id)[1] === TOP_FACE_HEIGHT));
+  setup.session.setOpenObject('o2');
+  setup.session.setSelection([{ objectId: 'o2', kind: 'face', id: topFace.id }]);
+  return setup;
+}
+
 describe('cut tool: on the chosen face', () => {
   it('says so in the status while no cut line is drawn', () => {
     expect(backFaceSetup().tool.feedback().status).toBe('On the chosen face');
@@ -251,6 +273,38 @@ describe('cut tool: on the chosen face', () => {
     const [cutLine] = setup.doc.cuts();
     expect(cutLine.curve.type).toBe('path');
     expect(Math.abs(cutLine.curve.n[2])).toBe(1);
+  });
+
+  it('closes a circle on its start into one closed cut line, which a saved file keeps', () => {
+    const setup = topFaceSetup();
+    const feedback = dragThrough(setup, levelCircle(SQUARE_MIDDLE, CIRCLE_RADIUS));
+    expect(feedback.lines[0].style).toBe('cut');
+    expect(feedback.lines[0].points[0]).toEqual(feedback.lines[0].points.at(-1));
+    const cuts = setup.doc.cuts();
+    expect(cuts).toHaveLength(1);
+    expect(cuts[0].b).toEqual(cuts[0].a);
+    expect(isClosedPath(cuts[0].curve)).toBe(true);
+    expect(cuts[0].curve.n).toEqual([0, 1, 0]);
+    const { model } = setup.doc.toData();
+    const { camera, settings } = setup.session;
+    const saved = readScene(writeScene({ model, view: { camera, cuts, settings } }));
+    expect(saved.view.cuts).toEqual(cuts);
+  });
+
+  it('refuses a loop that is too thin to close, and says so until the next press', () => {
+    const setup = topFaceSetup();
+    dragThrough(setup, THIN_LOOP);
+    expect(setup.doc.cuts()).toEqual([]);
+    expect(setup.doc.canUndo).toBe(false);
+    expect(setup.tool.feedback().status).toEqual(errorText('That loop is too small or too thin to close. Draw it bigger.'));
+    setup.tool.down(event(setup, setup.viewport.toScreen(SQUARE_MIDDLE), true));
+    expect(setup.tool.feedback().status).toBe('On the chosen face');
+  });
+
+  it('leaves the open object alone', () => {
+    const setup = cutSetup();
+    drag(setup, SQUARE[0], SQUARE[1]);
+    expect(setup.session.openObjectId).toBeNull();
   });
 });
 

@@ -17,13 +17,13 @@ Imports from: `mesh/`, `doc/` and `core/`, and math types from Three.js. The lay
 | `apply.js` | `cutEdit(plan, { cleanUp })` returns the edit function for `doc.edit`. It writes the solid that stays back as points, lines and faces, and removes the cut lines it used. With `cleanUp`, it also joins walls to old faces and cleans up the piece (see step 7 below). The Cut tool passes the Clean up after cut setting. |
 | `cutPlans.js` | `createCutPlans({ doc, loadManifold, strokeSegments })` keeps the plans for the document's cut lines. `current()` returns `{ plans, problem, loading }` at once. `find()` waits for Manifold first. A piece keeps its plan while its shape version, its object's place, the cut lines near it and the "Line pieces" setting stay the same. A cut line is near a piece when it touches the piece's box. The box holds the piece's lines as they bend and grows by two times the most any of its faces bends, so a cut line on a bent face's flat plane counts. |
 
-Cut shares these rules with the rest of the app. `doc/linePath.js` says where a line of the shape runs. `core/curves.js` says where a cut line runs and how many pieces a new line gets. `mesh/meshing.js` gives the surface of each bent face, so Cut works on the surface that the screen shows. `SOLID_FACE_COUNT` in `doc/openings.js` says how many faces each line of a solid has.
+Cut shares these rules with the rest of the app. `doc/linePath.js` says where a line of the shape runs. `core/curves.js` says where a cut line runs and how many pieces a new line gets. `mesh/meshing.js` gives the surface of each bent face, so Cut works on the surface that the screen shows. `withoutLooseFaces` and `isClosed` in `doc/faceFinding.js` say which faces make a closed surface.
 
 ## How a cut works
 
 Every cut line cuts as the user drew it, pushed straight through the piece. A straight line, a bowed line and a circle all take the same path.
 
-1. Cut lines on one surface that close off an area make an outline. The outline cuts straight through the shape, along the surface's normal. A closed cut line always removes its inside, however big that is. Of the other areas, all go except the biggest one. A cut line that wobbles along an edge of the surface counts as that edge.
+1. Faces that touch and lie on one plane are one surface, so the lines between them do not close off an area. Cut lines on one surface that close off an area make an outline. The outline cuts straight through the shape, along the surface's normal. A closed cut line always removes its inside, however big that is. Of the other areas, all go except the biggest one. A cut line that wobbles along an edge of the surface counts as that edge.
 2. Cut lines on another side of the piece trim the cut. An open line keeps the side of it that holds the middle of the outline, and its ends run on straight. A closed line, or lines that close off an area together, keep what is inside. A line that runs in the cut's direction sets how deep the cut goes.
 3. Manifold subtracts the cutter from the piece's solid. The part that goes is the removed piece; the view draws it pink.
 4. The walls that one drawn line makes become bent faces. Each wall triangle carries the id of the line it came from, and Manifold keeps that id. A closed line makes two walls, so a round hole has two half tubes. A bent wall then splits with straight lines at its corners until every part has 4 sides or is flat, because the screen draws only those right.
@@ -33,7 +33,7 @@ Every cut line cuts as the user drew it, pushed straight through the piece. A st
 
 ## Stray faces
 
-A face with a side that no other face of the piece shares cannot be part of a closed surface. Lines drawn in empty space next to a solid can make such a face. `planCut` leaves these stray faces out of the solid, and also each face that is left with a lone side once they are out. The rest of the piece cuts as usual, and the cut leaves the stray faces as they are. When no closed part is left, the cut shows "Cut needs a closed shape".
+A face with a side that no other face of the piece shares cannot be part of a closed surface. A face that runs along a line out and back closes that line by itself. Lines drawn in empty space next to a solid can make a stray face. `planCut` leaves these stray faces out of the solid, and also each face that is left with a lone side once they are out. The rest of the piece cuts as usual, and the cut leaves the stray faces as they are. When no closed part is left, the cut shows "Cut needs a closed shape".
 
 ## Limits
 

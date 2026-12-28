@@ -2,28 +2,34 @@
 // only what its caller needs. Edits never read settings: values such as
 // `segments` and `detail` come in as arguments. Positions are in object space.
 import { Vector3 } from 'three';
-import { STRAIGHT_CURVE, curveInSpace, curves, isClosedPath } from '../core/curves.js';
+import { STRAIGHT_CURVE, curveInSpace, curvePoints, curves, isClosedPath, isGoodClosedCurve } from '../core/curves.js';
 import { closestOnSegment, distance } from '../core/planar.js';
 import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
-import { POINT_JOIN_DISTANCE, roundPosition } from '../core/tolerances.js';
+import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, roundPosition } from '../core/tolerances.js';
 import {
+  closeHolesAlong,
   facePlane,
   facesForNewEdge,
   fillFacesAround,
+  fillsHole,
+  holdsArea,
   isOnPlane,
   isSimpleLoop,
   loopKey,
   orientClosedSurfaces,
   reversedLoop,
+  withoutBackAndForth,
 } from './faceFinding.js';
 import { closedInByDrawing, closedInByJoin, openLines, removeInsideFaces } from './insideFaces.js';
-import { loopPath } from './linePath.js';
+import { linePoints, loopPath } from './linePath.js';
+import { SOLID_FACE_COUNT } from './openings.js';
 import { idNumber } from './scene.js';
 import { EDGE_DEFAULTS, FACE_DEFAULTS, byNumber, faceFields, facesAtPoint, otherEnd } from './shape.js';
 
 const NO_OFFSET = Object.freeze([0, 0, 0]);
 
-// Box from three lines starts at a point with exactly this many lines.
+// Box from three lines starts at a point with exactly this many lines that no
+// face uses.
 const BOX_LINE_COUNT = 3;
 // Three unit directions whose triple product is below this are too flat to
 // make a box. The old app used the same value.
@@ -36,12 +42,16 @@ const LOWEST_COUNT = 1;
 // Draw line.
 
 // Draws one line. `start` and `end` are each { pointId } or { position }. A
-// position reuses a point closer than POINT_JOIN_DISTANCE. With no objectId,
-// the line goes into a new object with a new shape. A line over a line that
-// already joins the same two points gives that line the new curve and keeps
-// its id and faces. A line whose two ends are one point is closed, which
+// position reuses a point closer than POINT_JOIN_DISTANCE. A position that
+// close to a line of the same object splits that line, and the two join there.
+// With no objectId, the line goes into a new object with a new shape. A line
+// over a line that already joins the same two points gives that line the new
+// curve and keeps its id and faces. If an end has just split a line, only a
+// line that runs along the piece counts as over it, so an arc from a side back
+// to that side is a new line. A line whose two ends are one point is closed, which
 // only a closed path can be, such as a drawn circle. A closed line never
 // replaces another; a flat one that does not cross itself becomes a face.
+// A loop inside a face becomes a hole in it with a new face in the hole.
 // Returns { objectId, edgeId }, or null for a line with no length or a
 // closed line that is not a good closed path, which changes nothing.
 export function drawLine(scene, args) {
@@ -55,10 +65,12 @@ export function drawLine(scene, args) {
   const closed = isZeroLength(startEnd, endEnd);
   if (closed && !isGoodClosedCurve(curves[curve.type].round(curve), startEnd.position)) return null;
   const target = objectId === null ? newObject(scene) : { objectId, shape };
-  const a = startEnd.pointId ?? target.shape.addPoint(startEnd.position);
-  const b = closed ? a : (endEnd.pointId ?? target.shape.addPoint(endEnd.position));
-  const drawnCurve = workingCurve(curves[curve.type].round(curve), target.shape.pointPosition(a), target.shape.pointPosition(b));
-  const existing = closed ? [] : target.shape.edgesBetween(a, b);
+  const [a, b] = placeEnds(target.shape, startEnd, closed ? startEnd : endEnd);
+  const positions = [a, b].map(target.shape.pointPosition);
+  const drawnCurve = workingCurve(curves[curve.type].round(curve), ...positions);
+  const hasSplitLine = startEnd.landing !== null || endEnd.landing !== null;
+  const isOver = (edgeId) => !hasSplitLine || runsAlong(target.shape, edgeId, { curve: drawnCurve, positions, segments });
+  const existing = closed ? [] : target.shape.edgesBetween(a, b).filter(isOver);
   if (existing.length) {
     const edgeId = existing[0];
     const runsBackward = target.shape.edge(edgeId).a !== a;
@@ -68,20 +80,59 @@ export function drawLine(scene, args) {
   const edgeId = target.shape.addEdge({ a, b, curve: drawnCurve, segments, smooth });
   const openBefore = openLines(target.shape);
   const madeFaceIds = facesForNewEdge(target.shape, edgeId, { detail });
-  removeFacesClosedInByDrawing(target.shape, madeFaceIds, openBefore);
+  if (madeFaceIds.length) removeFacesClosedInByDrawing(target.shape, madeFaceIds, openBefore);
   return { objectId: target.objectId, edgeId };
 }
 
-// Where one end of a new line goes: an existing point, or a new position.
+// Where one end of a new line goes, as { pointId, position, landing }: an
+// existing point, or else a new point with pointId null. `landing` is where
+// that new point splits a line, as { edgeId, t }, or null. This only looks,
+// so a line that drawLine refuses changes nothing.
 function resolveEnd(shape, end) {
   if (end.pointId !== undefined) {
     if (!shape) throw new Error('a line in a new object must start and end at positions, not points');
     shape.point(end.pointId);
-    return { pointId: end.pointId, position: shape.pointPosition(end.pointId) };
+    return { pointId: end.pointId, position: shape.pointPosition(end.pointId), landing: null };
   }
   const position = roundPosition(end.position);
   const near = shape ? closestWithin(shape.points(), position) : null;
-  return near === null ? { pointId: null, position } : { pointId: near, position: shape.pointPosition(near) };
+  if (near !== null) return { pointId: near, position: shape.pointPosition(near), landing: null };
+  const landing = shape ? closestLanding(shape, shape.edges(), position) : null;
+  return { pointId: null, position: landing ? landing.position : position, landing };
+}
+
+// The points for the two resolved ends of a new line. It adds the new points
+// and splits the lines that they land on. The same end twice gives one point.
+function placeEnds(shape, startEnd, endEnd) {
+  const place = ({ pointId, position, landing }) => {
+    if (pointId !== null) return pointId;
+    return landing ? splitEdge(shape, landing.edgeId, landing.t).pointId : shape.addPoint(position);
+  };
+  if (startEnd === endEnd) {
+    const pointId = place(startEnd);
+    return [pointId, pointId];
+  }
+  const onOneLine = startEnd.landing && startEnd.landing.edgeId === endEnd.landing?.edgeId;
+  if (!onOneLine) return [place(startEnd), place(endEnd)];
+  // The far end splits first. The first half keeps the line's id, so the near
+  // end is on that half, at its share of the shorter length.
+  const startIsNear = startEnd.landing.t < endEnd.landing.t;
+  const [near, far] = startIsNear ? [startEnd, endEnd] : [endEnd, startEnd];
+  const farId = place(far);
+  const nearId = place({ ...near, landing: { ...near.landing, t: near.landing.t / far.landing.t } });
+  return startIsNear ? [nearId, farId] : [farId, nearId];
+}
+
+// Whether a new line between the two ends of a line runs along that line all
+// the way. The new line is { curve, positions, segments }.
+function runsAlong(shape, edgeId, { curve, positions, segments }) {
+  const edge = shape.edge(edgeId);
+  const isOn = (points, onto, a, b) => {
+    const table = curves[onto.type];
+    return points.every((point) => distance(point, table.pointAt(onto, a, b, table.closestT(onto, a, b, point))) <= ON_SURFACE_TOLERANCE);
+  };
+  // A straight line has no points between its ends, so each is held against the other.
+  return isOn(curvePoints(curve, ...positions, segments), edge.curve, shape.pointPosition(edge.a), shape.pointPosition(edge.b)) && isOn(linePoints(shape, edge), curve, ...positions);
 }
 
 function isZeroLength(first, second) {
@@ -89,16 +140,17 @@ function isZeroLength(first, second) {
   return distance(first.position, second.position) < POINT_JOIN_DISTANCE;
 }
 
-// Whether a curve can be a closed line at this point.
-function isGoodClosedCurve(curve, position) {
-  return curves[curve.type].closedAllowed && isClosedPath(curve) && !curves[curve.type].check(curve, position, position);
-}
-
 // After drawing makes faces, faces that the new faces close inside a solid
-// go, in the same edit (see insideFaces.js).
+// go, in the same edit (see insideFaces.js). A new face that fills a hole goes
+// too when the edit also built walls on the hole's lines: a box drawn on a
+// face of a solid is part of that solid, with nothing between them.
 function removeFacesClosedInByDrawing(shape, madeFaceIds, openBefore) {
-  if (!madeFaceIds.length) return;
-  removeInsideFaces(shape, { madeFaceIds, closedIn: closedInByDrawing(shape, openBefore) });
+  const filling = new Set(madeFaceIds.filter((faceId) => fillsHole(shape, faceId)));
+  const closedIn = closedInByDrawing(shape, openBefore);
+  removeInsideFaces(shape, {
+    madeFaceIds: madeFaceIds.filter((faceId) => !filling.has(faceId)),
+    closedIn: (faceId) => filling.has(faceId) || closedIn(faceId),
+  });
 }
 
 // A new object for the first line: its shape takes an id first, then the object.
@@ -114,8 +166,10 @@ function newObject(scene) {
 // Erases faces, lines and points. A face goes alone, and its lines stay.
 // Faces go first, so a line erased with them goes on to the faces left. A
 // line between two faces on one plane joins the faces into one; any other
-// face that uses an erased line goes with it. Erasing a point erases its
-// lines and their faces with no join. Points that an erase leaves with no
+// face that uses an erased line goes with it. A face never goes with a line
+// or a point of its hole: the hole closes, and the face is whole there again
+// (see closeHolesAlong). Erasing any other point erases its lines and their
+// faces with no join. Points that an erase leaves with no
 // lines go too. An object left empty is removed, with its shape if no other
 // object uses it. Erasing never splits an object; see `separate`.
 export function erase(scene, { objectId, pointIds = [], edgeIds = [], faceIds = [] }) {
@@ -140,6 +194,7 @@ export function erase(scene, { objectId, pointIds = [], edgeIds = [], faceIds = 
 // Removes one line. `leftAlone` collects its end points, which may now have no lines.
 function eraseEdge(shape, edgeId, leftAlone) {
   const edge = shape.edge(edgeId);
+  closeHolesAlong(shape, edgeId);
   const faceIds = shape.facesUsingEdge(edgeId);
   const merged = faceIds.length === 2 ? mergedLoops(shape, edgeId, faceIds) : null;
   if (merged) {
@@ -157,6 +212,7 @@ function eraseEdge(shape, edgeId, leftAlone) {
 function erasePoint(shape, pointId, leftAlone) {
   for (const edgeId of shape.edgesAt(pointId)) {
     const edge = shape.edge(edgeId);
+    closeHolesAlong(shape, edgeId);
     shape.facesUsingEdge(edgeId).forEach((faceId) => shape.removeFace(faceId));
     shape.removeEdge(edgeId);
     leftAlone.add(otherEnd(edge, pointId));
@@ -226,7 +282,7 @@ export function joinPoints(scene, { objectId, from, into, detail = FACE_DEFAULTS
     .faces()
     .filter((face) => face.id >= firstNewId)
     .map((face) => face.id);
-  removeInsideFaces(shape, { madeFaceIds, closedIn: closedInByDrawing(shape, openNow) });
+  removeFacesClosedInByDrawing(shape, madeFaceIds, openNow);
 }
 
 // Returns what replaced each removed id: `from` maps to `into`, a doubled
@@ -271,8 +327,9 @@ function moveEnd(shape, edgeId, from, into) {
   straightenIfBroken(shape, edgeId);
 }
 
-// Rewrites a face's loops after a join, or removes the face when a loop no
-// longer bounds an area. Returns whether the face stays.
+// Rewrites a face's loops after a join. A hole that no longer bounds an area
+// goes, and so does the face when its outline no longer does, or when a loop
+// touches itself. Returns whether the face stays.
 function rewireFace(shape, faceId, { from, into, replaced, doubled }) {
   const atInto = (pointId) => (pointId === from ? into : pointId);
   const rewire = (entry) => {
@@ -283,7 +340,10 @@ function rewireFace(shape, faceId, { from, into, replaced, doubled }) {
     const start = atInto(shape.entryEnds(entry).start);
     return [shape.edge(twin).a === start ? twin : -twin];
   };
-  const loops = shape.face(faceId).loops.map((loop) => loop.flatMap(rewire));
+  const loops = shape
+    .face(faceId)
+    .loops.map((loop) => loop.flatMap(rewire))
+    .filter((loop, index) => index === 0 || holdsArea(shape, withoutBackAndForth(loop)));
   if (!loops.every((loop) => isSimpleLoop(shape, loop) && connects(shape, loop))) {
     shape.removeFace(faceId);
     replaced.set(faceId, null);
@@ -367,11 +427,13 @@ function splitEdge(shape, edgeId, t) {
 // If the point is the corner of three lines that each end at a point with no
 // other line, and the lines point in three clearly different directions,
 // adds the other 9 lines of the box and its faces. Each new line copies the
-// drawn line it runs alongside, wobble included. Returns whether it made a box.
+// drawn line it runs alongside, wobble included. Lines of a face do not count,
+// so the corner can be on a side or a corner of a solid. Returns whether it
+// made a box.
 export function boxFromThreeLines(scene, { objectId, pointId, detail = FACE_DEFAULTS.detail }) {
   checkCount('detail', detail, DETAIL_LIMIT);
   const shape = scene.shapeOfObject(objectId);
-  const edgeIds = shape.edgesAt(pointId);
+  const edgeIds = shape.edgesAt(pointId).filter((edgeId) => !shape.facesUsingEdge(edgeId).length);
   if (edgeIds.length !== BOX_LINE_COUNT) return false;
   const ends = edgeIds.map((edgeId) => otherEnd(shape.edge(edgeId), pointId));
   if (ends.some((end) => shape.edgesAt(end).length !== 1)) return false;
@@ -396,8 +458,31 @@ export function boxFromThreeLines(scene, { objectId, pointId, detail = FACE_DEFA
   // Faces wait until every line exists, so each face finds all four sides.
   const openBefore = openLines(shape);
   const madeFaceIds = added.flatMap((edgeId) => facesForNewEdge(shape, edgeId, { detail }));
-  removeFacesClosedInByDrawing(shape, madeFaceIds.filter((faceId) => shape.hasFace(faceId)), openBefore);
+  const sides = [[pointId, a, ab, b], [pointId, a, ac, c], [pointId, b, bc, c], [a, ab, abc, ac], [b, ab, abc, bc], [c, ac, abc, bc]];
+  madeFaceIds.push(...fillMissingSides(shape, sides, detail));
+  const leftFaceIds = madeFaceIds.filter((faceId) => shape.hasFace(faceId));
+  if (leftFaceIds.length) removeFacesClosedInByDrawing(shape, leftFaceIds, openBefore);
   return true;
+}
+
+// A side of the box gets no face from the search around its lines when an
+// older line runs from the corner into that side, as when the box stands half
+// on a face and half past it. This adds those faces. `sides` holds the four
+// points of each side, in order around it. Returns the ids of the new faces.
+function fillMissingSides(shape, sides, detail) {
+  const missing = sides
+    .map((points) => points.map((start, index) => {
+      const [edgeId] = shape.edgesBetween(start, points[(index + 1) % points.length]);
+      return shape.edge(edgeId).a === start ? edgeId : -edgeId;
+    }))
+    .filter((loop) => {
+      const facesOnLines = loop.map((entry) => shape.facesUsingEdge(Math.abs(entry)));
+      const isFilled = facesOnLines[0].some((faceId) => facesOnLines.every((faceIds) => faceIds.includes(faceId)));
+      return !isFilled && facesOnLines.every((faceIds) => faceIds.length < SOLID_FACE_COUNT);
+    });
+  const faceIds = missing.map((loop) => shape.addFace({ loops: [loop], detail }));
+  orientClosedSurfaces(shape, faceIds);
+  return faceIds;
 }
 
 function styleFrom(edge, pointId) {
@@ -574,21 +659,30 @@ function splitLinesAtPoints(shape, join, detail) {
 // The closest line from another object that runs within POINT_JOIN_DISTANCE
 // of the point, away from both its ends, as { edgeId, t }. Null when none.
 function lineThrough(shape, pointId, join) {
-  const position = shape.pointPosition(pointId);
   const pointOwners = join.owners.get(pointId) ?? new Set();
-  let best = null;
-  for (const edge of shape.edges()) {
-    if (edge.a === pointId || edge.b === pointId) continue;
+  const candidates = shape.edges().filter((edge) => {
+    if (edge.a === pointId || edge.b === pointId) return false;
     const lineOwners = join.owners.get(edge.id) ?? new Set();
-    if (![...pointOwners].some((owner) => !lineOwners.has(owner))) continue;
+    return [...pointOwners].some((owner) => !lineOwners.has(owner));
+  });
+  return closestLanding(shape, candidates, shape.pointPosition(pointId));
+}
+
+// Where a position lands on the closest of these lines, as { edgeId, t,
+// distance, position }, or null when it lands on none (see landingOn). On a
+// tie the first line in the list wins. Draw and Join both use this.
+function closestLanding(shape, edges, position) {
+  let best = null;
+  for (const edge of edges) {
     const hit = landingOn(shape, edge, position);
     if (hit && (!best || hit.distance < best.distance)) best = { edgeId: edge.id, ...hit };
   }
-  return best && { edgeId: best.edgeId, t: best.t };
+  return best;
 }
 
-// Where a position lands on a line's curve, as { t, distance }, when it is
-// within POINT_JOIN_DISTANCE of the curve and of neither end. Else null.
+// Where a position lands on a line's curve, as { t, distance, position }, when
+// it is within POINT_JOIN_DISTANCE of the curve and of neither end. Else null.
+// The position in the answer is the spot on the curve, where a new point goes.
 function landingOn(shape, edge, position) {
   const a = shape.pointPosition(edge.a);
   const b = shape.pointPosition(edge.b);
@@ -599,8 +693,9 @@ function landingOn(shape, edge, position) {
   const table = curves[edge.curve.type];
   const t = table.closestT(edge.curve, a, b, position);
   if (!(t > 0 && t < 1)) return null;
-  const gap = distance(position, table.pointAt(edge.curve, a, b, t));
-  return gap < POINT_JOIN_DISTANCE ? { t, distance: gap } : null;
+  const spot = table.pointAt(edge.curve, a, b, t);
+  const gap = distance(position, spot);
+  return gap < POINT_JOIN_DISTANCE ? { t, distance: gap, position: roundPosition(spot) } : null;
 }
 
 // The farthest a curve gets from the straight line between its ends: 0 for

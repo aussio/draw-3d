@@ -182,6 +182,13 @@ export function isClosedPath(curve) {
   return curve.type === PATH_TYPE && curve.u !== undefined;
 }
 
+// Whether a curve can be a closed line that starts and ends at `position`. A
+// scene file with a closed line that fails this does not open again, so Draw
+// and Cut both ask before they add one.
+export function isGoodClosedCurve(curve, position) {
+  return curves[curve.type].closedAllowed && isClosedPath(curve) && !curves[curve.type].check(curve, position, position);
+}
+
 // Where a line with this curve runs from a to b: segments + 1 positions,
 // with the exact ends first and last. A closed curve has a and b the same.
 // For a line that is already in a shape, use `linePoints` in

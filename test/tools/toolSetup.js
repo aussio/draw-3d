@@ -1,5 +1,7 @@
-// Helpers for the Select, Move and Erase tests: a document from a test
+// Helpers for the tool tests: a document from a test
 // shape, a session on it, the tool, and pen events along world positions.
+import { STRAIGHT_CURVE } from '../../src/core/curves.js';
+import { drawLine } from '../../src/doc/edits.js';
 import { createSession } from '../../src/app/session.js';
 import { toolEvent } from '../../src/input/pointer.js';
 import { createPrefs } from '../../src/storage/prefs.js';
@@ -11,6 +13,8 @@ const CAMERA = [3, 4, 5];
 const TARGET = [0.5, 0.5, 0.5];
 // A drag passes through this many pen spots, so it looks like a real drag.
 const DRAG_SPOTS = 10;
+// Enough pen spots for a circle that looks round.
+const CIRCLE_SPOTS = 48;
 
 // `createTool(context)` makes the tool under test.
 export function toolSetup(fileName, createTool, settingChanges = {}) {
@@ -40,6 +44,27 @@ export function dragBetween(setup, from, to, { lift = true } = {}) {
   return feedback;
 }
 
+// Presses at the first world position, moves through the rest and lifts at
+// the last. Returns the feedback before the pen lifts, as dragBetween does.
+export function dragThrough(setup, positions, { lift = true } = {}) {
+  const screens = positions.map(setup.viewport.toScreen);
+  setup.tool.down(penEvent(setup, screens[0], true));
+  for (const screen of screens.slice(1)) setup.tool.move(penEvent(setup, screen, true));
+  const feedback = setup.tool.feedback();
+  if (lift) setup.tool.up(penEvent(setup, screens.at(-1), false));
+  return feedback;
+}
+
+// The spots of a circle on a level plane, from its side toward +X all the way
+// round and back to the first spot, bit for bit.
+export function levelCircle([x, y, z], radius) {
+  const spots = Array.from({ length: CIRCLE_SPOTS }, (_, step) => {
+    const angle = (step / CIRCLE_SPOTS) * 2 * Math.PI;
+    return [x + radius * Math.cos(angle), y, z + radius * Math.sin(angle)];
+  });
+  return [...spots, spots[0]];
+}
+
 // A press and a lift at one world position.
 export function tapAt(setup, position) {
   const screen = setup.viewport.toScreen(position);
@@ -51,4 +76,9 @@ export function tapAt(setup, position) {
 // place with no transform.
 export function pointPosition(doc, pointId, objectId = 'o2') {
   return doc.scene.shapeOfObject(objectId).pointPosition(pointId);
+}
+
+// Adds a new object with one straight line, and returns its id.
+export function addLineObject(doc, from, to) {
+  return doc.edit('Add a line', (scene) => drawLine(scene, { objectId: null, start: { position: from }, end: { position: to }, curve: STRAIGHT_CURVE, segments: 1, detail: 1 })).objectId;
 }

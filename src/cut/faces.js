@@ -28,9 +28,10 @@ const MAX_SPLIT_ROUNDS = 1000;
 //   sheet      how a bent wall rolls out flat (see sheets.js), or null
 //   direction  the direction that a bent wall runs straight in
 //   bend       how far another bent old face strays from its plane, else 0
-//   loops      its outline and holes. Each is a list of { chain, start }: a
-//              line, and the vertex where the loop enters it.
-// A chain is { vertices, line }, shared by the two faces beside it. Returns
+//   loops      its outline and holes. Each is a list of { chain, forward }: a
+//              chain, and whether the loop runs it from its first vertex.
+// A chain is { vertices, line }, shared by the two faces beside it, and its
+// line comes from lineOfChain in chainLines.js. Returns
 // { vertices, faces, chains }. With `joinWalls`, a flat wall can join an old
 // flat face (see triangleGroups).
 export function resultFaces(shape, plan, { joinWalls }) {
@@ -51,9 +52,7 @@ export function resultFaces(shape, plan, { joinWalls }) {
 // way.
 function isClosedResult(faces) {
   const balance = new Map();
-  for (const { chain, start } of faces.flatMap((face) => face.loops.flat())) {
-    balance.set(chain, (balance.get(chain) ?? 0) + (start === chain.vertices[0] ? 1 : -1));
-  }
+  for (const { chain, forward } of faces.flatMap((face) => face.loops.flat())) balance.set(chain, (balance.get(chain) ?? 0) + (forward ? 1 : -1));
   return [...balance.values()].every((sum) => sum === 0);
 }
 
@@ -84,7 +83,15 @@ function splitSide(mesh, faces, from, to, position) {
 // Splits the faces until every bent wall has parts that the screen can draw
 // and every chain between two corners is one line.
 function splitIntoLines(mesh, wholeFaces, lineFor) {
-  const corners = cornerVertices(mesh, wholeFaces);
+  const lineOf = (chain) => {
+    const ends = [chain.vertices[0], chain.vertices[chain.vertices.length - 1]];
+    return lineFor({
+      positions: chain.vertices.map((vertex) => mesh.vertices[vertex].position),
+      pointIds: ends.map((vertex) => mesh.vertices[vertex].pointId),
+      faces: chain.faces,
+    });
+  };
+  const corners = cornerVertices(mesh, wholeFaces, lineOf);
   for (let round = 0; round < MAX_SPLIT_ROUNDS; round++) {
     const before = corners.size;
     const faces = wholeFaces.flatMap((face) => {
@@ -94,12 +101,7 @@ function splitIntoLines(mesh, wholeFaces, lineFor) {
     if (corners.size > before) continue;
     const chains = faceChains(faces, corners);
     for (const chain of chains) {
-      const ends = [chain.vertices[0], chain.vertices[chain.vertices.length - 1]];
-      chain.line = lineFor({
-        positions: chain.vertices.map((vertex) => mesh.vertices[vertex].position),
-        pointIds: ends.map((vertex) => mesh.vertices[vertex].pointId),
-        faces: chain.faces,
-      });
+      chain.line = lineOf(chain);
       if (!chain.line) corners.add(chain.vertices[Math.floor(chain.vertices.length / 2)]);
     }
     if (corners.size === before) return withoutSlivers(mesh, faces, chains);
@@ -122,7 +124,10 @@ function withoutSlivers(mesh, faces, chains) {
   const [first, second] = sliver.loops[0].map(({ chain }) => chain);
   const [kept, dropped] = second.line.edgeId ? [second, first] : [first, second];
   const others = faces.filter((face) => face !== sliver);
-  for (const entry of others.flatMap((face) => face.loops.flat())) if (entry.chain === dropped) entry.chain = kept;
+  const sameWay = kept.vertices[0] === dropped.vertices[0];
+  for (const entry of others.flatMap((face) => face.loops.flat())) {
+    if (entry.chain === dropped) Object.assign(entry, { chain: kept, forward: entry.forward === sameWay });
+  }
   return withoutSlivers(mesh, others, chains.filter((chain) => chain !== dropped));
 }
 
@@ -314,9 +319,10 @@ function walkLoop(next, start) {
 // --- solid to faces: corners and chains ----------------------------------------
 
 // The vertices that become points: old points, and spots where three or more
-// faces meet. A loop with too few corners gets its sharpest turns as well. A
-// bent wall gets the corners that it needs in splitSheet.
-function cornerVertices(mesh, faces) {
+// faces meet. A loop with too few corners gets its sharpest turns as well,
+// unless it is one old closed line that stays whole. A bent wall gets the
+// corners that it needs in splitSheet.
+function cornerVertices(mesh, faces, lineOf) {
   const facesAt = new Map();
   faces.forEach((face, faceIndex) => {
     for (const vertex of face.vertexLoops.flat()) facesAt.set(vertex, new Set([...(facesAt.get(vertex) ?? []), faceIndex]));
@@ -326,11 +332,23 @@ function cornerVertices(mesh, faces) {
     if (faceSet.size >= CORNER_FACE_COUNT || mesh.vertices[vertex].pointId !== null) corners.add(vertex);
   }
   const bentSides = new Set(faces.filter((face) => face.sheet).flatMap((face) => face.vertexLoops.flatMap(loopSides)).map(([from, to]) => sideKey(from, to)));
-  for (const loop of faces.filter((face) => !face.sheet).flatMap((face) => face.vertexLoops)) {
+  const isOneLine = (face, loop) => {
+    const inLoop = loop.filter((vertex) => corners.has(vertex));
+    return inLoop.length === 1 && lineOf({ vertices: closedAt(loop, inLoop[0]), faces: [face] }) !== null;
+  };
+  const flatLoops = faces.filter((face) => !face.sheet).flatMap((face) => face.vertexLoops.map((loop) => [face, loop]));
+  for (const [face, loop] of flatLoops) {
+    if (isOneLine(face, loop)) continue;
     const besideBentWall = loopSides(loop).some(([from, to]) => bentSides.has(sideKey(from, to)));
     addSharpestTurns(mesh, loop, corners, besideBentWall ? MIN_BENT_LOOP_CORNERS : MIN_LOOP_CORNERS);
   }
   return corners;
+}
+
+// A loop as a list that starts and ends at one of its vertices.
+function closedAt(loop, vertex) {
+  const first = loop.indexOf(vertex);
+  return [...loop.slice(first), ...loop.slice(0, first + 1)];
 }
 
 function addSharpestTurns(mesh, loop, corners, count) {
@@ -356,16 +374,15 @@ function faceChains(faces, corners) {
   const chains = new Map();
   for (const face of faces) {
     face.loops = face.vertexLoops.map((loop) => {
-      const first = loop.findIndex((vertex) => corners.has(vertex));
-      const turned = [...loop.slice(first), ...loop.slice(0, first)];
+      const [first, ...rest] = closedAt(loop, loop.find((vertex) => corners.has(vertex)));
       const entries = [];
-      let vertices = [turned[0]];
-      for (const vertex of [...turned.slice(1), turned[0]]) {
+      let vertices = [first];
+      for (const vertex of rest) {
         vertices.push(vertex);
         if (!corners.has(vertex)) continue;
-        const chain = sharedChain(chains, vertices);
-        chain.faces.push(face);
-        entries.push({ chain, start: vertices[0] });
+        const entry = sharedChain(chains, vertices);
+        entry.chain.faces.push(face);
+        entries.push(entry);
         vertices = [vertex];
       }
       return entries;
@@ -374,14 +391,14 @@ function faceChains(faces, corners) {
   return [...chains.values()];
 }
 
-// The chain with these vertices, whichever way a face runs it.
+// The chain with these vertices, whichever way a face runs it, as a loop
+// entry { chain, forward }.
 function sharedChain(chains, vertices) {
-  const reversed = [...vertices].reverse();
-  const known = chains.get(vertices.join(',')) ?? chains.get(reversed.join(','));
-  if (known) return known;
-  const chain = { vertices, line: null, faces: [] };
-  chains.set(vertices.join(','), chain);
-  return chain;
+  const key = vertices.join(',');
+  const turned = chains.get([...vertices].reverse().join(','));
+  if (turned) return { chain: turned, forward: false };
+  if (!chains.has(key)) chains.set(key, { vertices, line: null, faces: [] });
+  return { chain: chains.get(key), forward: true };
 }
 
 function sideKey(first, second) {

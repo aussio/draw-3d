@@ -47,18 +47,18 @@ function writePiece(shape, plan, { vertices, faces, chains }) {
   for (const chain of chains) {
     const a = pointFor(chain.vertices[0]);
     const b = pointFor(chain.vertices[chain.vertices.length - 1]);
-    const { edgeId, ...fields } = chain.line;
-    lineOf.set(chain, edgeId ?? shape.addEdge({ a, b, ...fields }));
+    const { edgeId, forward = true, fields } = chain.line;
+    lineOf.set(chain, { edgeId: edgeId ?? shape.addEdge({ a, b, ...fields }), forward });
   }
-  const loopsOf = (face) => face.loops.map((loop) => loop.map(({ chain, start }) => entryFor(shape, lineOf.get(chain), pointFor(start))));
+  const entryOf = ({ chain, forward }) => {
+    const line = lineOf.get(chain);
+    return forward === line.forward ? line.edgeId : -line.edgeId;
+  };
+  const loopsOf = (face) => face.loops.map((loop) => loop.map(entryOf));
   const oldEdgeIds = new Set(plan.faceIds.flatMap((faceId) => edgeIdsOf(shape.face(faceId))));
   replaceFaces(shape, plan.faceIds, faces, loopsOf);
   for (const edgeId of oldEdgeIds) if (shape.hasEdge(edgeId) && !shape.facesUsingEdge(edgeId).length) shape.removeEdge(edgeId);
   for (const pointId of plan.pointIds) if (shape.hasPoint(pointId) && !shape.edgesAt(pointId).length) shape.removePoint(pointId);
-}
-
-function entryFor(shape, edgeId, startPoint) {
-  return shape.edge(edgeId).a === startPoint ? edgeId : -edgeId;
 }
 
 // A face that comes back as one piece keeps its id and fields. A face that

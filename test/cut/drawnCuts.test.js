@@ -3,6 +3,7 @@
 // checks the removed volume and that what stays is a clean solid.
 import { describe, expect, it } from 'vitest';
 import { CLOSED_LINE_SEGMENTS } from '../../src/core/curves.js';
+import { drawLine } from '../../src/doc/edits.js';
 import { boxDocument, circleArea, circleLine, counts, cutPlansFor, cutWith, expectSoundShape, shapeOf, solidVolume, turned } from './cutHelpers.js';
 
 const VOLUME_DIGITS = 6;
@@ -192,6 +193,82 @@ describe('a second cut', () => {
     expectSoundShape(shapeOf(document));
     expect(await solidVolume(shapeOf(document))).toBeCloseTo(1 - circleArea(RADIUS) - found.plans[0].removedVolume, LEFT_VOLUME_DIGITS);
   });
+});
+
+// Lines on the top split it into several faces. They touch and lie on one
+// plane, so a cut line crosses them as if they were one face.
+describe('a cut across faces that lines split', () => {
+  const LEFT = 0.1;
+  const RIGHT = 0.5;
+  const NEAR = 0.2;
+  const FAR = 0.8;
+  const across = (x) => ({ a: [x, -0.5, 1], b: [x, 1.5, 1] });
+  const path = (...spots) => spots.slice(1).map((spot, index) => ({ a: [...spots[index], 1], b: [...spot, 1] }));
+  const cases = [
+    { name: 'a slanted line across the top', lines: path([0.3, 0], [0.7, 1]), cutAt: 0.5 },
+    { name: 'a square loop', lines: path([LEFT, NEAR], [RIGHT, NEAR], [RIGHT, FAR], [LEFT, FAR], [LEFT, NEAR]), cutAt: 0.4 },
+    { name: 'a notch from the edge', lines: path([LEFT, 0], [LEFT, FAR], [RIGHT, FAR], [RIGHT, 0]), cutAt: 0.4 },
+    { name: 'a circle', lines: [{ ...TOP_CIRCLE, segments: CLOSED_LINE_SEGMENTS }], cutAt: 0.5 },
+    { name: 'a circle, off its middle', lines: [{ ...TOP_CIRCLE, segments: CLOSED_LINE_SEGMENTS }], cutAt: 0.4 },
+  ];
+  const drawn = (lines) => {
+    const document = boxDocument();
+    const objectId = document.scene.objects()[0].id;
+    document.edit('Lines', (scene) => lines.forEach(({ a, b, curve, segments }) => drawLine(scene, { objectId, start: { position: a }, end: { position: b }, curve, segments })));
+    expect(shapeOf(document).faces()).toHaveLength(7);
+    return document;
+  };
+  for (const { name, lines, cutAt } of cases) {
+    it(`takes everything on one side of the cut line, with ${name}`, async () => {
+      const plan = await expectCut(drawn(lines), [across(cutAt)], cutAt);
+      expect(plan.outlineFaceIds).toHaveLength(2);
+    });
+  }
+
+  it('leaves a drawn circle that it does not touch as one closed line', async () => {
+    const document = drawn([{ ...circleLine([0.3, 0.5, 1], 0.2), segments: CLOSED_LINE_SEGMENTS }]);
+    const closedLines = () => shapeOf(document).edges().filter((edge) => edge.a === edge.b);
+    const before = closedLines();
+    expect(before).toHaveLength(1);
+    await expectCut(document, [across(0.7)], 0.3);
+    expect(closedLines()).toEqual(before);
+    expect(counts(shapeOf(document))).toEqual([9, 13, 7]);
+  });
+
+  it('removes the inside of a circle that runs over two of them', async () => {
+    await expectCut(drawn(path([0.3, 0], [0.7, 1])), [TOP_CIRCLE], circleArea(RADIUS));
+  });
+});
+
+// A line that starts on an edge of the top and ends inside it. The top runs
+// along that line out and back, so the line has the top on both sides.
+describe('a cut on a face that runs out and back along a line', () => {
+  const TIP = [0.4, 0.5, 1];
+  const withSpur = () => {
+    const document = boxDocument();
+    document.edit('Spur', (scene) => {
+      const [shape] = scene.shapes();
+      const corner = shape.points().find(({ position }) => position.every((value, axis) => value === [0, 0, 1][axis])).id;
+      const spur = shape.addEdge({ a: corner, b: shape.addPoint(TIP) });
+      const top = shape.faces().find(({ loops }) => loops[0].every((entry) => [shape.edge(Math.abs(entry)).a, shape.edge(Math.abs(entry)).b].every((pointId) => shape.pointPosition(pointId)[2] === 1)));
+      const at = top.loops[0].findIndex((entry) => shape.edge(Math.abs(entry))[entry > 0 ? 'a' : 'b'] === corner);
+      shape.updateFace(top.id, { loops: [[...top.loops[0].slice(0, at), spur, -spur, ...top.loops[0].slice(at)]] });
+    });
+    expect(document.status.error).toBeNull();
+    expect(shapeOf(document).edges()).toHaveLength(13);
+    return document;
+  };
+  const cases = [
+    { name: 'the line goes with the removed part', cutLines: [{ a: [0.45, 0, 1], b: [0.45, 1, 1] }], removed: 0.45 },
+    { name: 'the line stays', cutLines: [{ a: [0.6, 0, 1], b: [0.6, 1, 1] }], removed: 0.4 },
+    { name: 'the cut crosses the line', cutLines: [{ a: [0.3, 0, 1], b: [0.3, 1, 1] }], removed: 0.3 },
+    { name: 'a circle holds the end of the line', cutLines: [TOP_CIRCLE], removed: circleArea(RADIUS) },
+  ];
+  for (const { name, cutLines, removed } of cases) {
+    it(`cuts cleanly when ${name}`, async () => {
+      await expectCut(withSpur(), cutLines, removed);
+    });
+  }
 });
 
 // Each of these went wrong once in its own way.

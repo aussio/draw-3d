@@ -11,9 +11,9 @@ import { Box3, Vector3 } from 'three';
 import { STRAIGHT_CURVE, curvePoints, isClosedPath, segmentsForNewLine } from '../core/curves.js';
 import { flatDistance, mix, planeFrame, signedArea, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, PARALLEL_SINE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
+import { isClosed, withoutLooseFaces } from '../doc/faceFinding.js';
 import { linePoints } from '../doc/linePath.js';
-import { SOLID_FACE_COUNT } from '../doc/openings.js';
-import { byNumber, edgeIdsOf } from '../doc/shape.js';
+import { byNumber } from '../doc/shape.js';
 import { cutAreas, distanceToLine, loopSides, ringAreas, ringsOf } from './areas.js';
 import { SOLID_OK, pieceSolid, solidData } from './solid.js';
 import { heightAbove, pieceSurfaces, placeCutLines } from './surfaces.js';
@@ -94,24 +94,12 @@ function withWallIds(sweeps, firstId) {
 }
 
 // The part of the piece that makes a closed surface, as a piece, or null
-// when no part does. A face with a side that no other face of the piece
-// shares cannot be part of a closed surface. Such a stray face stays out of
-// the cut, and so does each face that is left with a lone side once it is
-// out. The cut leaves stray faces as they are. Lines and points that only
-// stray faces use stay out too.
+// when no part does. Faces that cannot be part of one are stray: they stay
+// out of the cut, and the cut leaves them as they are. Lines and points that
+// only stray faces use stay out too.
 function closedPart(shape, piece) {
-  const kept = new Set(piece.faceIds);
-  const keptFacesOn = (edgeId) => shape.facesUsingEdge(edgeId).filter((faceId) => kept.has(faceId)).length;
-  let removedOne = true;
-  while (removedOne) {
-    removedOne = false;
-    for (const faceId of kept) {
-      if (!edgeIdsOf(shape.face(faceId)).some((edgeId) => keptFacesOn(edgeId) < SOLID_FACE_COUNT)) continue;
-      kept.delete(faceId);
-      removedOne = true;
-    }
-  }
-  const faceIds = piece.faceIds.filter((faceId) => kept.has(faceId));
+  const kept = withoutLooseFaces(shape, piece.faceIds);
+  const faceIds = [...kept];
   if (!faceIds.length || !isClosed(shape, faceIds)) return null;
   if (faceIds.length === piece.faceIds.length) return piece;
   const pieceFaces = new Set(piece.faceIds);
@@ -126,15 +114,6 @@ function closedPart(shape, piece) {
     return !edges.length || edges.some((edgeId) => keptEdges.has(edgeId));
   });
   return { pointIds, edgeIds, faceIds };
-}
-
-// Every line that one of the faces uses has exactly two of them on it. This
-// counts faces, so a face that runs out and back along a line counts once.
-// The check in doc/faceFinding.js counts each use, so there it counts twice.
-function isClosed(shape, faceIds) {
-  const faceSet = new Set(faceIds);
-  const usedEdges = new Set(faceIds.flatMap((faceId) => edgeIdsOf(shape.face(faceId))));
-  return [...usedEdges].every((edgeId) => shape.facesUsingEdge(edgeId).filter((faceId) => faceSet.has(faceId)).length === SOLID_FACE_COUNT);
 }
 
 // --- the outline ----------------------------------------------------------------

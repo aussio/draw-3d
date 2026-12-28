@@ -8,23 +8,26 @@ import { pathFromWorldPoints } from '../core/strokeFit.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE } from '../core/tolerances.js';
 import { linePoints } from '../doc/linePath.js';
 import { EDGE_DEFAULTS, byNumber } from '../doc/shape.js';
-import { distanceToLine, follows, placeOnPath, stretch } from './areas.js';
+import { follows, placeOnPath, stretch } from './areas.js';
 import { isStraight } from './sheets.js';
 import { BEND_GROWTH_FACTOR } from './surfaces.js';
 
 // A piece of a line shorter than this share of the line counts as no piece.
 const MIN_PIECE_SHARE = 1e-6;
 
-// The line that runs through a chain of positions, as { edgeId } for an old
-// line that stays, or as { curve, segments, smooth }. Null when no one line
-// does, because a line lies in one plane. The caller then splits the chain.
+// The line that runs through a chain of positions, as { edgeId, forward } for
+// an old line that stays, or as { fields } for a new one. `forward` says
+// whether the chain runs from the old line's `a` to its `b`. Null when no one
+// line does, because a line lies in one plane. The caller then splits the
+// chain. A chain that ends where it starts can only be an old closed line.
 //   edges  the old lines that the chain can follow
 //   chain  { positions, pointIds, faces }: the old point at each end or null,
 //          and the faces on its two sides (see resultFaces in faces.js)
 export function lineOfChain(shape, edges, { positions, pointIds, faces }) {
   const slack = BEND_GROWTH_FACTOR * Math.max(...faces.map((face) => face.bend));
   const whole = edges.find((edge) => coversWholeEdge(shape, edge, pointIds, positions, slack));
-  if (whole) return { edgeId: whole.id };
+  if (whole) return { edgeId: whole.id, forward: runsForward(whole, pointIds[0], positions, linePoints(shape, whole)) };
+  if (distance(positions[0], positions[positions.length - 1]) === 0) return null;
   const oldPiece = oldEdgePiece(shape, edges, positions, slack);
   if (oldPiece) return oldPiece;
   if (isStraight(positions)) return newLine(STRAIGHT_CURVE, EDGE_DEFAULTS.segments);
@@ -92,7 +95,7 @@ function planeNormal(positions) {
 }
 
 function newLine(curve, segments) {
-  return { curve, segments, smooth: false };
+  return { fields: { curve, segments, smooth: false } };
 }
 
 // --- old lines ------------------------------------------------------------------
@@ -102,13 +105,21 @@ function coversWholeEdge(shape, edge, [startPoint, endPoint], positions, slack) 
   return sameEnds && runsAlongPath(positions, linePoints(shape, edge), slack);
 }
 
+// Whether positions that cover a whole old line run it from `a` to `b`. A
+// closed line starts and ends at one point, so there the first position after
+// it says which way: it is nearer to the start of the path than the last one.
+function runsForward(edge, startPoint, positions, path) {
+  if (edge.a !== edge.b) return edge.a === startPoint;
+  return placeOnPath(positions[1], path) < placeOnPath(positions[positions.length - 2], path);
+}
+
 function oldEdgePiece(shape, edges, positions, slack) {
   for (const edge of edges) {
     if (!runsAlongPart(positions, linePoints(shape, edge), edge.a === edge.b, slack)) continue;
     const a = shape.pointPosition(edge.a);
     const b = shape.pointPosition(edge.b);
     const curve = edge.a === edge.b ? closedCurvePiece(edge.curve, a, positions) : curvePiece(edge.curve, a, b, positions[0], positions[positions.length - 1]);
-    if (curve) return { curve, segments: segmentsThrough(curve, positions, edge.segments) ?? edge.segments, smooth: edge.smooth };
+    if (curve) return { fields: { curve, segments: segmentsThrough(curve, positions, edge.segments) ?? edge.segments, smooth: edge.smooth } };
   }
   return null;
 }
