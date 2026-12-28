@@ -2,7 +2,7 @@
 // only what its caller needs. Edits never read settings: values such as
 // `segments` and `detail` come in as arguments. Positions are in object space.
 import { Vector3 } from 'three';
-import { STRAIGHT_CURVE, curveInSpace, curvePoints, curves, isClosedPath } from '../core/curves.js';
+import { STRAIGHT_CURVE, curveInSpace, curvePoints, curves, isClosedPath, isGoodClosedCurve } from '../core/curves.js';
 import { closestOnSegment, distance } from '../core/planar.js';
 import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, roundPosition } from '../core/tolerances.js';
@@ -22,12 +22,14 @@ import {
 } from './faceFinding.js';
 import { closedInByDrawing, closedInByJoin, openLines, removeInsideFaces } from './insideFaces.js';
 import { linePoints, loopPath } from './linePath.js';
+import { SOLID_FACE_COUNT } from './openings.js';
 import { idNumber } from './scene.js';
 import { EDGE_DEFAULTS, FACE_DEFAULTS, byNumber, faceFields, facesAtPoint, otherEnd } from './shape.js';
 
 const NO_OFFSET = Object.freeze([0, 0, 0]);
 
-// Box from three lines starts at a point with exactly this many lines.
+// Box from three lines starts at a point with exactly this many lines that no
+// face uses.
 const BOX_LINE_COUNT = 3;
 // Three unit directions whose triple product is below this are too flat to
 // make a box. The old app used the same value.
@@ -136,11 +138,6 @@ function runsAlong(shape, edgeId, { curve, positions, segments }) {
 function isZeroLength(first, second) {
   if (first.pointId !== null && first.pointId === second.pointId) return true;
   return distance(first.position, second.position) < POINT_JOIN_DISTANCE;
-}
-
-// Whether a curve can be a closed line at this point.
-function isGoodClosedCurve(curve, position) {
-  return curves[curve.type].closedAllowed && isClosedPath(curve) && !curves[curve.type].check(curve, position, position);
 }
 
 // After drawing makes faces, faces that the new faces close inside a solid
@@ -430,11 +427,13 @@ function splitEdge(shape, edgeId, t) {
 // If the point is the corner of three lines that each end at a point with no
 // other line, and the lines point in three clearly different directions,
 // adds the other 9 lines of the box and its faces. Each new line copies the
-// drawn line it runs alongside, wobble included. Returns whether it made a box.
+// drawn line it runs alongside, wobble included. Lines of a face do not count,
+// so the corner can be on a side or a corner of a solid. Returns whether it
+// made a box.
 export function boxFromThreeLines(scene, { objectId, pointId, detail = FACE_DEFAULTS.detail }) {
   checkCount('detail', detail, DETAIL_LIMIT);
   const shape = scene.shapeOfObject(objectId);
-  const edgeIds = shape.edgesAt(pointId);
+  const edgeIds = shape.edgesAt(pointId).filter((edgeId) => !shape.facesUsingEdge(edgeId).length);
   if (edgeIds.length !== BOX_LINE_COUNT) return false;
   const ends = edgeIds.map((edgeId) => otherEnd(shape.edge(edgeId), pointId));
   if (ends.some((end) => shape.edgesAt(end).length !== 1)) return false;
@@ -459,9 +458,31 @@ export function boxFromThreeLines(scene, { objectId, pointId, detail = FACE_DEFA
   // Faces wait until every line exists, so each face finds all four sides.
   const openBefore = openLines(shape);
   const madeFaceIds = added.flatMap((edgeId) => facesForNewEdge(shape, edgeId, { detail }));
+  const sides = [[pointId, a, ab, b], [pointId, a, ac, c], [pointId, b, bc, c], [a, ab, abc, ac], [b, ab, abc, bc], [c, ac, abc, bc]];
+  madeFaceIds.push(...fillMissingSides(shape, sides, detail));
   const leftFaceIds = madeFaceIds.filter((faceId) => shape.hasFace(faceId));
   if (leftFaceIds.length) removeFacesClosedInByDrawing(shape, leftFaceIds, openBefore);
   return true;
+}
+
+// A side of the box gets no face from the search around its lines when an
+// older line runs from the corner into that side, as when the box stands half
+// on a face and half past it. This adds those faces. `sides` holds the four
+// points of each side, in order around it. Returns the ids of the new faces.
+function fillMissingSides(shape, sides, detail) {
+  const missing = sides
+    .map((points) => points.map((start, index) => {
+      const [edgeId] = shape.edgesBetween(start, points[(index + 1) % points.length]);
+      return shape.edge(edgeId).a === start ? edgeId : -edgeId;
+    }))
+    .filter((loop) => {
+      const facesOnLines = loop.map((entry) => shape.facesUsingEdge(Math.abs(entry)));
+      const isFilled = facesOnLines[0].some((faceId) => facesOnLines.every((faceIds) => faceIds.includes(faceId)));
+      return !isFilled && facesOnLines.every((faceIds) => faceIds.length < SOLID_FACE_COUNT);
+    });
+  const faceIds = missing.map((loop) => shape.addFace({ loops: [loop], detail }));
+  orientClosedSurfaces(shape, faceIds);
+  return faceIds;
 }
 
 function styleFrom(edge, pointId) {

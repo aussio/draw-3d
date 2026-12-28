@@ -355,6 +355,26 @@ describe('box from three lines', () => {
     const box = sceneFromFile('box.json');
     expect(boxFromThreeLines(box, { objectId: BOX_OBJECT, pointId: 1 })).toBe(false);
   });
+
+  // [name, corner of the new box, its three lines from that corner, its volume]
+  const ON_A_BOX = [
+    ['the middle of a side, away from the solid', [0.5, 0, 1], [[0.3, -0.5, 0], [-0.3, -0.5, 0], [0, 0, 0.5]], 0.15],
+    ['the middle of a side, half over a face', [0.5, 0, 1], [[0.3, 0.3, 0], [0.3, -0.3, 0], [0, 0, 0.5]], 0.09],
+    ['a corner, away from the solid', [0, 0, 1], [[-0.5, 0, 0], [0, -0.5, 0], [0, 0, 0.5]], 0.125],
+    ['a corner, half over a face', [0, 0, 1], [[0.3, 0.3, 0], [-0.3, 0.3, 0], [0, 0, 0.5]], 0.09],
+  ];
+
+  it.each(ON_A_BOX)('finishes a closed box from %s', (name, corner, directions, volume) => {
+    const scene = sceneFromFile('box.json');
+    const shape = scene.shapeOfObject(BOX_OBJECT);
+    for (const direction of directions) {
+      drawLine(scene, { objectId: BOX_OBJECT, start: at(corner), end: at(corner.map((value, axis) => value + direction[axis])) });
+    }
+    expect(boxFromThreeLines(scene, { objectId: BOX_OBJECT, pointId: pointAt(shape, corner) })).toBe(true);
+    expect(shape.faces()).toHaveLength(12);
+    expect(shapeOpenings(shape)).toEqual(NO_OPENINGS);
+    expectOutwardClosed(shape, 1 + volume);
+  });
 });
 
 describe('insert scene data', () => {

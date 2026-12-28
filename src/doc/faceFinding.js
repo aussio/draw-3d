@@ -594,10 +594,11 @@ export function orientClosedSurfaces(shape, faceIds) {
   }
 }
 
-// The faces left, as a set, after each face with a line that no other face
-// left uses goes, again and again. Cut's closedPart in cut/plan.js does the
-// same for a whole piece.
-function withoutLooseFaces(shape, faceIds) {
+// The faces that can be part of a closed surface, as a set in the order of
+// `faceIds`. A face goes when one of its lines has no other face among those
+// left. That can leave another face with such a line, so it repeats until no
+// face goes. A face that runs along a line out and back closes that line itself.
+export function withoutLooseFaces(shape, faceIds) {
   const kept = new Set(faceIds);
   let removedOne = true;
   while (removedOne) {

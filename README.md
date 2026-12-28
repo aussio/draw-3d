@@ -45,7 +45,7 @@ Click a section title in the panel, such as Snapping or Clean up, to hide or sho
 ### Shape
 
 - Show faces (L): fill in the faces that lines close off.
-- Box from 3 lines (B): draw three lines out of one corner, and the app draws the rest of the box.
+- Box from 3 lines (B): draw three lines out of one corner, and the app draws the rest of the box. The corner can also be on a side or a corner of a solid. Lines that already have a face do not count.
 
 ### Objects
 
