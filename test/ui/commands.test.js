@@ -1,9 +1,9 @@
-// The command table: every button and key as plain data, and the panel's
-// place for every setting.
+// The command table: every button and key as plain data, and the
+// menus' place for every setting.
 import { describe, expect, it } from 'vitest';
 import { SETTINGS, checkSettings, defaultSettings } from '../../src/core/settings.js';
 import { COMMANDS, command, findCommand, keyHint, keysOf, settingValueAfter } from '../../src/ui/commands.js';
-import { panelSettingNames } from '../../src/ui/panel.js';
+import { menuSettingNames } from '../../src/ui/menus.js';
 
 const press = (key, modifiers = {}) => ({ key, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, ...modifiers });
 
@@ -46,7 +46,7 @@ describe('command table', () => {
     expect(command('showOpenings').value).toBeUndefined();
     expect(defaultSettings().showOpenings).toBe(false);
     expect(settingValueAfter(command('showOpenings'), false)).toBe(true);
-    expect(panelSettingNames()).toContain('showOpenings');
+    expect(menuSettingNames()).toContain('showOpenings');
   });
 
   it('has Delete and Backspace for Delete, which never runs while the user types', () => {
@@ -59,7 +59,7 @@ describe('command table', () => {
 
   it('has J for Join, and no key for the other object rows', () => {
     expect(findCommand(press('j')).name).toBe('join');
-    expect(['separate', 'done', 'newObject', 'makeNewObject'].map((name) => command(name).key)).toEqual([null, null, null, null]);
+    expect(['separate', 'done', 'makeNewObject'].map((name) => command(name).key)).toEqual([null, null, null]);
   });
 
     it('cannot be changed', () => {
@@ -127,7 +127,7 @@ describe('keyHint', () => {
 
 describe('panel', () => {
   it('has a place for every setting', () => {
-    const shown = panelSettingNames().sort();
+    const shown = menuSettingNames().sort();
     expect(shown).toEqual(SETTINGS.map((setting) => setting.name).sort());
   });
 });

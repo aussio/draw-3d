@@ -1,4 +1,4 @@
-// The object actions: Done and New object, Join, Separate, Clean up, Delete
+// The object actions: Done, Join, Separate, Clean up, Delete
 // and Make new object. Each edit is one undo step, and the selection follows its
 // items to their new ids.
 import { describe, expect, it } from 'vitest';
@@ -88,18 +88,15 @@ function drawLooseLine({ document, session }) {
   return drawn;
 }
 
-describe('Done and New object', () => {
-  it('both close the open object', () => {
+describe('Done', () => {
+  it('closes the open object', () => {
     const { session, actions } = setUp();
     session.setOpenObject(BOX_OBJECT);
     expect(actions.done()).toBe('Done with Box. The next line starts a new object, unless it starts or ends on a point of an object.');
     expect(session.openObjectId).toBeNull();
-    session.setOpenObject(BOX_OBJECT);
-    expect(actions.newObject()).toBe('The next line starts a new object, unless it starts or ends on a point of an object.');
-    expect(session.openObjectId).toBeNull();
   });
 
-  it('Done says so when nothing is open', () => {
+  it('says so when nothing is open', () => {
     expect(setUp().actions.done()).toEqual(errorText('No object is open.'));
   });
 });
@@ -380,5 +377,37 @@ describe('Clean up on the thin walls scene', () => {
     const { session, actions } = setUp({ file: THIN_WALLS_FILE });
     session.setOpenObject(THIN_WALLS_OBJECT);
     expect(actions.cleanUp()).toBe('Cleaned up empty cube: removed 4 faces.');
+  });
+});
+
+describe('targets', () => {
+  const tag = (objectId, kind, id) => ({ objectId, kind, id });
+
+  it('has nothing to work on with nothing selected or open', () => {
+    const { actions } = setUp();
+    expect(actions.targets()).toEqual({ selection: null, open: false, ready: new Set() });
+  });
+
+  it('counts a selection outside the open object by object', () => {
+    const { session, actions, secondBox } = setUp({ twoBoxes: true });
+    session.setSelection([tag(BOX_OBJECT, 'face', BOX_FRONT), tag(BOX_OBJECT, 'point', BOX_POINT)]);
+    expect(actions.targets()).toEqual({ selection: '1 object', open: false, ready: new Set(['separate']) });
+    session.setSelection([tag(BOX_OBJECT, 'face', BOX_FRONT), tag(secondBox, 'face', session.selection[0].id)]);
+    expect(actions.targets()).toEqual({ selection: '2 objects', open: false, ready: new Set(['join']) });
+  });
+
+  it('counts the items in the open object, or the object when all of it is selected', () => {
+    const { document, session, actions } = setUp();
+    session.setOpenObject(BOX_OBJECT);
+    expect(actions.targets()).toEqual({ selection: null, open: true, ready: new Set(['separate', 'cleanUp']) });
+    session.setSelection([tag(BOX_OBJECT, 'edge', BOX_LINE), tag(BOX_OBJECT, 'face', BOX_FRONT)]);
+    expect(actions.targets()).toEqual({ selection: '1 line and 1 face', open: true, ready: new Set(['separate', 'cleanUp', 'deleteSelection']) });
+    const shape = document.scene.shapeOfObject(BOX_OBJECT);
+    session.setSelection([
+      ...shape.points().map(({ id }) => tag(BOX_OBJECT, 'point', id)),
+      ...shape.edges().map(({ id }) => tag(BOX_OBJECT, 'edge', id)),
+      ...shape.faces().map(({ id }) => tag(BOX_OBJECT, 'face', id)),
+    ]);
+    expect(actions.targets().selection).toBe('1 object');
   });
 });

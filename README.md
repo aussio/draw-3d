@@ -17,9 +17,15 @@ npm run dev
 
 ## Controls
 
-On a computer that is not a Mac, use Ctrl in place of ⌘. Most buttons in the panel show their key next to the label, and each tooltip says what the button does.
+On a computer that is not a Mac, use Ctrl in place of ⌘. Most buttons show their key next to the label, and each tooltip says what the button does.
 
-Click a section title in the panel, such as Snapping or Clean up, to hide or show that section. You can also press Enter or Space on a title. The arrow on the title points right while the section is hidden and down while it shows. The keys still work for a hidden section. Your browser remembers which sections you hid.
+### Where things are
+
+- The tools and the gear are on the left. The smart menu beside them shows only what fits the tool that you use and what you selected. Select and Erase have no options, so the menu hides for them until something is selected or an object is open. Point at a tool to read what it does.
+- File, Undo and Redo are at the top left.
+- The camera angles, the Show menu and the help button (?) are at the top right.
+- Every key works at all times, also when its control is not on screen.
+- To close a menu, press Esc or click anywhere else.
 
 ### Tools
 
@@ -31,37 +37,49 @@ Click a section title in the panel, such as Snapping or Clean up, to hide or sho
 
 ### Line direction
 
+These show in the smart menu for Draw, Move and Cut.
+
 - Auto (A): the app picks X, Y or Z from the way you move the pen. When a hand-drawn line bends into a curve, its end follows the pen on the line's plane, and no longer slides along X, Y or Z.
 - X, Y and Z: lock lines to one direction. Press the key again to go back to Auto. A hand-drawn line still ends on that direction. Its wobble lies on the plane that holds the direction and is closest to the line's plane.
 - Free (F): lines go in any direction. A hand-drawn line stays on its plane. With Hand wobble at 0, a line stays on the flat X, Y or Z plane that faces you most.
-- Show drawing plane (N): while you draw, show a light grid on the plane of the line.
 
 ### Snapping
 
-- Snap to grid (G): the end of a line snaps to grid points.
+These show in the smart menu for Draw, Move and Cut.
+
+- Snap to grid (G): the end of a line snaps to grid points. Pick the space between the points from the list, or Off. The key turns it off and on, and keeps the space.
 - Snap to points (P): the end of a line snaps onto other points, or level with them.
 - Hold Shift while you draw to turn snapping off for that line.
 
-### Shape
+### Drawing
 
-- Show faces (L): fill in the faces that lines close off.
-- Show points (H): show a ball on each point. When it is off, selected points still show, and every tool still works on the hidden points.
-- Box from 3 lines (B): draw three lines out of one corner, and the app draws the rest of the box. The corner can also be on a side or a corner of a solid. Lines that already have a face do not count.
+- Hand wobble, for Draw and Cut: how much of the wobble from your hand a new line keeps. 0 draws straight lines.
+- Box from 3 lines (B), for Draw: draw three lines out of one corner, and the app draws the rest of the box. The corner can also be on a side or a corner of a solid. Lines that already have a face do not count.
 
 ### Objects
+
+Join, Separate and Delete show in the smart menu while something is selected or an object is open. A gray button needs something else first. Press it, and the status line says what.
 
 - Join (J): join the objects that hold the selection into one object. Points that touch become one point. A point that lands on the middle of a line from the other object splits that line. Faces that end up inside the joined solid go, in the same undo step. A face stays while removing it would leave a hole. To select two objects, tap one with Select, then hold Shift and tap the other.
 - Separate: split the open or selected object into one object for each piece that does not touch the rest.
 - Delete (Backspace or Delete): delete what is selected in the open object, in one undo step. A selected face goes on its own, and its lines stay, so you can remove a face that filled in by itself. Selected lines and points go the same way Erase removes them. The keys do nothing while you type in a text box.
-- Done and New object, in the bar of the open object: close the open object. After New object, a line that touches no object starts a new object. A line that starts or ends on an object goes into that object.
+- Done, in the bar of the open object: close the open object. After that, a line that touches no object starts a new object. A line that starts or ends on an object goes into that object.
 - Make new object: shows when the last line touches nothing else in its object, and moves that line into an object of its own.
 
 ### Clean up
 
+Clean up and its distance show in the smart menu while something is selected or an object is open. Clean up after cut is under the gear.
+
 - Clean up (K): tidy the open object in one undo step. Points closer than the Clean up distance become one point. A point in the middle of a straight line goes, and its two lines become one. Faces with no area and thin spikes go. A thin wall inside a closed solid goes too, when the solid stays closed without it. A point less than the Clean up distance plus half a millimeter from a line counts as on the line. Clean up never removes a line that you drew across a face, never joins two faces, and leaves curved lines curved. While the pointer is on the Clean up button or the slider, what Clean up would change shows in blue-green, and the status line says how many points and lines would go.
 - Clean up distance: how close two points must be for Clean up to make them one point. It starts at 1 mm, which tidies only what a cut leaves. Raise it, up to 50 mm, to join a corner where a few points piled up a little apart. When two points join, the older one stays where it is, so the faces next to it can tilt a little. Cut's own clean up does not use this slider.
-- Show openings (O): shows where a shape is not a closed solid. In a closed solid, every line has exactly 2 faces. A line with only 1 face is the edge of a hole, an opening, and shows in purple. A line with 3 or more faces has a wall inside the solid or faces on top of each other, and shows in green. Both colors show through walls, on every object, and update after each change, undo and redo. Lines with no face are plain drawn lines and do not show. While it is on, the status line says what it found, such as "2 openings (12 lines), no extra faces." It is off at first.
 - Clean up after cut: each cut tidies the piece it cut, in the same undo step. A new wall that lies flat against a face next to it joins that face, and the extra points and tiny faces that the cut leaves go. It is on at first.
+
+### Show menu
+
+- Show faces (L): fill in the faces that lines close off.
+- Show points (H): show a ball on each point. When it is off, selected points still show, and every tool still works on the hidden points.
+- Show openings (O): shows where a shape is not a closed solid. In a closed solid, every line has exactly 2 faces. A line with only 1 face is the edge of a hole, an opening, and shows in purple. A line with 3 or more faces has a wall inside the solid or faces on top of each other, and shows in green. Both colors show through walls, on every object, and update after each change, undo and redo. Lines with no face are plain drawn lines and do not show. While it is on, the status line says what it found, such as "2 openings (12 lines), no extra faces." It is off at first.
+- Show drawing plane (N): while you draw, show a light grid on the plane of the line.
 
 ### View
 
@@ -73,27 +91,36 @@ Click a section title in the panel, such as Snapping or Clean up, to hide or sho
 ### History
 
 - Undo (⌘Z) and Redo (⇧⌘Z).
-- Clear removes everything. Undo brings it back.
 - Esc stops the line or drag you are making, selects nothing, or closes the save frame.
 
 ### Files and the library
 
-- Save file (⇧⌘S) saves the shape, the cut lines, the panel settings and the camera view to a `.json` file.
+The File menu holds Save file, Open file, Save to library and Clear.
+
+- Clear removes everything. Undo brings it back.
+- Save file (⇧⌘S) saves the shape, the cut lines, the settings and the camera view to a `.json` file.
 - Open file (⌘O) opens a saved file in place of what is on screen. Undo brings your work back.
 - Drop a file anywhere on the window to add its objects to the scene.
 - Save to library (⌘S) shows a square frame for the picture. Set up the view, type a name, and press Enter to save, or Esc to cancel.
 - The library column on the right holds the saved shapes. You can search them by name and delete them. Tap a shape to add it to the scene as its own object.
 - To rename a shape, press the pencil button on its tile, type the new name, and press Enter or click somewhere else. Esc keeps the old name. A name cannot be empty, and two shapes may have the same name.
 
-### Panel settings
+### Settings
 
-The panel also has number settings: Grid size and Snap distance, Hand wobble, and the line detail settings Stroke tolerance, Most points per line, Line pieces and Face detail. Your browser remembers the panel settings, so a reload keeps them.
+The gear holds the settings that you choose once:
+
+- Smoothness: how smooth new hand-drawn lines and new bent faces look. Low, Medium and High each set the four sliders under Advanced. It says Custom when you set the sliders yourself.
+- Snap distance: how close the pen must get before a line snaps.
+- Clean up after cut: see Clean up.
+- Advanced: Stroke tolerance, Most points per line, Line pieces and Face detail.
+
+Your browser remembers the settings, so a reload keeps them.
 
 ## Architecture
 
-The code is in layers. A file imports only from layers below its own, and `test/layers.test.js` fails on an import that breaks this rule. At the top, `src/main.js` builds the app and connects the parts. Under it are the parts that the user touches: the panel, the view and the pointer input. The tools come next, and under them is the query layer, which says what is on screen. Then comes the app layer, which holds the document and the session. Under it are the rules of cutting, and under those is `modeling/`, which makes, changes and measures shapes for every tool. Then come the file format, the meshes and the browser stores. At the bottom, `doc/` holds the drawing as data and `core/` holds pure math.
+The code is in layers. A file imports only from layers below its own, and `test/layers.test.js` fails on an import that breaks this rule. At the top, `src/main.js` builds the app and connects the parts. Under it are the parts that the user touches: the menus, the view and the pointer input. The tools come next, and under them is the query layer, which says what is on screen. Then comes the app layer, which holds the document and the session. Under it are the rules of cutting, and under those is `modeling/`, which makes, changes and measures shapes for every tool. Then come the file format, the meshes and the browser stores. At the bottom, `doc/` holds the drawing as data and `core/` holds pure math.
 
-- [src/ui/](src/ui/README.md): the panel, the library column, the object bar, the status line and the tooltips.
+- [src/ui/](src/ui/README.md): the menus, the library column, the object bar, the status line and the tooltips.
 - [src/view/](src/view/README.md): everything Three.js draws.
 - [src/input/](src/input/README.md): turns pointer and key events into tool calls.
 - [src/tools/](src/tools/README.md): the tools, and what happens while the pen is down.

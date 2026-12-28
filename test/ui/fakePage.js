@@ -1,4 +1,4 @@
-// A small stand-in for the DOM document, with just what src/ui/panel.js
+// A small stand-in for the DOM document, with just what src/ui/menus.js
 // uses: elements with children, text, classes, attributes and events.
 
 export function fakePage() {
@@ -60,6 +60,7 @@ function fakeElement(tagName) {
       for (const listener of listeners.get(type) ?? []) listener(event);
       return event;
     },
+    contains: (other) => allElements(element).includes(other),
     focus() {
       element.focused = true;
     },

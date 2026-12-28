@@ -1,18 +1,19 @@
-// One shared tooltip for the panel. Any element with a data-tip attribute
-// shows its text while the mouse or pen hovers anywhere over it. The box sits
-// just to the right of the panel, level with the hovered row, so it never
-// covers the controls and the panel's scroll area does not cut it off.
+// One shared tooltip for the menus. Any element with a data-tip attribute
+// shows its text while the mouse or pen hovers anywhere over it. The box
+// around it with a data-tip-side attribute says where the text goes: 'beside'
+// that box, level with the hovered row, or 'below' it. So the text never
+// covers the controls, and a scrolling menu does not cut it off.
 
 // Wait this long, in milliseconds, before the first tooltip shows.
 const DELAY_MILLISECONDS = 300;
-// Pixels between the tooltip and the panel or the window edge.
+// Pixels between the tooltip and the menu or the window edge.
 const GAP = 8;
 
 // needs:
-//   panel  the panel element, whose rows carry data-tip
-//   page   the DOM document
-//   view   the window, for its height and timers
-export function createTooltips({ panel, page, view }) {
+//   element  the element that holds the menus, whose rows carry data-tip
+//   page     the DOM document
+//   view     the window, for its size and timers
+export function createTooltips({ element, page, view }) {
   const tip = page.createElement('div');
   tip.id = 'tip';
   tip.setAttribute('role', 'tooltip');
@@ -23,17 +24,22 @@ export function createTooltips({ panel, page, view }) {
   let timer = 0;
 
   function place() {
-    const panelBox = panel.getBoundingClientRect();
+    const box = current.closest('[data-tip-side]');
     const rowBox = current.getBoundingClientRect();
-    const height = tip.offsetHeight;
-    const top = Math.max(GAP, Math.min(rowBox.top + rowBox.height / 2 - height / 2, view.innerHeight - height - GAP));
-    tip.style.left = `${panelBox.right + GAP}px`;
-    tip.style.top = `${top}px`;
+    const spot = tipSpot({
+      side: box.dataset.tipSide,
+      menuBox: box.getBoundingClientRect(),
+      rowBox,
+      tip: { width: tip.offsetWidth, height: tip.offsetHeight },
+      window: { width: view.innerWidth, height: view.innerHeight },
+    });
+    tip.style.left = `${spot.left}px`;
+    tip.style.top = `${spot.top}px`;
   }
 
-  function show(element) {
-    current = element;
-    tip.textContent = element.dataset.tip;
+  function show(row) {
+    current = row;
+    tip.textContent = row.dataset.tip;
     place();
     tip.classList.add('show');
   }
@@ -47,14 +53,14 @@ export function createTooltips({ panel, page, view }) {
   function onOver(event) {
     // A finger has no hover.
     if (event.pointerType === 'touch') return;
-    const element = event.target.closest('[data-tip]');
-    if (!element || element === current) return;
+    const row = event.target.closest('[data-tip]');
+    if (!row || row === current) return;
     view.clearTimeout(timer);
     // Moving from one option to the next swaps the text at once.
-    if (tip.classList.contains('show')) show(element);
+    if (tip.classList.contains('show')) show(row);
     else {
-      current = element;
-      timer = view.setTimeout(() => show(element), DELAY_MILLISECONDS);
+      current = row;
+      timer = view.setTimeout(() => show(row), DELAY_MILLISECONDS);
     }
   }
 
@@ -63,13 +69,28 @@ export function createTooltips({ panel, page, view }) {
     const to = event.relatedTarget;
     // Still inside the same option.
     if (to && current.contains(to)) return;
-    const next = to && panel.contains(to) ? to.closest('[data-tip]') : null;
+    const next = to && element.contains(to) ? to.closest('[data-tip]') : null;
     if (!next) hide();
   }
 
-  panel.addEventListener('pointerover', onOver);
-  panel.addEventListener('pointerout', onOut);
-  panel.addEventListener('scroll', hide);
+  element.addEventListener('pointerover', onOver);
+  element.addEventListener('pointerout', onOut);
+  // A click can close the menu that the hovered control sits in.
+  element.addEventListener('click', hide);
+  // Scroll events do not bubble, so this listens on the way down.
+  element.addEventListener('scroll', hide, true);
 
   return { hide };
+}
+
+// Where the tooltip goes, as { left, top } in window pixels. Beside means to
+// the right of the menu, or to its left when the window ends too soon.
+export function tipSpot({ side, menuBox, rowBox, tip, window }) {
+  const within = (start, size, end) => Math.max(GAP, Math.min(start, end - size - GAP));
+  if (side === 'below') return { left: within(rowBox.left, tip.width, window.width), top: menuBox.bottom + GAP };
+  const fitsRight = menuBox.right + GAP + tip.width + GAP <= window.width;
+  return {
+    left: fitsRight ? menuBox.right + GAP : Math.max(GAP, menuBox.left - GAP - tip.width),
+    top: within(rowBox.top + rowBox.height / 2 - tip.height / 2, tip.height, window.height),
+  };
 }

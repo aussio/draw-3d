@@ -32,8 +32,8 @@ import { createOpeningsView } from './view/openingsView.js';
 import { createPointer, isTextField } from './input/pointer.js';
 import { command, findCommand, settingValueAfter } from './ui/commands.js';
 import { createLibraryPanel, createTileList } from './ui/libraryPanel.js';
+import { createMenus } from './ui/menus.js';
 import { createObjectBar } from './ui/objectBar.js';
-import { createPanel } from './ui/panel.js';
 import { createPreviewWatch } from './ui/previewWatch.js';
 import { createStatus, openingsText, sceneCounts } from './ui/status.js';
 import { createTooltips } from './ui/tooltips.js';
@@ -43,8 +43,6 @@ import { createDebug } from './debug.js';
 const ORBIT_CURSOR = 'grab';
 // Where the saved preferences keep whether the library column is open.
 const LIBRARY_PREFS_KEY = 'lineCube.library';
-// Where the saved preferences keep which panel sections are closed.
-const PANEL_SECTIONS_PREFS_KEY = 'lineCube.panelSections';
 
 // The tool while the library save frame is up: the pen draws nothing and
 // leaves no marks, and a plain drag turns the view instead.
@@ -139,26 +137,27 @@ function updateOrbit() {
 
 pointer = createPointer({ element: stage.canvas, view, currentTool, session, orbit: { setOrbitEnabled: updateOrbit } });
 
-// --- the panel, the status line and the tooltips --------------------------------
+// --- the menus, the status line and the tooltips --------------------------------
 
 const status = createStatus({
   barElement: page.getElementById('status'),
   textElement: page.getElementById('statusText'),
   countsElement: page.getElementById('counts'),
 });
-const panelElement = page.getElementById('panel');
-const panel = createPanel({
-  element: panelElement,
+const menusElement = page.getElementById('menus');
+const menus = createMenus({
+  element: menusElement,
   page,
+  view,
   session,
+  targets: objectActions.targets,
   onCommand: run,
   onSetting: changeSetting,
-  prefs: createPrefs({ key: PANEL_SECTIONS_PREFS_KEY }),
 });
-createTooltips({ panel: panelElement, page, view });
+createTooltips({ element: menusElement, page, view });
 // While the pointer is over the Clean up button or the Clean up distance
 // slider, or the slider moves, the scene shows what Clean up would change.
-const previewWatch = createPreviewWatch({ panel: panelElement, view });
+const previewWatch = createPreviewWatch({ element: menusElement, view });
 const tileList = createTileList({ library, fileActions, document: doc, session });
 const libraryPanel = createLibraryPanel({
   page,
@@ -216,7 +215,6 @@ const ACTIONS = {
   // The object actions. Join, Separate, Clean up, Delete and Make new
   // object are edits, so the line or drag the pen is making stops first.
   done: () => status.showMessage(objectActions.done()),
-  newObject: () => status.showMessage(objectActions.newObject()),
   join: () => objectEdit(objectActions.join),
   separate: () => objectEdit(objectActions.separate),
   cleanUp: () => objectEdit(objectActions.cleanUp),
@@ -284,6 +282,7 @@ function updateOpenings() {
 doc.onChanged(() => {
   sceneView.rebuild();
   cutPreview.rebuild();
+  menus.sync();
   objectBar.sync();
   status.setCounts(sceneCounts(doc.scene, doc.cuts()));
   updateOpenings();
@@ -302,7 +301,7 @@ let shownFrame = session.saveFrame;
 let shownOpenObject = session.openObjectId;
 let shownOpenings = session.settings.showOpenings;
 session.onChanged(() => {
-  panel.sync();
+  menus.sync();
   libraryPanel.sync();
   objectBar.sync();
   stage.setGridSize(session.settings.gridSize);
@@ -378,7 +377,7 @@ view.addEventListener('drop', async (dragEvent) => {
 
 // --- start-up -------------------------------------------------------------------
 
-panel.sync();
+menus.sync();
 objectBar.sync();
 sceneView.rebuild();
 cutPreview.rebuild();

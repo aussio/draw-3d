@@ -1,5 +1,5 @@
-// The command table: every button and key, as plain data. The panel builds
-// its buttons from it, the key handler finds rows by key, and the tooltips
+// The command table: every button and key, as plain data. The menus build
+// their buttons from it, the key handler finds rows by key, and the tooltips
 // show each row's text. main.js attaches the actions by name.
 //
 // A row: { name, label, key, tooltip, group }, `otherKeys` and
@@ -9,7 +9,8 @@
 //            Ctrl elsewhere. null for a row with no key.
 //   otherKeys  more keys that run the same row, such as Delete next to
 //            Backspace.
-//   group    the panel section the button sits in, or null for a key only.
+//   group    where the button sits in the menus (see LAYOUT in ui/menus.js),
+//            or null for a row with no button of its own.
 //            The library panel builds the 'saveFrame' buttons, and the
 //            object bar builds the 'objectBar' and 'looseLine' buttons.
 //   whileTyping  true when the key still runs while the user types in a
@@ -127,7 +128,7 @@ export const COMMANDS = deepFreeze([
     name: 'showDrawingPlane',
     label: 'Show drawing plane',
     key: 'n',
-    group: 'lineDirection',
+    group: 'show',
     setting: 'showDrawingPlane',
     tooltip: 'While you draw, show a light grid on the flat plane the line is in, and a colored stripe along its direction.',
   },
@@ -137,10 +138,10 @@ export const COMMANDS = deepFreeze([
     name: 'snapToGrid',
     label: 'Snap to grid',
     key: 'g',
-    group: 'snapping',
+    group: null,
     setting: 'snapToGrid',
     tooltip:
-      'The end of a line snaps to grid points when the pen gets within the Snap distance. Hold Shift while you draw to turn snapping off for that line.',
+      'The end of a line snaps to grid points when the pen gets within the Snap distance. Pick the space between the points, or Off. Hold Shift while you draw to turn snapping off for that line.',
   },
   {
     name: 'snapToPoints',
@@ -156,7 +157,7 @@ export const COMMANDS = deepFreeze([
     name: 'showFaces',
     label: 'Show faces',
     key: 'l',
-    group: 'shape',
+    group: 'show',
     setting: 'showFaces',
     tooltip: 'Fill in the faces that lines close off. Turn it off to see only the lines.',
   },
@@ -164,7 +165,7 @@ export const COMMANDS = deepFreeze([
     name: 'showPoints',
     label: 'Show points',
     key: 'h',
-    group: 'shape',
+    group: 'show',
     setting: 'showPoints',
     tooltip: 'Show a ball on each point. Turn it off to hide them. Selected points still show, and every tool still works on hidden points.',
   },
@@ -172,7 +173,7 @@ export const COMMANDS = deepFreeze([
     name: 'boxFromThreeLines',
     label: 'Box from 3 lines',
     key: 'b',
-    group: 'shape',
+    group: 'drawing',
     setting: 'boxFromThreeLines',
     tooltip: 'Draw three lines out of one corner and the rest of the box finishes itself. The new lines copy the wobble of the three you drew.',
   },
@@ -206,13 +207,6 @@ export const COMMANDS = deepFreeze([
     label: 'Done',
     key: null,
     group: 'objectBar',
-    tooltip: 'Close the open object. Its points stop joining new lines.',
-  },
-  {
-    name: 'newObject',
-    label: 'New object',
-    key: null,
-    group: 'objectBar',
     tooltip: 'Close the open object. The next line you draw starts a new object, unless it starts or ends on a point of an object.',
   },
   {
@@ -237,7 +231,7 @@ export const COMMANDS = deepFreeze([
     name: 'cleanUpAfterCut',
     label: 'Clean up after cut',
     key: null,
-    group: 'cleanUp',
+    group: 'settings',
     setting: 'cleanUpAfterCut',
     tooltip:
       'Each cut tidies the piece it cut. A new wall that lies flat against a face next to it joins that face, and the extra points and tiny faces that the cut leaves behind go. Undo takes back the cut and the tidy up together.',
@@ -246,7 +240,7 @@ export const COMMANDS = deepFreeze([
     name: 'showOpenings',
     label: 'Show openings',
     key: 'o',
-    group: 'cleanUp',
+    group: 'show',
     setting: 'showOpenings',
     tooltip:
       'Show where a shape is not a closed solid. In a closed solid, every line has 2 faces. Lines with only 1 face are the edges of a hole and show in purple. Lines with 3 or more faces have a wall inside or faces on top of each other, and show in green. Both show through walls, on every object. The status line counts them.',
@@ -261,7 +255,6 @@ export const COMMANDS = deepFreeze([
   // --- history ---
   { name: 'undo', label: 'Undo', key: 'mod+z', group: 'history', tooltip: 'Take back the last change. Shortcut: ⌘Z.' },
   { name: 'redo', label: 'Redo', key: 'shift+mod+z', group: 'history', tooltip: 'Put back the change you took back. Shortcut: ⇧⌘Z.' },
-  { name: 'clear', label: 'Clear', key: null, group: 'history', tooltip: 'Remove everything. Undo brings it back.' },
 
   // --- files ---
   {
@@ -271,7 +264,7 @@ export const COMMANDS = deepFreeze([
     group: 'file',
     whileTyping: true,
     tooltip:
-      'Save everything to a file in your Downloads folder: the shape, the cut lines, the panel settings and the camera view. Send the file to someone so they see exactly what you see. Shortcut: ⇧⌘S.',
+      'Save everything to a file in your Downloads folder: the shape, the cut lines, the settings and the camera view. Send the file to someone so they see exactly what you see. Shortcut: ⇧⌘S.',
   },
   {
     name: 'openFile',
@@ -283,16 +276,18 @@ export const COMMANDS = deepFreeze([
       'Open a saved file. It replaces what is on screen, and Undo brings your work back. To add a file to what is on screen instead, drop it anywhere on the window. Shortcut: ⌘O.',
   },
 
-  // --- library ---
   {
     name: 'saveToLibrary',
     label: 'Save to library',
     key: 'mod+s',
-    group: 'library',
+    group: 'file',
     whileTyping: true,
     tooltip:
-      'Save the shape to the library on the right. A square frame shows the picture the library will use. Turn and zoom the view to set it up, type a name, and press Enter. Shortcut: ⌘S.',
+      'Save the shape to the library column. A square frame shows the picture the library will use. Turn and zoom the view to set it up, type a name, and press Enter. Shortcut: ⌘S.',
   },
+  { name: 'clear', label: 'Clear', key: null, group: 'file', tooltip: 'Remove everything. Undo brings it back.' },
+
+  // --- the save frame ---
   {
     name: 'saveTile',
     label: 'Save',

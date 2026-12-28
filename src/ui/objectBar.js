@@ -1,4 +1,4 @@
-// The object bar: "Drawing in: <object name>" with Done and New object while
+// The object bar: "Drawing in: <object name>" with Done while
 // an object is open, and the small "Make new object" button next to a new
 // line that touches nothing else in the open object. Both buttons come from
 // the command table and send their command name on.

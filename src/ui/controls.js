@@ -1,9 +1,9 @@
-// The panel on the left. It builds its sections from the command table and
-// the settings table, sends each click or change on by name, and shows the
-// current settings again after each change. A click on a section's title
-// hides or shows the section, and the panel remembers which ones are closed.
-import { CLEAN_UP_DISTANCE_MAX, CLEAN_UP_DISTANCE_MIN, SETTINGS } from '../core/settings.js';
-import { COMMANDS, keyHint } from './commands.js';
+// The controls inside the menus: a button or checkbox for a command, a
+// slider for a setting, and a list that sets a few settings at once. Each
+// one sends its change on by name and shows the current settings again on
+// `sync()`.
+import { CLEAN_UP_DISTANCE_MAX, CLEAN_UP_DISTANCE_MIN, SETTINGS, defaultSettings } from '../core/settings.js';
+import { command, keyHint } from './commands.js';
 
 // Hand wobble and stroke tolerance show as percentages.
 const PERCENT = 100;
@@ -21,10 +21,8 @@ const CLEAN_UP_DISTANCE_BANDS = Object.freeze([
   { upTo: CLEAN_UP_DISTANCE_MAX * MILLIMETERS_PER_METER, step: 2 },
 ]);
 
-// Each setting that is not a command button: its label, tooltip and the
-// look of its control. A slider moves in `step` and shows `format(value)`.
-const SETTING_CONTROLS = Object.freeze({
-  gridSize: { label: 'Grid size', tooltip: 'The space between grid points.' },
+// Each setting with a slider: its label, its tooltip and its look. A slider moves in `step` and shows `format(value)`.
+const SLIDERS = Object.freeze({
   snapDistance: {
     label: 'Snap distance',
     step: 1,
@@ -75,37 +73,37 @@ const SETTING_CONTROLS = Object.freeze({
   },
 });
 
-// The sections from top to bottom. Each item is a command group (its
-// buttons in one row), a command, or a setting.
-const LAYOUT = Object.freeze([
-  { title: 'Tool', items: [{ group: 'tool' }] },
-  { title: 'Line direction', items: [{ group: 'lineDirection', exceptSettings: ['showDrawingPlane'] }, { command: 'showDrawingPlane' }] },
-  { title: 'Snapping', items: [{ command: 'snapToGrid' }, { setting: 'gridSize', indent: true }, { command: 'snapToPoints' }, { setting: 'snapDistance' }] },
-  { title: 'Shape', items: [{ command: 'showFaces' }, { command: 'showPoints' }, { command: 'boxFromThreeLines' }, { setting: 'handWobble' }] },
-  { title: 'Objects', items: [{ group: 'objects' }] },
-  {
-    title: 'Clean up',
-    items: [
-      { group: 'cleanUp', exceptSettings: ['cleanUpAfterCut', 'showOpenings'] },
-      { setting: 'cleanUpDistance' },
-      { command: 'showOpenings' },
-      { command: 'cleanUpAfterCut' },
+// The grid list and the G key change the same setting, so the list shows
+// that command's label, key and tooltip.
+const GRID_COMMAND = command('snapToGrid');
+const { strokeTolerance, maximumStrokePoints, strokeSegments, patchDetail } = defaultSettings();
+// What a list shows when the settings match none of its choices.
+const CUSTOM_LABEL = 'Custom';
+
+// Each list: its label, key, tooltip and choices. A choice sets all of its
+// `values`, and it shows as chosen when the settings hold all of them.
+const LISTS = Object.freeze({
+  grid: {
+    label: GRID_COMMAND.label,
+    key: keyHint(GRID_COMMAND),
+    tooltip: GRID_COMMAND.tooltip,
+    choices: [
+      { label: 'Off', values: { snapToGrid: false } },
+      ...SETTINGS.find((setting) => setting.name === 'gridSize').choices.map((gridSize) => ({ label: String(gridSize), values: { snapToGrid: true, gridSize } })),
     ],
   },
-  { title: 'Line detail', items: [{ setting: 'strokeTolerance' }, { setting: 'maximumStrokePoints' }, { setting: 'strokeSegments' }, { setting: 'patchDetail' }] },
-  { title: 'View', items: [{ group: 'view' }] },
-  { row: 'history' },
-  { row: 'file' },
-  { row: 'library' },
-]);
-
-// The start of the id of each section's contents, which its title button
-// names in aria-controls. The section's place in LAYOUT follows it.
-const SECTION_ID_PREFIX = 'panel-section-';
-// The keys that open or close a section from its focused title. The app's
-// own keys never see them there: Enter saves a library tile and Space turns
-// the view.
-const TOGGLE_KEYS = Object.freeze(['Enter', ' ']);
+  smoothness: {
+    label: 'Smoothness',
+    key: null,
+    tooltip:
+      'How smooth new hand-drawn lines and new bent faces look. High uses more small pieces, so large drawings can get slower. Shapes you already drew stay as they are. Custom means that you set the sliders under Advanced yourself.',
+    choices: [
+      { label: 'Low', values: { strokeTolerance: 0.01, maximumStrokePoints: 32, strokeSegments: 8, patchDetail: 8 } },
+      { label: 'Medium', values: { strokeTolerance, maximumStrokePoints, strokeSegments, patchDetail } },
+      { label: 'High', values: { strokeTolerance: 0.002, maximumStrokePoints: 128, strokeSegments: 32, patchDetail: 32 } },
+    ],
+  },
+});
 
 // Buttons for these line directions carry the axis color.
 const AXIS_CLASSES = Object.freeze({ x: 'ax-x', y: 'ax-y', z: 'ax-z' });
@@ -113,19 +111,13 @@ const AXIS_CLASSES = Object.freeze({ x: 'ax-x', y: 'ax-y', z: 'ax-z' });
 const SETTING_BY_NAME = new Map(SETTINGS.map((setting) => [setting.name, setting]));
 
 // needs:
-//   element    the empty panel element
 //   page       the DOM document, to make elements
 //   session    from app/session.js, for the current settings
 //   onCommand  called with a command name when a button is pressed
 //   onSetting  called with (name, value) when a control changes a setting
-//   prefs      { load(), save(values) } from storage/prefs.js, for the
-//              titles of the closed sections. Without it, every section
-//              starts open and nothing is kept.
-export function createPanel({ element, page, session, onCommand, onSetting, prefs = null }) {
+export function createControls({ page, session, onCommand, onSetting }) {
   // Every control, with a function that shows the current settings in it.
   const syncs = [];
-  // The titles of the closed sections.
-  const closed = closedSectionTitles(prefs?.load());
 
   function make(tag, className, text) {
     const made = page.createElement(tag);
@@ -175,45 +167,42 @@ export function createPanel({ element, page, session, onCommand, onSetting, pref
     return row.setting && row.value === undefined ? commandCheck(row) : commandButton(row);
   }
 
-  function groupRow(item, className) {
-    const holder = make('div', className);
-    const rows = COMMANDS.filter((row) => row.group === item.group && !(item.exceptSettings ?? []).includes(row.setting));
-    holder.append(...rows.map(commandButton));
-    return holder;
-  }
-
   // --- settings ---------------------------------------------------------------
 
-  function settingControl(item) {
-    const setting = SETTING_BY_NAME.get(item.setting);
-    const look = SETTING_CONTROLS[item.setting];
-    if (!setting || !look) throw new Error(`the panel has no control for setting ${item.setting}`);
-    return setting.type === 'choice' ? choiceControl(setting, look, item) : sliderControl(setting, look);
-  }
-
-  function choiceControl(setting, look, item) {
-    const label = make('label', item.indent ? 'check indent' : 'check', `${look.label} `);
+  function listControl(name) {
+    const look = LISTS[name];
+    const label = make('label', 'check', `${look.label} `);
     label.dataset.tip = look.tooltip;
     const select = make('select');
-    select.name = setting.name;
-    select.dataset.setting = setting.name;
-    for (const choice of setting.choices) {
-      const option = make('option', '', String(choice));
-      option.value = String(choice);
-      select.append(option);
-    }
+    select.name = name;
+    select.dataset.list = name;
+    const options = [...look.choices.map((choice) => choice.label), CUSTOM_LABEL].map((text) => {
+      const option = make('option', '', text);
+      option.value = text;
+      return option;
+    });
+    const custom = options[options.length - 1];
+    custom.disabled = true;
+    select.append(...options);
     select.addEventListener('change', () => {
-      onSetting(setting.name, setting.choices.find((choice) => String(choice) === select.value));
+      const { values } = look.choices.find((choice) => choice.label === select.value);
+      for (const [setting, value] of Object.entries(values)) onSetting(setting, value);
       select.blur();
     });
     label.append(select);
+    if (look.key) label.append(' ', make('kbd', '', look.key));
     syncs.push((settings) => {
-      select.value = String(settings[setting.name]);
+      const current = look.choices.find(({ values }) => Object.entries(values).every(([setting, value]) => settings[setting] === value));
+      custom.hidden = current !== undefined;
+      select.value = current?.label ?? CUSTOM_LABEL;
     });
     return label;
   }
 
-  function sliderControl(setting, look) {
+  function sliderControl(name) {
+    const setting = SETTING_BY_NAME.get(name);
+    const look = SLIDERS[name];
+    if (!setting || !look) throw new Error(`the menus have no slider for setting ${name}`);
     const label = make('label', 'slider', `${look.label} `);
     label.dataset.tip = look.tooltip;
     if (look.preview) label.dataset.preview = look.preview;
@@ -235,81 +224,17 @@ export function createPanel({ element, page, session, onCommand, onSetting, pref
     return label;
   }
 
-  // --- sections ---------------------------------------------------------------
-
-  function sectionItem(item) {
-    if (item.group) return groupRow(item, 'seg');
-    if (item.command) return commandControl(COMMANDS.find((row) => row.name === item.command));
-    return settingControl(item);
-  }
-
-  function section(entry, index) {
-    if (entry.row) {
-      const holder = make('section', 'row');
-      holder.append(...COMMANDS.filter((row) => row.group === entry.row).map(commandButton));
-      return holder;
-    }
-    const holder = make('section');
-    const title = make('button', 'label fold', entry.title);
-    title.type = 'button';
-    const body = make('div', 'fold-body');
-    body.id = `${SECTION_ID_PREFIX}${index}`;
-    title.setAttribute('aria-controls', body.id);
-    body.append(...entry.items.map(sectionItem));
-
-    function show(open) {
-      title.setAttribute('aria-expanded', String(open));
-      body.hidden = !open;
-    }
-    function flip() {
-      const open = closed.has(entry.title);
-      if (open) closed.delete(entry.title);
-      else closed.add(entry.title);
-      show(open);
-      prefs?.save({ closed: [...closed] });
-    }
-    title.addEventListener('click', (event) => {
-      flip();
-      // A mouse or pen click lets go of the focus, as the other buttons do.
-      // A click from the keyboard keeps it, so the user can press again.
-      if (event.detail > 0) title.blur();
-    });
-    title.addEventListener('keydown', (keyEvent) => {
-      if (!TOGGLE_KEYS.includes(keyEvent.key)) return;
-      keyEvent.preventDefault();
-      keyEvent.stopPropagation();
-      if (!keyEvent.repeat) flip();
-    });
-    show(!closed.has(entry.title));
-    holder.append(title, body);
-    return holder;
-  }
-
   // Shows the current settings in every control.
   function sync() {
-    const settings = session.settings;
-    for (const show of syncs) show(settings);
+    for (const show of syncs) show(session.settings);
   }
 
-  element.replaceChildren(make('h1', '', 'Line Cube'), ...LAYOUT.map(section));
-  sync();
-
-  return { sync };
+  return { make, commandButton, commandControl, listControl, sliderControl, sync };
 }
 
-// The titles of the closed sections from the saved preferences, as a set.
-// Saved values that are not a list leave every section open, and names that
-// are not a section title are dropped.
-export function closedSectionTitles(saved) {
-  const titles = saved?.closed;
-  if (!Array.isArray(titles)) return new Set();
-  const known = panelSectionTitles();
-  return new Set(titles.filter((title) => known.includes(title)));
-}
-
-// The section titles from top to bottom.
-export function panelSectionTitles() {
-  return LAYOUT.filter((entry) => entry.title).map((entry) => entry.title);
+// The settings that a list changes.
+export function listSettingNames(name) {
+  return [...new Set(LISTS[name].choices.flatMap((choice) => Object.keys(choice.values)))];
 }
 
 // How a slider's position maps to its setting's value. A plain slider's
@@ -343,11 +268,4 @@ function closestIndex(values, value) {
     if (Math.abs(candidate - value) < Math.abs(values[best] - value)) best = index;
   });
   return best;
-}
-
-// Every setting the panel shows, for the test that each setting has a place.
-export function panelSettingNames() {
-  const fromCommands = COMMANDS.filter((row) => row.setting && LAYOUT.some((entry) => entry.items?.some((item) => item.group === row.group || item.command === row.name)));
-  const fromControls = LAYOUT.flatMap((entry) => entry.items ?? []).filter((item) => item.setting).map((item) => item.setting);
-  return [...new Set([...fromCommands.map((row) => row.setting), ...fromControls])];
 }

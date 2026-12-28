@@ -5,7 +5,8 @@
 // step each, and the selection follows its points to their new ids. A
 // message that says the action did not happen is an error text, so the
 // status line flashes. The clean up preview shows what Clean up would
-// change at the current Clean up distance.
+// change at the current Clean up distance. targets() says what is selected
+// and which actions can run now, for the menus.
 import { errorText } from '../core/statusText.js';
 import { objectName } from '../doc/scene.js';
 import { cleanUp as cleanUpObject } from '../modeling/cleanUp.js';
@@ -27,6 +28,9 @@ const NO_LOOSE_LINE = errorText('There is no new line to move into its own objec
 const CLEAN_UP_NEEDS_OPEN = errorText('Open an object first, then clean it up.');
 const DELETE_NEEDS_OPEN = errorText('Open an object, then select the points, lines or faces to delete.');
 const DELETE_NEEDS_SELECTION = errorText('Select a point, line or face in the open object to delete it.');
+
+// The name that countsText uses for each kind of tag in a selection.
+const COUNT_OF_KIND = Object.freeze({ point: 'points', edge: 'lines', face: 'faces' });
 
 // needs:
 //   document  from app/document.js
@@ -62,13 +66,6 @@ export function createObjectActions({ document, session }) {
     const name = nameOf(objectId);
     session.setOpenObject(null);
     return `Done with ${name}. ${NEXT_LINE_NEW}`;
-  }
-
-  // "New object": closes the open object, so the next line that touches no
-  // object makes a new one.
-  function newObject() {
-    if (session.openObjectId !== null) session.setOpenObject(null);
-    return NEXT_LINE_NEW;
   }
 
   // --- Join ---------------------------------------------------------------------
@@ -136,7 +133,7 @@ export function createObjectActions({ document, session }) {
     const removed = document.edit(CLEAN_UP_LABEL, (scene) => cleanUpObject(scene, { objectId, weldDistance }));
     if (!removed) return failedEdit();
     if (!removed.changed) return `${name} is already clean, so nothing changed.`;
-    const text = removedText(removed);
+    const text = countsText(removed);
     return text ? `Cleaned up ${name}: removed ${text}.` : `Cleaned up ${name}.`;
   }
 
@@ -158,7 +155,7 @@ export function createObjectActions({ document, session }) {
       return true;
     });
     if (!deleted) return failedEdit();
-    return `Deleted ${removedText({ points: ids.pointIds.length, lines: ids.edgeIds.length, faces: ids.faceIds.length })} from ${name}.`;
+    return `Deleted ${countsText({ points: ids.pointIds.length, lines: ids.edgeIds.length, faces: ids.faceIds.length })} from ${name}.`;
   }
 
   // What Clean up would change in the open object, from previewCleanUp in
@@ -192,7 +189,7 @@ export function createObjectActions({ document, session }) {
     const name = nameOf(preview.objectId);
     if (preview.error) return errorText(`Clean up would fail: ${preview.error}`);
     if (!preview.removed.changed) return `${name} is already clean at this distance.`;
-    const text = removedText(preview.removed);
+    const text = countsText(preview.removed);
     return text ? `Clean up would remove ${text} from ${name}.` : `Clean up would tidy ${name}.`;
   }
 
@@ -218,13 +215,48 @@ export function createObjectActions({ document, session }) {
     return `Moved the line into ${nameOf(newObjectId)}.`;
   }
 
-  return { openObject, done, newObject, join, separate: separatePieces, cleanUp, cleanUpPreview, cleanUpPreviewText, deleteSelection, makeNewObject };
+  // --- what the actions can work on ----------------------------------------------
+
+  // What is selected or open now, for the menus:
+  //   selection  what is selected, such as "2 objects" or "1 face", or null
+  //   open       true while an object is open
+  //   ready      the names of the actions that have what they need
+  function targets() {
+    const open = session.openObjectId !== null;
+    const ready = new Set();
+    if (joinOrder(selectedObjectIds()).length >= 2) ready.add('join');
+    if (!separateTarget().message) ready.add('separate');
+    if (open) ready.add('cleanUp');
+    if (session.selection.some((tag) => tag.objectId === session.openObjectId)) ready.add('deleteSelection');
+    return { selection: selectionText(), open, ready };
+  }
+
+  // Outside the open object a tap selects a whole piece, so there each
+  // object counts as one thing. In the open object each item counts, unless
+  // all of the object is selected.
+  function selectionText() {
+    const counts = { objects: 0, points: 0, lines: 0, faces: 0 };
+    for (const objectId of selectedObjectIds()) {
+      const tags = session.selection.filter((tag) => tag.objectId === objectId);
+      if (objectId !== session.openObjectId || tags.length === itemCount(objectId)) counts.objects += 1;
+      else for (const tag of tags) counts[COUNT_OF_KIND[tag.kind]] += 1;
+    }
+    return countsText(counts);
+  }
+
+  function itemCount(objectId) {
+    const shape = document.scene.shapeOfObject(objectId);
+    return shape.points().length + shape.edges().length + shape.faces().length;
+  }
+
+  return { targets, openObject, done, join, separate: separatePieces, cleanUp, cleanUpPreview, cleanUpPreviewText, deleteSelection, makeNewObject };
 }
 
 // "2 points, 3 lines and 1 face", leaving out the kinds with none, or null
-// when none of them went.
-function removedText({ points, lines, faces }) {
+// when there are none at all.
+function countsText({ objects = 0, points, lines, faces }) {
   const parts = [
+    [objects, 'object'],
     [points, 'point'],
     [lines, 'line'],
     [faces, 'face'],
