@@ -90,7 +90,7 @@ The panel also has number settings: Grid size and Snap distance, Hand wobble, an
 
 ## Architecture
 
-The code is in layers. A file imports only from layers below its own, and `test/layers.test.js` fails on an import that breaks this rule. At the top, `src/main.js` builds the app and connects the parts. Under it are the parts that the user touches: the panel, the view and the pointer input. The tools come next, and under them is the query layer, which says what is on screen. Then comes the app layer, which holds the document and the session. Under it is the cut math, and under that are the file format, the meshes and the browser stores. At the bottom, `doc/` holds the drawing as data and `core/` holds pure math.
+The code is in layers. A file imports only from layers below its own, and `test/layers.test.js` fails on an import that breaks this rule. At the top, `src/main.js` builds the app and connects the parts. Under it are the parts that the user touches: the panel, the view and the pointer input. The tools come next, and under them is the query layer, which says what is on screen. Then comes the app layer, which holds the document and the session. Under it are the rules of cutting, and under those is `modeling/`, which makes, changes and measures shapes for every tool. Then come the file format, the meshes and the browser stores. At the bottom, `doc/` holds the drawing as data and `core/` holds pure math.
 
 - [src/ui/](src/ui/README.md): the panel, the library column, the object bar, the status line and the tooltips.
 - [src/view/](src/view/README.md): everything Three.js draws.
@@ -98,11 +98,12 @@ The code is in layers. A file imports only from layers below its own, and `test/
 - [src/tools/](src/tools/README.md): the tools, and what happens while the pen is down.
 - [src/query/](src/query/README.md): what is on screen, what lies under the pen, and where a line end snaps.
 - [src/app/](src/app/README.md): the document with undo, the session, and the file and object actions.
-- [src/cut/](src/cut/README.md): the Cut tool's math.
+- [src/cut/](src/cut/README.md): the rules of cutting, such as which side goes.
+- [src/modeling/](src/modeling/README.md): makes, changes and measures shapes. Every edit is here.
 - [src/format/](src/format/README.md): reads, checks and writes scene files.
 - [src/mesh/](src/mesh/README.md): turns faces into triangles.
 - [src/storage/](src/storage/README.md): files, the library database and the saved preferences.
-- [src/doc/](src/doc/README.md): shapes, objects and every edit to them.
+- [src/doc/](src/doc/README.md): the shapes and objects as data.
 - [src/core/](src/core/README.md): shared tolerances, curves, flat geometry and the settings table.
 - [test/shapes/](test/shapes/README.md): the scene files that the tests use.
 - [test/browser/](test/browser/README.md): the check that runs in a real browser.

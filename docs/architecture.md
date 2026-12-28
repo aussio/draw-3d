@@ -63,22 +63,24 @@ query/        (picking and snapping)
    ↓
 app/          (document, session, file actions)
    ↓
-cut/          (cut plans and applying a cut)
+cut/          (the rules of cutting: what a cut takes)
+   ↓
+modeling/     (makes, changes and measures shapes)
    ↓
 format/   mesh/   storage/
    ↓
-doc/          (shapes, objects, edits)
+doc/          (shapes and objects as data)
    ↓
 core/         (numbers, curves, flat geometry, settings schema)
 ```
 
-`core/`, `doc/`, `format/`, `mesh/` and `cut/` never use the DOM or Three.js scene objects. Three.js math classes are allowed everywhere.
+`core/`, `doc/`, `format/`, `mesh/`, `modeling/` and `cut/` never use the DOM or Three.js scene objects. Three.js math classes are allowed everywhere.
 
 If a lower layer needs something that a higher layer owns, `main.js` passes it in as a plain object or function. Three things work this way:
 
 - The viewport, which `view/stage.js` fills in for picking, snapping and the tools.
 - The camera helper, with `setPreset`, `setOrbitEnabled` and `takePicture(square)` (a picture of the square on screen that the user lined up), for the panel buttons, input and the library.
-- The Manifold loader, for `cut/`, so tests in Node can load it.
+- The Manifold loader, for `cut/` and `modeling/`, so tests in Node can load it.
 
 ### core/: pure math and plain data
 
@@ -86,22 +88,19 @@ If a lower layer needs something that a higher layer owns, `main.js` passes it i
 - `curves.js`. One table entry per curve type (`line` and `path` now, exact arcs and circles maybe later). Every function takes the curve and the two end positions, and knows nothing about ids. Each entry starts with `pointAt(t)`, `sample(segments)`, `piece(t0, t1)`, `reversed`, `closestT(point)`, `fromWorldPoints(points, a, b)`, `check`, `round` and `closedAllowed`. A new function joins the table at the moment a real caller needs it, and not before. For a path, t is the fraction of the drawn length, from 0 at `a` to 1 at `b`. A path can be open, with `[along, side]` points, or closed, with `a` equal to `b` and `[x, y]` meter points along `u` and `n × u`. `sample` returns points with their t values, so a hit on the drawn line maps back to the curve. Next to the table, `curvePoints` gives the points of a line that is not in a shape, and `segmentsForNewLine` gives the number of pieces of a new line.
 - `strokeFit.js`. Turns world-space pen points into a path curve, open or closed. The tool projects the pen samples onto the drawing plane first, because that needs the camera. Path fit converts them to `[along, side]`, or to `[x, y]` meters for a closed loop, and drops repeats. Next it simplifies to a tolerance, a fraction of the line length. If the point count is over the maximum, it raises the tolerance until the count fits. Last, it rounds. Points may turn back and cross, so a rainbow or a figure 8 keeps its shape. There is no smoothing, so deliberate zigzags stay.
 - `planar.js`. `newellNormal`, `planeFrame`, `toFlat`, `fromFlat`, `signedArea`, `pointInLoops`, `segmentCrossings`, `closestOnSegment`, `triangulateFlat`, and the small math on positions: `distance`, `flatDistance`, `mix`, `sameSpot`, `positiveModulo`.
+- `paths.js`. Lines as lists of points: the distance to a line, the nearest spot on it, where lines cross, and the parts of a line inside an outline.
+- `flatAreas.js`. The areas that a drawing of flat lines closes off, and a spot inside each one.
 - `freeze.js`. `deepFreeze`, which stops any later change to a value and to everything inside it.
 - `statusText.js`. `errorText(text)`, a status line text that says the user's action did not happen or failed. The app, the tools and the panel return it, and the status line flashes orange for it. Every other status text is a plain string.
 - `settings.js`. The settings table: each setting has a name, default, type and range, plus one check function. The panel, the saved preferences and the file reader all read this table. New settings: stroke tolerance, maximum stroke points, stroke segments (default 16) and patch detail (default 16).
 
 ### doc/: the drawing as data
 
-The only code that changes a shape. It never reads settings. A value such as `segments` comes in as an argument.
+The shapes and the objects that place them. The edits in `modeling/` change a shape only through the functions of `shape.js`.
 
 - `shape.js`. Points, lines and faces of one shape. One id counter per shape covers all three, so a line id used by mistake as a point id fails loudly. Lookup maps (lines at each point, faces using each line) keep queries from scanning the whole shape. Queries: `edgesAt`, `edgesBetween` (a list), `facesUsingEdge`, `loopPoints`, `connectedPieces`. `connectedPieces` follows faces as well as lines, so a face joins its holes to its outline.
-- `linePath.js`. Where a line of a shape runs, as points: `linePoints` for one line, `entryPath` for one loop entry, `loopPath` for a whole loop. The mesh, the face rules and Cut read lines from here, so they agree.
+- `linePath.js`. Where a line of a shape runs, as points: `linePoints` for one line, `entryPath` for one loop entry, `loopPath` for a whole loop. All other code reads lines from here, so it agrees on their place.
 - `scene.js`. Objects and shapes, plus `toData()`, `fromData()` and `extract(objectIds)`, which give and take the plain data that the format writes. Each object has one shape and no parent for now. `scene.js` also owns world-to-object conversion. Edits take object-space input, and tools convert through this one helper.
-- `faceFinding.js`. Finds new faces around a new line, and splits a face by a line. It accepts loops of any length, checks that a line really runs across a face, and makes new faces on a closed shape point outward.
-- `edits.js`. Every edit as a function `(scene, args)`. An edit returns only what its caller needs, such as the id of a new line. The edits: draw line, erase, join points, move points, split line, box from three lines, insert scene data, join objects and separate. Insert scene data gives new ids to clashing ids, merges identical materials and applies a placement offset. Adding a library tile and dropping a file both use it. The erase merge checks that the two faces share a plane. Join welds points closer than the point join distance. Where a point of one object lands that close to the middle of another object's line, Join splits the line there, and the faces that use the line take the point.
-- `insideFaces.js`. Removes the faces that an edit closes inside a solid. Join and every drawn line that makes faces call it at the end of their edit, so the removal is part of the same undo step. It never removes a face that the edit made, never leaves a line with fewer than 2 faces, and removes nothing unless the faces around the removed ones make a closed solid. The full rule is in `src/doc/README.md`.
-- `cleanUp.js`. The clean up edit, `cleanUp(scene, { objectId, weldDistance, pointIds, onWeld })`, in a file of its own because `edits.js` is long. It welds points closer than the weld distance, joins two lines that run beside each other between the same two points (unless the joined line would have more faces than a solid's 2 and more than either line had), folds spikes, and removes spare points in the middle of a straight line. A point counts as on a line when it is closer than the weld distance plus half a millimeter, and never less than 1 mm. A face that ends up with no area goes. It never joins two faces and never joins a curved line. With `pointIds`, only those points and the lines and faces between them take part. Cut uses that for the piece it cut.
-- `cleanUpPreview.js`. `previewCleanUp` runs the real clean up on a copy of the scene and lists the points, lines and faces it would change, for the Clean up preview.
 
 ### format/, mesh/, storage/: services on the data
 
@@ -110,15 +109,28 @@ The only code that changes a shape. It never reads settings. A value such as `se
 - `mesh/meshCache.js`. Face triangles for each shape, kept while the shape version stays the same.
 - `storage/`. `fileIO.js` (download and file picker), `libraryDB.js` (IndexedDB) and `prefs.js` (localStorage, wrapped so a blocked store never stops start-up).
 
-### cut/: the Cut tool's math
+### modeling/: making, changing and measuring shapes
 
-Every cut line cuts as the user drew it, pushed straight through a closed piece. In a wall that is not part of a closed solid, it cuts only that wall. `src/cut/README.md` has the steps.
+Almost every tool builds or changes shapes, so that code has one home. Nothing in this folder knows which tool calls it. A rule about what one tool takes or keeps stays with that tool, which passes in plain values. The folder never reads settings. A value such as `segments` comes in as an argument.
 
-- `plan.js` finds the cut that the cut lines make on one piece. `surfaces.js` finds the flat surfaces that the lines lie on, `areas.js` the areas that they close off, and `sweep.js` pushes those areas through the piece.
-- `solid.js` turns a piece into a Manifold solid. Face fields carry through Manifold's face ids, and so do the walls that a drawn line makes.
-- `faces.js` turns the solid that stays back into faces and lines. `chainLines.js` picks each line, and `sheets.js` splits bent walls into parts that the screen can draw.
-- `wallCut.js` cuts one wall of an open or flat shape. It draws the cut lines with `drawLine` from `doc/` and finds the faces inside them.
-- `apply.js` writes the result into the shape. It rounds new points at creation and returns edits for `doc/`.
+- `faceFinding.js`. Finds new faces around a new line, and splits a face by a line. It accepts loops of any length, checks that a line really runs across a face, and makes new faces on a closed shape point outward.
+- `edits.js`. Every edit as a function `(scene, args)`. An edit returns only what its caller needs, such as the id of a new line. The edits: draw line, erase, join points, move points, split line, box from three lines, insert scene data, join objects and separate. Insert scene data gives new ids to clashing ids, merges identical materials and applies a placement offset. Adding a library tile and dropping a file both use it. The erase merge checks that the two faces share a plane. Join welds points closer than the point join distance. Where a point of one object lands that close to the middle of another object's line, Join splits the line there, and the faces that use the line take the point.
+- `insideFaces.js`. Removes the faces that an edit closes inside a solid. A join and every new line that makes faces call it at the end of their edit, so the removal is part of the same undo step. It never removes a face that the edit made, never leaves a line with fewer than 2 faces, and removes nothing unless the faces around the removed ones make a closed solid. The full rule is in `src/modeling/README.md`.
+- `cleanUp.js`. The clean up edit, `cleanUp(scene, { objectId, weldDistance, pointIds, onWeld })`, in a file of its own because `edits.js` is long. It welds points closer than the weld distance, joins two lines that run beside each other between the same two points (unless the joined line would have more faces than a solid's 2 and more than either line had), folds spikes, and removes spare points in the middle of a straight line. A point counts as on a line when it is closer than the weld distance plus half a millimeter, and never less than 1 mm. A face that ends up with no area goes. It never joins two faces and never joins a curved line. With `pointIds`, only those points and the lines and faces between them take part.
+- `cleanUpPreview.js`. `previewCleanUp` runs the real clean up on a copy of the scene and lists the points, lines and faces it would change.
+- `openings.js`. Finds the lines with 1 face and the lines with 3 or more faces. It holds the rule for a closed solid.
+- `solid.js` turns a piece into a Manifold solid, and `sweep.js` pushes a flat loop out into one. Face fields carry through Manifold's face ids, and so do the walls that a curved line makes.
+- `faces.js` turns a solid back into faces and lines. `chainLines.js` picks each line, `sheets.js` splits bent walls into parts that the screen can draw, and `writePiece.js` writes the result into the shape.
+- `wallLines.js` draws lines on a flat wall and says which faces they make.
+- `measure.js` says how much a face bends, where its plane is in the world, and how big a piece is.
+
+### cut/: the rules of cutting
+
+Every cut line cuts as the user drew it, pushed straight through a closed piece. In a wall that is not part of a closed solid, it cuts only that wall. The folder holds only the choices of a cut, and calls `modeling/` to build the result. `src/cut/README.md` has the steps.
+
+- `plan.js` finds the cut that the cut lines make on one piece. `surfaces.js` finds the flat surfaces that the lines lie on, `areas.js` chooses which of the areas that they close off go, and `cutter.js` says how far the cutter reaches and which side of a line it keeps.
+- `wallCut.js` cuts one wall of an open or flat shape. It draws the cut lines on the wall and picks the faces that go.
+- `apply.js` gives the edit that puts the result into the shape and removes the cut lines that it used.
 - `cutPlans.js` keeps the plan and the removed-piece triangles for each piece. It reuses a plan while the cut lines near the piece, the "Line pieces" setting and the version of the shape stay the same. The Cut tool, picking, the preview drawing and the status line all read the same plans. The first answer waits for Manifold to load.
 
 ### app/: the document and the session
@@ -144,7 +156,7 @@ Every cut line cuts as the user drew it, pushed straight through a closed piece.
 - `query/viewport.js`. The viewport object: `toScreen`, `rayAt` (a ray from a screen point), `pixelSizeAt` (the size of one pixel at a depth), `viewDirectionAt(point)` and `lookDirection()`, the one direction the camera looks along. Picking, snapping and the tools get the camera only through it.
 - `query/picking.js`. Hit tests against the scene data and the mesh cache, not the render meshes. Hidden faces then still work for Cut and Select. Every hit is a `{ objectId, kind, id }` tag.
 - `query/snapping.js`. Snaps in world space across all objects. The start and the end of a line follow one set of rules. Snapping to a line uses the drawn curve, not the straight line. Each call takes one options object, such as `{ exclude, extraPoints, lines, onPlane }`. With `onPlane`, only points and lines on that plane pull. The snapping code never knows which tool called it.
-- `tools/`. `drawTool`, `selectTool`, `moveTool`, `eraseTool` and `cutTool`, each following the tool interface below. `lineDrag.js` is "a fixed start and a snapped end" with axis lock and the drawing plane. `lineDrawing.js` builds on it and owns how a line is drawn: the start, the plane, the snapping, the closing, the curve and the feedback. Draw and Cut both use it, so they differ only in where a line can start in empty space and in what a finished line becomes. Move uses `lineDrag.js` on its own. With a face chosen, the line starts and stays on that face's plane from `facePlanes.js`. `workObject.js` holds the one rule for which object a press works on. A press that starts on a point, line or face of an object works on that object. Else it works on the open object, else on the object under the line's end, else on a new object. Draw and Move use the rule and open that object. The format's open object rules in [format-v4.md](format-v4.md) cover the rest.
+- `tools/`. `drawTool`, `selectTool`, `moveTool`, `eraseTool` and `cutTool`, each following the tool interface below. `lineDrag.js` is "a fixed start and a snapped end" with axis lock and the drawing plane. `lineDrawing.js` builds on it and owns how a line is drawn: the start, the plane, the snapping, the closing, the curve and the feedback. Draw and Cut both use it, so they differ only in where a line can start in empty space and in what a finished line becomes. Move uses `lineDrag.js` on its own. With a face chosen, the line starts and stays on that face's plane. `workObject.js` holds the one rule for which object a press works on. A press that starts on a point, line or face of an object works on that object. Else it works on the open object, else on the object under the line's end, else on a new object. Draw and Move use the rule and open that object. The format's open object rules in [format-v4.md](format-v4.md) cover the rest.
 - `input/pointer.js`. Pointer events to tool calls. It decides between drawing, panning and orbiting, and reads the pointer type for later pen and touch rules. It keeps the last pointer event. If the modifier keys, the settings or the camera change, it calls the tool's `move` again with that event. A drag then follows the change.
 - `view/`. `stage.js` holds the renderer, camera, controls and resize, and fills in the viewport. `palette.js` holds every color, read from CSS variables. `sceneView.js` turns the scene into Three.js objects. `overlay.js` draws the active tool's feedback. `cutPreview.js` draws the cut plans. `cleanUpPreview.js` draws what Clean up would change. `drawPlaneMaterial.js` is the drawing plane's look.
 - `ui/`. `commands.js`, `panel.js`, `status.js`, `tooltips.js`, `previewWatch.js`, `libraryPanel.js` and `objectBar.js`. `commands.js` is a table of plain data: each command has a name, a key and a tooltip. `main.js` attaches the actions by name. Keys, buttons and tooltips all read the table.
@@ -181,11 +193,13 @@ A tool is a plain object made by `createXTool(context)`. The context holds the d
 | A setting | One entry in `core/settings.js`. The panel, the preferences and the file read that table. |
 | A file field | One row in the field table in `format/sceneFormat.js`. Edits that make that item set the field. |
 | A curve type | One entry in `core/curves.js`. |
-| An edit | One function in `doc/edits.js`. A tool calls it through `doc.edit` or `doc.update`. A large edit, such as clean up, gets a file of its own in `doc/`. |
+| An edit | One function in `modeling/edits.js`. A tool calls it through `doc.edit` or `doc.update`. A large edit, such as clean up, gets a file of its own in `modeling/`. |
+| Code that makes, changes or measures a shape | A function in `modeling/`, with plain named inputs, also when only one tool needs it now. |
+| A rule about what one tool takes or keeps | That tool's own code: its file in `tools/`, or `cut/` for Cut. |
 | A command or key | One row in `ui/commands.js`, with its action attached in `main.js`. |
 | A color | One CSS variable, read in `view/palette.js`. |
 | A shared tolerance | `core/tolerances.js`. |
-| Small math on positions | `core/planar.js`. |
+| Small math on positions | `core/planar.js`. For lines as lists of points, `core/paths.js`. For flat areas, `core/flatAreas.js`. |
 | A piece of state | Ask the two questions in "Three kinds of state". |
 
 ## How the code reads
