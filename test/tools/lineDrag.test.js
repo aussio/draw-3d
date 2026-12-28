@@ -12,11 +12,11 @@ const DIAGONAL = [0.6, 0.7, 0.8];
 const CLOSE = 6;
 const TAP_PIXELS = 3;
 
-function dragFrom(startPosition, fileName = null) {
+function dragFrom(startPosition, fileName = null, curvePlane = null) {
   const parts = queryParts(fileName, CAMERA, ORIGIN);
   const downAt = parts.viewport.toScreen(startPosition);
   const start = { position: startPosition, snap: null, point: null };
-  return { ...parts, drag: createLineDrag({ viewport: parts.viewport, snapping: parts.snapping, start, downAt }) };
+  return { ...parts, drag: createLineDrag({ viewport: parts.viewport, snapping: parts.snapping, start, downAt, curvePlane }) };
 }
 
 function moveTo(parts, worldPosition, settingChanges = {}, keys = {}) {
@@ -82,5 +82,73 @@ describe('line drag: axis lock', () => {
     const [x, y] = parts.viewport.toScreen(ORIGIN);
     parts.drag.move(toolEvent({ screen: [x + TAP_PIXELS, y], pressed: true, settings: settingsWith() }));
     expect(parts.drag.end).toBeNull();
+  });
+});
+
+// A curve plane through the origin, square to a slanted view.
+const SLANTED_PLANE = Object.freeze({ origin: ORIGIN, normal: Object.freeze([0.6, 0.48, 0.64]) });
+const HAND = { handWobble: 1 };
+// Screen pixels: a short bow off the line, and a wide one.
+const SMALL_BOW = 4;
+const WIDE_BOW = 60;
+
+// Moves the pen from the start to the screen spot of `to` through a spot
+// that bows `bow` pixels off the straight screen line.
+function bowTo(parts, to, bow, settingChanges) {
+  const from = parts.viewport.toScreen(ORIGIN);
+  const target = parts.viewport.toScreen(to);
+  const middle = [(from[0] + target[0]) / 2, (from[1] + target[1]) / 2 - bow];
+  const settings = settingsWith({ snapToGrid: false, ...settingChanges });
+  for (const screen of [middle, target]) parts.drag.move(toolEvent({ screen, pressed: true, settings }));
+  return parts.drag.end;
+}
+
+function offPlane(position, plane) {
+  return position.reduce((sum, value, axis) => sum + (value - plane.origin[axis]) * plane.normal[axis], 0) / Math.hypot(...plane.normal);
+}
+
+describe('line drag: the curve plane', () => {
+  it('keeps the axis guess in auto direction while the pen path is about straight', () => {
+    const parts = dragFrom(ORIGIN, null, SLANTED_PLANE);
+    expect(bowTo(parts, [1, 0, 0], SMALL_BOW, HAND).axis).toBe('x');
+  });
+
+  it('lets the end follow the pen on the curve plane once the pen path bends', () => {
+    const parts = dragFrom(ORIGIN, null, SLANTED_PLANE);
+    const end = bowTo(parts, [1, 0, 0], WIDE_BOW, HAND);
+    expect(end.axis).toBeNull();
+    expect(offPlane(end.position, SLANTED_PLANE)).toBeCloseTo(0, CLOSE);
+  });
+
+  it('stays a curve for the rest of the drag once it has bent', () => {
+    const parts = dragFrom(ORIGIN, null, SLANTED_PLANE);
+    bowTo(parts, [1, 0, 0], WIDE_BOW, HAND);
+    // A long straight run after the bend no longer brings the axis back.
+    expect(moveTo(parts, [4, 0, 0], HAND).axis).toBeNull();
+  });
+
+  it('keeps a locked axis on a curve', () => {
+    const parts = dragFrom(ORIGIN, null, SLANTED_PLANE);
+    expect(bowTo(parts, [1, 0, 0], WIDE_BOW, { ...HAND, lineDirection: 'x' }).axis).toBe('x');
+  });
+
+  it('uses the old drawing planes while hand wobble is 0', () => {
+    const parts = dragFrom(ORIGIN, null, SLANTED_PLANE);
+    const end = bowTo(parts, [1, 0, 0], WIDE_BOW, { handWobble: 0 });
+    expect(end.axis).toBe('x');
+    expect(parts.drag.plane().normal).not.toEqual(SLANTED_PLANE.normal);
+  });
+
+  it('shows the curve plane from the press, before the line has an end', () => {
+    const parts = dragFrom(ORIGIN, null, SLANTED_PLANE);
+    const plane = parts.drag.plane();
+    expect(plane.start).toEqual(ORIGIN);
+    expect(plane.end).toEqual(ORIGIN);
+    const length = Math.hypot(...SLANTED_PLANE.normal);
+    plane.normal.forEach((value, axis) => expect(value).toBeCloseTo(SLANTED_PLANE.normal[axis] / length, CLOSE));
+  });
+
+  it('shows no plane before the end for a line with no curve plane', () => {
+    expect(dragFrom(ORIGIN).drag.plane()).toBeNull();
   });
 });

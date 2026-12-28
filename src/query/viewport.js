@@ -76,6 +76,13 @@ export function createViewport() {
     return fromDevice(device.x, device.y, FAR_DEPTH).sub(near).normalize().toArray();
   }
 
+  // The unit direction the camera looks along: the ray through the middle
+  // of the screen. It is the same for every position.
+  function lookDirection() {
+    const near = fromDevice(0, 0, NEAR_DEPTH);
+    return fromDevice(0, 0, FAR_DEPTH).sub(near).normalize().toArray();
+  }
+
   return {
     get size() {
       return { width, height };
@@ -85,6 +92,7 @@ export function createViewport() {
     rayAt,
     pixelSizeAt,
     viewDirectionAt,
+    lookDirection,
   };
 }
 

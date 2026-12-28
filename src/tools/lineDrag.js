@@ -2,7 +2,8 @@
 // drawing plane the end moves along, keeps the pen path for a drawn line, and
 // gives the data the drawing plane needs. Draw, Cut and Move use it, each
 // with its own snapping options. On a chosen face the end stays on the
-// face's plane.
+// face's plane. A hand-drawn line in Draw gets its plane at pen-down, and
+// keeps it whether it ends open or closed.
 import { Vector3 } from 'three';
 import { planeFrame } from '../core/planar.js';
 import { PARALLEL_SINE, POINT_JOIN_DISTANCE } from '../core/tolerances.js';
@@ -19,6 +20,15 @@ const AXIS_STICKINESS = 0.08;
 const AXIS_PROBE_PIXELS = 50;
 // A drawn line needs the press, at least one pen spot between and the last spot.
 const STROKE_SAMPLE_MINIMUM = 3;
+// A hand-drawn line counts as a curve once its pen path strays from the
+// straight screen line between its first and last spots by this share of
+// that line's length. A quarter circle strays about 0.2, so a bend of about
+// 70 degrees or more is a curve. A shaky straight line strays far less, so
+// box drawing keeps its axes.
+const CURVE_BEND_SHARE = 0.15;
+// ... and by at least this many screen pixels, so a short shaky start does
+// not count as a curve.
+const CURVE_BEND_PIXELS = 12;
 
 export const AXES = Object.freeze({
   x: Object.freeze([1, 0, 0]),
@@ -44,13 +54,26 @@ const AUTO_AXES_MINIMUM = 2;
 //   canClose  the end may snap back onto the start, which closes the line,
 //             such as a drawn circle. Only a hand-drawn line can close, so
 //             it never happens while hand wobble is 0.
-export function createLineDrag({ viewport, snapping, start, downAt, options = {}, facePlane = null, canClose = false }) {
+//   curvePlane the plane { origin, normal } that a hand-drawn line lies on,
+//             picked at pen-down, or null. It holds the start. While hand
+//             wobble is above 0, the plane shows from the press. Once the
+//             pen path bends into a curve, the end follows the pen on this
+//             plane, unless a locked axis keeps it on that axis. A loop
+//             lies on it, and an open line lies on the plane that holds both
+//             ends and turns least away from it.
+export function createLineDrag({ viewport, snapping, start, downAt, options = {}, facePlane = null, canClose = false, curvePlane = null }) {
   const axisNames = facePlane ? axesOnPlane(facePlane.normal) : AXIS_NAMES;
   const faceDrawingPlane = facePlane && drawingPlaneOnFace(facePlane, axisNames);
+  const curveNormal = curvePlane && new Vector3(...curvePlane.normal).normalize();
   const penScreens = [downAt];
   // The axis that auto direction chose, kept while the pen moves.
   let inferredAxis = null;
   let lastDirection = null;
+  // Whether the line is hand-drawn on the curve plane, as of the last move.
+  let onCurvePlane = Boolean(curvePlane);
+  // Whether the pen path has bent into a curve. Once it has, it stays a
+  // curve for the rest of the drag, so the end does not jump back to an axis.
+  let curved = false;
   // { ...snap result, axis, planeAxis } once the end has a good position.
   let end = null;
 
@@ -61,8 +84,10 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
     const direction = event.settings.lineDirection;
     if (direction !== lastDirection) inferredAxis = null;
     lastDirection = direction;
+    onCurvePlane = Boolean(curvePlane) && event.settings.handWobble !== 0;
+    curved = curved || (onCurvePlane && penPathBends());
     if (!end && screenDistance(event.screen, downAt) < START_MOVE_PIXELS) return false;
-    const axis = axisFor(direction, event.screen);
+    const axis = curved && !LOCKED_DIRECTIONS.has(direction) ? null : axisFor(direction, event.screen);
     if (axis === undefined) return false;
     const planeAxis = facePlane ? null : drawingPlaneAxis(axis);
     const closing = canClose && event.settings.handWobble !== 0;
@@ -83,12 +108,23 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
     return true;
   }
 
-  // An axis through the start, the chosen face's plane, or the
-  // axis-aligned plane through the start.
+  // An axis through the start, the chosen face's plane, the curve plane,
+  // or the axis-aligned plane through the start.
   function guideFor(axis, planeAxis) {
     if (axis) return { origin: start.position, direction: AXES[axis] };
     if (facePlane) return { origin: facePlane.origin, normal: facePlane.normal };
+    if (onCurvePlane) return { origin: curvePlane.origin, normal: curvePlane.normal };
     return { origin: start.position, normal: AXES[planeAxis] };
+  }
+
+  // Whether the pen path strays far enough from the straight screen line
+  // between its first and last spots to count as a curve.
+  function penPathBends() {
+    const first = penScreens[0];
+    const last = penScreens[penScreens.length - 1];
+    const length = screenDistance(first, last);
+    const stray = Math.max(0, ...penScreens.map((screen) => distanceToScreenSegment(screen, first, last)));
+    return stray >= CURVE_BEND_PIXELS && stray >= length * CURVE_BEND_SHARE;
   }
 
   // A replayed event repeats its spot, which the pen path does not need twice.
@@ -140,34 +176,48 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
   }
 
   // The drawing plane for the feedback: the line, the plane's normal and two
-  // directions across it, and the axis the line slides along (the rail).
+  // directions across it, and the axis the line slides along (the rail). A
+  // hand-drawn line shows the plane it will land on from the press, before
+  // it has an end.
   function plane() {
-    if (!end) return null;
-    const rail = end.axis && end.snap !== 'point' ? end.axis : null;
+    if (!end && !onCurvePlane) return null;
+    const rail = end?.axis && end.snap !== 'point' ? end.axis : null;
     return {
       start: start.position,
-      end: end.position,
-      ...(faceDrawingPlane ?? axisDrawingPlane(end.closed ? facingAxis() : end.planeAxis)),
+      end: end?.position ?? start.position,
+      ...(faceDrawingPlane ?? (onCurvePlane ? curveDrawingPlane(rail) : axisDrawingPlane(end.closed ? facingAxis() : end.planeAxis))),
       rail,
       railDirection: rail ? AXES[rail] : null,
     };
   }
 
+  // The plane a hand-drawn line lands on: the curve plane, or the plane
+  // that holds both ends and turns least away from it. Its grid follows the
+  // rail when there is one.
+  function curveDrawingPlane(rail) {
+    const chord = end && !end.closed ? new Vector3(...end.position).sub(new Vector3(...start.position)) : null;
+    const normal = chord && chord.length() >= POINT_JOIN_DISTANCE ? openPathNormal(curveNormal.toArray(), new Vector3(...start.position), chord) : curveNormal;
+    const frame = planeFrame(normal.toArray(), start.position, rail ? AXES[rail] : null);
+    return { normal: frame.normal, u: frame.u, v: frame.v };
+  }
+
   // The pen path as world points for a drawn line from start to end, with
   // its plane's normal, or null for a straight line. The path lies on a plane
-  // that holds the line and faces the camera, or on the plane with
-  // `planeNormal` when one is given, as Cut does so a cut line's wobble
-  // stays on its face. It is stretched so its two ends land on the line's
-  // ends, and its side offsets scale by `handWobble`. A closed line lies on
-  // `planeNormal`'s plane or on the axis plane that faces the camera most,
-  // through the start. It keeps the pen's size, and only moves so the pen's
-  // first spot lands on the start.
+  // that holds the line and faces the camera, or, when `planeNormal` is
+  // given, on the plane that holds the line and turns least away from the
+  // plane with that normal. Cut passes its face's normal, so a cut line's
+  // wobble stays on its face, and Draw passes its curve plane's normal. It
+  // is stretched so its two ends land on the line's ends, and its side
+  // offsets scale by `handWobble`. A closed line lies on `planeNormal`'s
+  // plane or on the axis plane that faces the camera most, through the
+  // start. It keeps the pen's size, and only moves so the pen's first spot
+  // lands on the start.
   function strokePath(handWobble, planeNormal = null) {
     if (!end || handWobble === 0 || penScreens.length < STROKE_SAMPLE_MINIMUM) return null;
     if (end.closed) return closedPath(planeNormal);
     const startVector = new Vector3(...start.position);
     const chord = new Vector3(...end.position).sub(startVector);
-    const normal = planeNormal ? acrossLine(new Vector3(...planeNormal), chord) : facingNormal(startVector, chord);
+    const normal = openPathNormal(planeNormal, startVector, chord);
     if (!normal) return null;
     const onPlane = penOnPlane(normal, startVector);
     if (onPlane.length < STROKE_SAMPLE_MINIMUM) return null;
@@ -202,6 +252,13 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
     return AXIS_NAMES.reduce((best, name, index) => (Math.abs(view[index]) > Math.abs(view[AXIS_NAMES.indexOf(best)]) ? name : best));
   }
 
+  // The normal of an open line's plane: the plane that holds the line and
+  // turns least away from `planeNormal`'s plane, or faces the camera most
+  // when there is no such normal or it runs along the line.
+  function openPathNormal(planeNormal, startVector, chord) {
+    return (planeNormal && acrossLine(new Vector3(...planeNormal), chord)) ?? facingNormal(startVector, chord);
+  }
+
   // The normal of the plane that holds the line and faces the camera most.
   function facingNormal(startVector, chord) {
     const middle = startVector.clone().addScaledVector(chord, 1 / 2).toArray();
@@ -230,16 +287,19 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
     return spots;
   }
 
-  // The raw pen path as world points on the plane through the start that
-  // faces the camera, so it draws over the exact spots the pen went.
+  // The raw pen path as world points, so it draws over the exact spots the
+  // pen went. A hand-drawn line's ink lies on its curve plane, so it stays
+  // where the line lands if the view turns. Other ink lies on the plane
+  // through the start that faces the camera.
   function inkPath() {
-    const normal = new Vector3(...viewport.viewDirectionAt(start.position));
+    const normal = onCurvePlane ? curveNormal : new Vector3(...viewport.viewDirectionAt(start.position));
     return penOnPlane(normal, new Vector3(...start.position)).map((spot) => spot.toArray());
   }
 
   return {
     start,
     facePlane,
+    curvePlane,
     get end() {
       return end;
     },
@@ -273,4 +333,12 @@ function drawingPlaneOnFace(facePlane, axisNames) {
 
 function distance(first, second) {
   return new Vector3(...first).distanceTo(new Vector3(...second));
+}
+
+// The pixels from a screen spot to the screen segment from `first` to `last`.
+function distanceToScreenSegment(screen, first, last) {
+  const along = [last[0] - first[0], last[1] - first[1]];
+  const lengthSquared = along[0] * along[0] + along[1] * along[1];
+  const share = lengthSquared === 0 ? 0 : Math.min(1, Math.max(0, ((screen[0] - first[0]) * along[0] + (screen[1] - first[1]) * along[1]) / lengthSquared));
+  return screenDistance(screen, [first[0] + along[0] * share, first[1] + along[1] * share]);
 }

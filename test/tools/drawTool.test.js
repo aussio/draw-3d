@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createSession } from '../../src/app/session.js';
 import { toolEvent } from '../../src/input/pointer.js';
 import { createPrefs } from '../../src/storage/prefs.js';
+import { curves } from '../../src/core/curves.js';
 import { createDrawTool } from '../../src/tools/drawTool.js';
 import { sceneCounts } from '../../src/ui/status.js';
 import { memoryStorage } from '../app/fakes.js';
@@ -491,5 +492,233 @@ describe('draw tool: closed loops and lines that turn back', () => {
     expect(shape.edges).toHaveLength(1);
     expect(shape.edges[0].a).toBe(shape.edges[0].b);
     expect(shape.faces).toEqual([]);
+  });
+});
+
+// The app's default 3D view, and the Top and Front views it turns to. Each
+// preset keeps the distance from the target.
+const VIEW_TARGET = Object.freeze([0, 0.6, 0]);
+const VIEW_3D = Object.freeze([4.89, 4.6, 6.23]);
+const VIEW_DISTANCE = distance(VIEW_3D, VIEW_TARGET);
+const presetCamera = (direction) => {
+  const length = Math.hypot(...direction);
+  return VIEW_TARGET.map((value, axis) => value + (direction[axis] / length) * VIEW_DISTANCE);
+};
+const VIEW_TOP = presetCamera([0, 1, 0.0001]);
+const VIEW_FRONT = presetCamera([0, 0, 1]);
+// A rough ring of pen spots on screen: its middle, its radius and how much
+// it wobbles, in pixels, and how many spots it has.
+const RING_MIDDLE = Object.freeze([400, 330]);
+const RING_RADIUS = 100;
+const RING_WOBBLE = 4;
+const RING_WAVES = 5;
+const RING_SPOTS = 50;
+// A ring that misses its start ends this many pixels short of it.
+const MISS_PIXELS = 15;
+// The finished line, seen from the camera, stays this close to the pen.
+const PEN_MATCH_PIXELS = 3;
+const SAMPLE_COUNT = 256;
+const NORMAL_DIGITS = 3;
+const CURVE_HAND = { handWobble: 1, snapToGrid: false };
+
+function distance(first, second) {
+  return Math.hypot(...first.map((value, axis) => value - second[axis]));
+}
+
+// The pen spots of a rough ring that starts at its right side. With `miss`,
+// it stops that many pixels short of its start; else it ends on its start.
+function ringScreens(middle = RING_MIDDLE, miss = 0) {
+  const lastAngle = 2 * Math.PI - miss / RING_RADIUS;
+  return Array.from({ length: RING_SPOTS + 1 }, (unused, index) => {
+    const angle = (lastAngle * index) / RING_SPOTS;
+    const radius = index === 0 || (index === RING_SPOTS && !miss) ? RING_RADIUS : RING_RADIUS + RING_WOBBLE * Math.sin(RING_WAVES * angle);
+    return [middle[0] + radius * Math.cos(angle), middle[1] + radius * Math.sin(angle)];
+  });
+}
+
+function penThrough(setup, screens) {
+  setup.tool.down(event(setup, screens[0], true));
+  for (const screen of screens.slice(1)) setup.tool.move(event(setup, screen, true));
+  setup.tool.up(event(setup, screens[screens.length - 1], false));
+}
+
+// A setup whose session camera matches its viewport, so the start in empty
+// space can use the camera's target.
+function viewSetup(fileName, cameraPosition, settingChanges = {}, openObject = null) {
+  const setup = drawSetupOn(queryParts(fileName, cameraPosition, VIEW_TARGET), settingChanges, openObject);
+  setup.session.setCamera({ position: cameraPosition, target: VIEW_TARGET });
+  return setup;
+}
+
+// The last line drawn, with its ends and its sampled curve in world space.
+function drawnLine(setup) {
+  const objectId = setup.doc.scene.objects().at(-1).id;
+  const shape = setup.doc.scene.shapeOfObject(objectId);
+  const edge = lastEdge(setup.doc, objectId);
+  const space = setup.doc.scene.space(objectId);
+  const a = space.toWorld(shape.pointPosition(edge.a));
+  const b = space.toWorld(shape.pointPosition(edge.b));
+  const samples = curves[edge.curve.type].sample(edge.curve, shape.pointPosition(edge.a), shape.pointPosition(edge.b), SAMPLE_COUNT).map((sample) => space.toWorld(sample.point));
+  return { edge, a, b, samples, faces: setup.doc.toData().model.shapes.find((data) => data.id === setup.doc.scene.object(objectId).shape).faces };
+}
+
+function towardCamera(setup) {
+  return setup.viewport.lookDirection().map((value) => -value);
+}
+
+function expectSameDirection(actual, expected) {
+  actual.forEach((value, axis) => expect(value).toBeCloseTo(expected[axis], NORMAL_DIGITS));
+}
+
+// Every sample of the line lies on the plane through `a` with the path normal.
+function expectFlatOnItsPlane({ edge, a, samples }) {
+  for (const sample of samples) {
+    const offset = sample.map((value, axis) => value - a[axis]);
+    expect(Math.abs(offset.reduce((sum, value, axis) => sum + value * edge.curve.n[axis], 0))).toBeLessThan(ON_PLANE_METERS);
+  }
+}
+
+// Seen from the camera, each pen spot lies on the finished line.
+function expectLooksLikeThePen(setup, line, screens) {
+  const onScreen = line.samples.map((sample) => setup.viewport.toScreen(sample));
+  for (const screen of screens) {
+    expect(Math.min(...onScreen.map((spot) => Math.hypot(spot[0] - screen[0], spot[1] - screen[1])))).toBeLessThan(PEN_MATCH_PIXELS);
+  }
+}
+
+const ON_PLANE_METERS = 0.001;
+
+describe("draw tool: a curve's plane is picked when the pen goes down", () => {
+  it('puts a closed ring from the default 3D view on the plane square to the view, with a face', () => {
+    const setup = viewSetup(null, VIEW_3D, CURVE_HAND);
+    const screens = ringScreens();
+    penThrough(setup, screens);
+    const line = drawnLine(setup);
+    expect(line.edge.a).toBe(line.edge.b);
+    expectSameDirection(line.edge.curve.n, towardCamera(setup));
+    expect(line.faces).toHaveLength(1);
+    expectFlatOnItsPlane(line);
+    expectLooksLikeThePen(setup, line, screens);
+  });
+
+  it('puts the same ring ending 15 px short of its start on the same plane, as an open line', () => {
+    const closed = viewSetup(null, VIEW_3D, CURVE_HAND);
+    penThrough(closed, ringScreens());
+    const open = viewSetup(null, VIEW_3D, CURVE_HAND);
+    const screens = ringScreens(RING_MIDDLE, MISS_PIXELS);
+    penThrough(open, screens);
+    const line = drawnLine(open);
+    expect(line.edge.a).not.toBe(line.edge.b);
+    expect(line.faces).toEqual([]);
+    expectSameDirection(line.edge.curve.n, drawnLine(closed).edge.curve.n);
+    expectFlatOnItsPlane(line);
+    expectLooksLikeThePen(open, line, screens);
+    // The end is where the pen stopped, not slid along an axis.
+    const endScreen = open.viewport.toScreen(line.b);
+    expect(Math.hypot(endScreen[0] - screens.at(-1)[0], endScreen[1] - screens.at(-1)[1])).toBeLessThan(PEN_MATCH_PIXELS);
+  });
+
+  it('does the same in Auto line direction and in Free', () => {
+    for (const lineDirection of ['auto', 'free']) {
+      const setup = viewSetup(null, VIEW_3D, { ...CURVE_HAND, lineDirection });
+      penThrough(setup, ringScreens(RING_MIDDLE, MISS_PIXELS));
+      expectSameDirection(drawnLine(setup).edge.curve.n, towardCamera(setup));
+    }
+  });
+
+  it('puts a ring in the Top view on the floor', () => {
+    const setup = viewSetup(null, VIEW_TOP, CURVE_HAND);
+    penThrough(setup, ringScreens());
+    const line = drawnLine(setup);
+    expect(line.edge.curve.n).toEqual([0, 1, 0]);
+    for (const sample of line.samples) expect(sample[1]).toBeCloseTo(0, POSITION_DIGITS);
+    const open = viewSetup(null, VIEW_TOP, CURVE_HAND);
+    penThrough(open, ringScreens(RING_MIDDLE, MISS_PIXELS));
+    expect(drawnLine(open).edge.curve.n).toEqual([0, 1, 0]);
+  });
+
+  it('puts a ring in the Front view on the front wall through the target, not far behind it on the floor', () => {
+    const setup = viewSetup(null, VIEW_FRONT, CURVE_HAND);
+    penThrough(setup, ringScreens());
+    const line = drawnLine(setup);
+    expect(line.edge.curve.n).toEqual([0, 0, 1]);
+    for (const sample of line.samples) expect(sample[2]).toBeCloseTo(VIEW_TARGET[2], POSITION_DIGITS);
+    const open = viewSetup(null, VIEW_FRONT, CURVE_HAND);
+    penThrough(open, ringScreens(RING_MIDDLE, MISS_PIXELS));
+    expect(drawnLine(open).edge.curve.n).toEqual([0, 0, 1]);
+    expect(drawnLine(open).a[2]).toBeCloseTo(VIEW_TARGET[2], POSITION_DIGITS);
+  });
+
+  it('puts a ring that starts on a face on that face, open or closed', () => {
+    for (const miss of [0, MISS_PIXELS]) {
+      const setup = drawSetup('box.json', CURVE_HAND, BOX_OBJECT);
+      const middle = setup.viewport.toScreen(TOP_FACE_MIDDLE);
+      const ringMiddle = [middle[0], middle[1]];
+      const small = ringScreens(ringMiddle, miss).map(([x, y]) => [ringMiddle[0] + (x - ringMiddle[0]) / 4, ringMiddle[1] + (y - ringMiddle[1]) / 4]);
+      penThrough(setup, small);
+      const line = drawnLine(setup);
+      expect(line.edge.curve.n).toEqual([0, 1, 0]);
+      for (const sample of line.samples) expect(sample[1]).toBeCloseTo(TOP_FACE_HEIGHT, POSITION_DIGITS);
+    }
+  });
+
+  it('starts a straight line on the face under the pen, not on the ground behind it', () => {
+    const setup = drawSetup('box.json', { lineDirection: 'x', snapToGrid: false }, BOX_OBJECT);
+    drag(setup, ON_TOP_START, ON_TOP_END);
+    expect(lastLineEnds(setup)[0][1]).toBeCloseTo(TOP_FACE_HEIGHT, POSITION_DIGITS);
+  });
+
+  it('keeps a chosen face first, even where another face is under the pen', () => {
+    // The box's right face, x = 1, is chosen. The ring starts over the top face.
+    const setup = drawSetup('box.json', CURVE_HAND, BOX_OBJECT);
+    setup.session.setSelection([setup.picking.faceAt(setup.viewport.toScreen([1, 0.5, 0.5])).tag]);
+    const middle = setup.viewport.toScreen(TOP_FACE_MIDDLE);
+    const small = ringScreens(middle).map(([x, y]) => [middle[0] + (x - middle[0]) / 4, middle[1] + (y - middle[1]) / 4]);
+    penThrough(setup, small);
+    const line = drawnLine(setup);
+    expect(Math.abs(line.edge.curve.n[0])).toBe(1);
+    for (const sample of line.samples) expect(sample[0]).toBeCloseTo(1, POSITION_DIGITS);
+  });
+
+  it('shows the plane the line lands on from the press, before the line has an end', () => {
+    const setup = viewSetup(null, VIEW_3D, CURVE_HAND);
+    setup.tool.down(event(setup, RING_MIDDLE, true));
+    const feedback = setup.tool.feedback();
+    expectSameDirection(feedback.plane.normal, towardCamera(setup));
+    expect(feedback.lines.map((line) => line.style)).toEqual(['ink']);
+  });
+
+  it('shows the same plane during the drag that the closed ring lands on', () => {
+    const setup = viewSetup(null, VIEW_3D, CURVE_HAND);
+    const screens = ringScreens();
+    setup.tool.down(event(setup, screens[0], true));
+    for (const screen of screens.slice(1)) setup.tool.move(event(setup, screen, true));
+    const shown = setup.tool.feedback().plane.normal;
+    setup.tool.up(event(setup, screens.at(-1), false));
+    expectSameDirection(drawnLine(setup).edge.curve.n, shown);
+  });
+
+  it('still snaps a straight hand-drawn line to an axis in Auto from the default 3D view', () => {
+    const setup = viewSetup(null, VIEW_3D, { handWobble: 1 });
+    for (const [axis, to] of [
+      ['X', [1, 0, 0]],
+      ['Z', [0, 0, 1]],
+      ['Y', [0, 1, 0]],
+    ]) {
+      const feedback = drag(setup, [0, 0, 0], to, { wobble: WOBBLE_SHARE / 4 });
+      expect(feedback.status).toMatch(new RegExp(`^Line (along ${axis}|to a point)`));
+      const { b } = drawnLine(setup);
+      b.forEach((value, index) => expect(value).toBeCloseTo(to[index], POSITION_DIGITS));
+    }
+  });
+
+  it('slides the end along a locked axis, with the wobble on the plane that holds the axis nearest the view plane', () => {
+    const setup = viewSetup(null, VIEW_FRONT, { ...CURVE_HAND, lineDirection: 'x' });
+    const screens = ringScreens(RING_MIDDLE, MISS_PIXELS);
+    penThrough(setup, screens);
+    const line = drawnLine(setup);
+    expect(line.a[1]).toBeCloseTo(line.b[1], POSITION_DIGITS);
+    expect(line.a[2]).toBeCloseTo(line.b[2], POSITION_DIGITS);
+    expect(line.edge.curve.n).toEqual([0, 0, 1]);
   });
 });
