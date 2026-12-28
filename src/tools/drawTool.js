@@ -8,7 +8,8 @@
 // points of every other object. A line that starts and ends on nothing, with
 // no object open, makes a new object.
 import { createScene } from '../doc/scene.js';
-import { boxFromThreeLines, drawLine } from '../modeling/edits.js';
+import { boxFromLine, drawLine } from '../modeling/edits.js';
+import { isLoose } from '../modeling/measure.js';
 import { createLineDrawing } from './lineDrawing.js';
 import { directionText, goesToPoint, joinsOnly } from './snapFeedback.js';
 import { workObjectId } from './workObject.js';
@@ -72,7 +73,7 @@ export function createDrawTool(context) {
     const added = document.edit(makesBox ? BOX_LABEL : DRAW_LABEL, (scene) => {
       const firstNewId = request.objectId === null ? null : scene.shapeOfObject(request.objectId).nextId;
       const drawn = drawLine(scene, request);
-      if (drawn && makesBox) finishBox(scene, drawn, lineSettings.patchDetail);
+      if (drawn && makesBox) boxFromLine(scene, { ...drawn, detail: lineSettings.patchDetail });
       return drawn && { drawn, loose: !makesBox && firstNewId !== null && isLoose(scene.shapeOfObject(drawn.objectId), drawn.edgeId, firstNewId) };
     });
     if (!added) return false;
@@ -104,25 +105,8 @@ export function createDrawTool(context) {
   function wouldMakeBox(request, detail) {
     const copy = createScene(document.scene.toData());
     const drawn = drawLine(copy, request);
-    return Boolean(drawn) && finishBox(copy, drawn, detail);
-  }
-
-  function finishBox(scene, { objectId, edgeId }, detail) {
-    const edge = scene.shapeOfObject(objectId).edge(edgeId);
-    return boxFromThreeLines(scene, { objectId, pointId: edge.a, detail }) || boxFromThreeLines(scene, { objectId, pointId: edge.b, detail });
+    return Boolean(drawn) && boxFromLine(copy, { ...drawn, detail });
   }
 
   return { name: 'draw', start: drawing.cancel, stop, down: drawing.down, move: drawing.move, up: drawing.up, cancel: drawing.cancel, clear: drawing.cancel, feedback: () => drawing.feedback() };
-}
-
-// Whether a new line is apart from all that its shape held before: every
-// point of the line's connected piece is new. `firstNewId` is the shape's
-// next id from before the line. A face joins the lines of its outline and
-// its holes, so a loop that became a hole in an older face is not loose. The
-// shape must have another piece, or there is nothing to move the line away
-// from.
-export function isLoose(shape, edgeId, firstNewId) {
-  const pieces = shape.connectedPieces();
-  const own = pieces.find((piece) => piece.edgeIds.includes(edgeId));
-  return pieces.length > 1 && own.pointIds.every((pointId) => pointId >= firstNewId);
 }

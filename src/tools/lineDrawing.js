@@ -15,8 +15,8 @@ import { distance } from '../core/planar.js';
 import { errorText } from '../core/statusText.js';
 import { pathFromWorldPoints } from '../core/strokeFit.js';
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
+import { worldFacePlane } from '../modeling/measure.js';
 import { isOnPlane } from '../query/snapping.js';
-import { chosenFacePlane, worldFacePlane } from './facePlanes.js';
 import { createLineDrag } from './lineDrag.js';
 import { EMPTY_FEEDBACK, dragStatus, snapMarkers } from './snapFeedback.js';
 
@@ -266,4 +266,10 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
     cancel,
     feedback,
   };
+}
+
+// The plane of the session's chosen face, or null when no face is chosen.
+function chosenFacePlane(scene, session) {
+  const chosen = session.chosenFace;
+  return chosen ? worldFacePlane(scene, chosen.objectId, chosen.faceId) : null;
 }
