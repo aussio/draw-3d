@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createDocument } from '../../src/app/document.js';
 import { createSession } from '../../src/app/session.js';
 import { createCutPlans } from '../../src/cut/cutPlans.js';
+import { cutLinePoints } from '../../src/cut/plan.js';
 import { toolEvent } from '../../src/input/pointer.js';
 import { createPrefs } from '../../src/storage/prefs.js';
 import { createCutTool } from '../../src/tools/cutTool.js';
@@ -324,14 +325,15 @@ const INSIDE_THE_U = Object.freeze([
 ]);
 
 // The bug file as the user saw it: its model, its cut lines and its camera.
-async function bugFileSetup() {
-  const { model, view } = readShapeFile(CUT_DID_NOT_WORK_FILE);
+async function bugFileSetup(fileName) {
+  const { model, view } = readShapeFile(fileName);
   const doc = createDocument({ model, cuts: view.cuts });
   const meshCache = createMeshCache({ shapeVersion: doc.shapeVersion });
   const viewport = viewportLookingAt(view.camera.position, view.camera.target);
   const picking = createPicking({ document: doc, meshCache, viewport });
   const snapping = createSnapping({ picking, viewport });
   const session = createSession({ prefs: createPrefs({ openStorage: () => memoryStorage() }), document: doc });
+  for (const [name, value] of Object.entries(view.settings)) session.setSetting(name, value);
   const cutPlans = createCutPlans({ doc, loadManifold, strokeSegments: () => session.settings.strokeSegments });
   const tool = createCutTool({ document: doc, session, viewport, picking, snapping, cutPlans });
   await cutPlans.find();
@@ -340,7 +342,7 @@ async function bugFileSetup() {
 
 describe('cut tool: the tap on a bent face', () => {
   it('finds the plan everywhere inside the U of cut-did-not-work.json', async () => {
-    const setup = await bugFileSetup();
+    const setup = await bugFileSetup(CUT_DID_NOT_WORK_FILE);
     const [plan] = setup.cutPlans.current().plans;
     expect(plan.outlineFaceIds).toEqual([CUT_DID_NOT_WORK_FRONT_FACE]);
     for (const spot of INSIDE_THE_U) {
@@ -352,12 +354,35 @@ describe('cut tool: the tap on a bent face', () => {
   });
 
   it('finds it with the front face chosen too, and cuts on a tap', async () => {
-    const setup = await bugFileSetup();
+    const setup = await bugFileSetup(CUT_DID_NOT_WORK_FILE);
     setup.session.setOpenObject(CUT_DID_NOT_WORK_OBJECT);
     setup.session.setSelection([{ objectId: CUT_DID_NOT_WORK_OBJECT, kind: 'face', id: CUT_DID_NOT_WORK_FRONT_FACE }]);
     for (const spot of INSIDE_THE_U) expect(hover(setup, spot).highlight).toHaveLength(1);
     tap(setup, INSIDE_THE_U[0]);
     expect(setup.doc.status.message).toBe('Cut it out. Undo puts it back.');
     expect(setup.doc.cuts()).toEqual([]);
+  });
+});
+
+// The user started this line a few pixels off the edge that runs along x = 1.
+const CORNER_ARCH_FILE = 'bugs/corner-arch.json';
+const CORNER_ARCH_EDGE_X = 1;
+
+// Where the pen went for a cut line. The line keeps only the hand wobble's
+// share of how far the pen strayed to the side.
+function penPath(cutLine, { handWobble, strokeSegments }) {
+  const points = cutLine.curve.points.map(([along, side]) => [along, side / handWobble]);
+  return cutLinePoints({ ...cutLine, curve: { ...cutLine.curve, points } }, strokeSegments);
+}
+
+describe('cut tool: an edge in a view with depth', () => {
+  it('starts the arc of corner-arch.json on the edge next to the pen, so it cuts the corner off', async () => {
+    const setup = await bugFileSetup(CORNER_ARCH_FILE);
+    const [drawn] = setup.doc.cuts();
+    setup.tool.clear();
+    dragThrough(setup, penPath(drawn, setup.session.settings));
+    const [redrawn] = setup.doc.cuts();
+    expect(redrawn.a[0]).toBe(CORNER_ARCH_EDGE_X);
+    expect((await setup.cutPlans.find()).plans).toHaveLength(1);
   });
 });

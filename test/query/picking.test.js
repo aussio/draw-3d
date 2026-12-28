@@ -13,6 +13,9 @@ const FROM_FRONT = [0.5, 0.5, 6];
 const FROM_BEHIND = [0.5, 0.5, -5];
 const CLOSE = 6;
 const PIXELS_AWAY = 3;
+// Close to the box and low, so its lines run away from the camera.
+const FROM_NEARBY = [1.6, 1.1, 2.2];
+const RIGHT_TOP_LINE_SPOTS = [0.1, 0.5, 0.9].map((z) => [1, 1, z]);
 
 describe('picking', () => {
   it('finds the point under the pen first', () => {
@@ -28,6 +31,14 @@ describe('picking', () => {
     const picked = picking.edgeNear([x, y + PIXELS_AWAY]);
     expect(picked.tag).toEqual({ objectId: BOX_OBJECT, kind: 'edge', id: FRONT_BOTTOM_LINE });
     expect(picked.t).toBeCloseTo(0.25, CLOSE);
+  });
+
+  it('finds the spot under the pen on a line that runs away from the camera', () => {
+    const { picking, viewport } = queryParts('box.json', FROM_NEARBY, BOX_MIDDLE);
+    for (const spot of RIGHT_TOP_LINE_SPOTS) {
+      const { position } = picking.edgeNear(viewport.toScreen(spot));
+      position.forEach((value, axis) => expect(value).toBeCloseTo(spot[axis], CLOSE));
+    }
   });
 
   it('picks the face nearest the camera when two faces lie under the pen', () => {

@@ -247,7 +247,7 @@ Function names follow the same words. Examples: `joinPoints`, `findPointNear`, `
 
 ## Test shapes
 
-`test/shapes/` holds version 4 files. Tests build the first ones in code. The set is a box, a box with a tunnel (the donut) and a face with a hole. It also has a shape with several drawn paths, one of which doubles back, a disc whose outline is one closed path, and a scene with pending cut lines. Save writes version 4, and the user can draw more test shapes in the app. The bug report files in `test/shapes/bugs/` stay version 3, so the tests also open old files.
+`test/shapes/` holds version 4 files. Tests build the first ones in code. The set is a box, a box with a tunnel (the donut) and a face with a hole. It also has a shape with several drawn paths, one of which doubles back, a disc whose outline is one closed path, and a scene with pending cut lines. Save writes version 4, and the user can draw more test shapes in the app. Most bug report files in `test/shapes/bugs/` are version 3, so the tests also open old files.
 
 ## Order of work
 
