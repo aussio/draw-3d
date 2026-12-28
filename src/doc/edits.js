@@ -46,16 +46,16 @@ const LOWEST_COUNT = 1;
 // close to a line of the same object splits that line, and the two join there.
 // With no objectId, the line goes into a new object with a new shape. A line
 // over a line that already joins the same two points gives that line the new
-// curve and keeps its id and faces. If an end has just split a line, only a
-// line that runs along the piece counts as over it, so an arc from a side back
-// to that side is a new line. A line whose two ends are one point is closed, which
+// curve and keeps its id and faces. If an end has just split a line, or
+// `replaces` is false, only a line that runs along the piece counts as over
+// it, so an arc from a side back to that side is a new line. A line whose two ends are one point is closed, which
 // only a closed path can be, such as a drawn circle. A closed line never
 // replaces another; a flat one that does not cross itself becomes a face.
 // A loop inside a face becomes a hole in it with a new face in the hole.
 // Returns { objectId, edgeId }, or null for a line with no length or a
 // closed line that is not a good closed path, which changes nothing.
 export function drawLine(scene, args) {
-  const { objectId = null, start, end, curve = EDGE_DEFAULTS.curve, segments = EDGE_DEFAULTS.segments, smooth = EDGE_DEFAULTS.smooth, detail = FACE_DEFAULTS.detail } = args;
+  const { objectId = null, start, end, curve = EDGE_DEFAULTS.curve, segments = EDGE_DEFAULTS.segments, smooth = EDGE_DEFAULTS.smooth, detail = FACE_DEFAULTS.detail, replaces = true } = args;
   checkCount('segments', segments, SEGMENTS_LIMIT);
   checkCount('detail', detail, DETAIL_LIMIT);
   if (!curves[curve.type]) throw new Error(`curve type ${curve.type} does not exist`);
@@ -69,7 +69,7 @@ export function drawLine(scene, args) {
   const positions = [a, b].map(target.shape.pointPosition);
   const drawnCurve = workingCurve(curves[curve.type].round(curve), ...positions);
   const hasSplitLine = startEnd.landing !== null || endEnd.landing !== null;
-  const isOver = (edgeId) => !hasSplitLine || runsAlong(target.shape, edgeId, { curve: drawnCurve, positions, segments });
+  const isOver = (edgeId) => (replaces && !hasSplitLine) || runsAlong(target.shape, edgeId, { curve: drawnCurve, positions, segments });
   const existing = closed ? [] : target.shape.edgesBetween(a, b).filter(isOver);
   if (existing.length) {
     const edgeId = existing[0];

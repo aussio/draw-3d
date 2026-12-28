@@ -1,5 +1,6 @@
 // Finds the cut that the cut lines make on one piece of a shape: which part
-// of the solid goes, and what stays. The solid math runs in Manifold.
+// of the solid goes, and what stays. The solid math runs in Manifold. A wall
+// that is not part of a closed solid takes a flat cut (see wallCut.js).
 //
 // The rule: each cut line cuts as the user drew it, pushed straight through
 // the piece. Cut lines that close off an area on one side of the piece cut
@@ -16,8 +17,9 @@ import { linePoints } from '../doc/linePath.js';
 import { byNumber } from '../doc/shape.js';
 import { cutAreas, distanceToLine, loopSides, ringAreas, ringsOf } from './areas.js';
 import { SOLID_OK, pieceSolid, solidData } from './solid.js';
-import { heightAbove, pieceSurfaces, placeCutLines } from './surfaces.js';
+import { fromFlat, heightAbove, pieceSurfaces, placeCutLines } from './surfaces.js';
 import { cutterReach, sideOfLine, sweptSolid, wallsOfLine } from './sweep.js';
+import { wallCut } from './wallCut.js';
 
 const NOT_CLOSED = 'Cut needs a closed shape: every side needs a face.';
 const CROSSED = 'A cut line crosses or meets itself, so Cut cannot tell which side goes.';
@@ -42,15 +44,26 @@ export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines
   if (!wholePiece.faceIds.length || !cutLines.length) return null;
   const shape = scene.shapeOfObject(objectId);
   const piece = closedPart(shape, wholePiece);
-  if (!piece) return { problem: NOT_CLOSED };
   const space = scene.space(objectId);
-  const surfaces = pieceSurfaces(shape, piece.faceIds);
   const objectCutLines = cutLines.map((cutLine) => ({
     index: cutLine.index,
     points: cutLinePoints(cutLine, strokeSegments).map((point) => space.toObject(point)),
     closed: isClosedPath(cutLine.curve ?? STRAIGHT_CURVE),
   }));
-  placeCutLines(surfaces, objectCutLines);
+  const surfacesOf = (faceIds) => {
+    const surfaces = pieceSurfaces(shape, faceIds);
+    placeCutLines(surfaces, objectCutLines);
+    return surfaces;
+  };
+  const found = piece && solidPlan({ manifold, shape, objectId, piece, surfaces: surfacesOf(piece.faceIds), space, strokeSegments });
+  if (found) return found;
+  const inSolid = new Set(piece?.faceIds);
+  const looseFaceIds = wholePiece.faceIds.filter((faceId) => !inSolid.has(faceId));
+  return wallPlan({ scene, shape, objectId, surfaces: surfacesOf(looseFaceIds), space }) ?? (piece ? null : { problem: NOT_CLOSED });
+}
+
+// The cut through the closed part of a piece, as planCut returns it.
+function solidPlan({ manifold, shape, objectId, piece, surfaces, space, strokeSegments }) {
   const outline = cutOutline(surfaces);
   if (!outline) return null;
   const reach = cutterReach(pieceSize(shape, piece));
@@ -66,7 +79,7 @@ export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines
       pointIds: [...piece.pointIds],
       edgeIds: [...piece.edgeIds],
       faceIds: [...piece.faceIds],
-      cutLineIndexes: [...new Set(surfaces.flatMap(({ lines, edgeLines }) => [...lines.map((line) => line.cutLine), ...edgeLines]).map((cutLine) => cutLine.index))].sort(byNumber),
+      cutLineIndexes: usedCutLines(surfaces),
       outlineFaceIds: outline.surfaces.flatMap((surface) => surface.faceIds),
       strokeSegments,
       walls: sweeps.flatMap((sweep) => sweep.walls),
@@ -76,6 +89,32 @@ export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines
       removedVolume: solids.removedVolume,
     }),
   };
+}
+
+// The cut in one wall of the faces outside the closed part, or null. Only the
+// wall with the outline is cut, and it must be flat. `wall` is what
+// drawWallCut takes.
+function wallPlan({ scene, shape, objectId, surfaces, space }) {
+  const [base] = surfacesWithArea(surfaces.filter((surface) => !surface.bent));
+  const found = base && wallCut(scene, objectId, base);
+  if (!found) return null;
+  const { faceIds } = base.surface;
+  return {
+    plan: Object.freeze({
+      objectId,
+      shapeId: shape.id,
+      faceIds,
+      cutLineIndexes: usedCutLines([base.surface]),
+      outlineFaceIds: faceIds,
+      wall: found.wall,
+      removedTriangles: found.meshes.flatMap(({ positions, indices }) => worldTriangles({ positions, triangles: indices }, space)),
+    }),
+  };
+}
+
+function usedCutLines(surfaces) {
+  const cutLines = surfaces.flatMap(({ lines, edgeLines }) => [...lines.map((line) => line.cutLine), ...edgeLines]);
+  return [...new Set(cutLines.map((cutLine) => cutLine.index))].sort(byNumber);
 }
 
 // Where a cut line runs, as points from its start to its end. Every part of
@@ -127,15 +166,7 @@ function closedPart(shape, piece) {
 //   walls     the curved walls that the cutter can make
 //   surfaces  the surfaces it lies on
 function cutOutline(surfaces) {
-  const withArea = surfaces
-    .filter((surface) => surface.lines.length)
-    .map((surface) => ({
-      surface,
-      areas: cutAreas(surface.loops, surface.lines.flatMap((line) => line.parts), surface.lines.filter((line) => line.ring).map((line) => line.ring)),
-      oldest: Math.min(...surface.lines.map((line) => line.cutLine.index)),
-    }))
-    .filter((entry) => entry.areas.length)
-    .sort((first, second) => first.oldest - second.oldest);
+  const withArea = surfacesWithArea(surfaces);
   if (!withArea.length) return null;
   const { frame } = withArea[0].surface;
   const normal = new Vector3(...frame.normal);
@@ -148,11 +179,24 @@ function cutOutline(surfaces) {
   };
   return {
     frame,
-    loops: bases.flatMap(({ surface, areas }) => areas.map((area) => toOutline(surface, area))),
-    cutLoops: bases.flatMap(({ surface, areas }) => areas.map((area) => toOutline(surface, grownLoop(area, surface)))),
+    loops: bases.flatMap(({ surface, areas }) => areas.map(({ loop }) => toOutline(surface, loop))),
+    cutLoops: bases.flatMap(({ surface, areas }) => areas.map(({ loop }) => toOutline(surface, grownLoop(loop, surface)))),
     walls: bases.flatMap(({ surface }) => surfaceWalls(surface, frame)),
     surfaces: bases.map(({ surface }) => surface),
   };
+}
+
+// The surfaces where cut lines close off areas that go, as { surface, areas,
+// staying }, the one with the oldest cut line first.
+function surfacesWithArea(surfaces) {
+  return surfaces
+    .filter((surface) => surface.lines.length)
+    .map((surface) => {
+      const { going, staying } = cutAreas(surface.loops, surface.lines.flatMap((line) => line.parts), surface.lines.filter((line) => line.ring).map((line) => line.ring));
+      return { surface, areas: going, staying, oldest: Math.min(...surface.lines.map((line) => line.cutLine.index)) };
+    })
+    .filter((entry) => entry.areas.length)
+    .sort((first, second) => first.oldest - second.oldest);
 }
 
 // The curved walls that can rise from a surface: along its cut lines, and
@@ -339,10 +383,6 @@ function worldTriangles(data, space) {
 }
 
 // --- small helpers --------------------------------------------------------------
-
-function fromFlat([x, y], frame) {
-  return new Vector3(...frame.origin).addScaledVector(new Vector3(...frame.u), x).addScaledVector(new Vector3(...frame.v), y).toArray();
-}
 
 // The middle of flat areas: the spot where they would balance.
 function centerOf(loops) {

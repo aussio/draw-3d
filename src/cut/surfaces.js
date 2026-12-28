@@ -28,6 +28,7 @@ const STRAIGHT_IN_GROWTH = 2 * ON_SURFACE_TOLERANCE;
 //   loops      its outline and holes, flat
 //   edges      the lines around it: { path, flat, growth }. `growth` is how
 //              far the cutter reaches past that line.
+//   bent       whether its face bends a little
 //   reach      how far off the plane a cut line on it can lie
 //   lines      the cut lines that run across it, from placeCutLines
 //   edgeLines  the cut lines that only run along its edge. The edge does
@@ -83,7 +84,7 @@ function surfaceOf(shape, members, faceOf) {
     const besideWall = beside.some((faceId) => faceOf.get(faceId).sheet);
     return { path, flat: path.map((point) => toFlat(point, frame)), growth: grows ? growth : besideWall ? STRAIGHT_IN_GROWTH : 0 };
   });
-  return { faceIds: [...memberIds], frame, loops: loops.map((loop) => loopPath(shape, loop).map((point) => toFlat(point, frame))), edges, reach: Math.max(ON_SURFACE_TOLERANCE, bend), lines: [], edgeLines: [] };
+  return { faceIds: [...memberIds], frame, bent: bend > 0, loops: loops.map((loop) => loopPath(shape, loop).map((point) => toFlat(point, frame))), edges, reach: Math.max(ON_SURFACE_TOLERANCE, bend), lines: [], edgeLines: [] };
 }
 
 // The loops around several faces that touch: their lines without the ones
@@ -162,6 +163,11 @@ function widthOf(path, plane) {
   const frame = planeFrame(plane.normal, plane.origin);
   const longest = Math.max(...path.map((point) => Math.max(...path.map((other) => distance(point, other)))));
   return Math.abs(signedArea(path.map((point) => toFlat(point, frame)))) / longest;
+}
+
+// The place in space of a flat point on a plane frame.
+export function fromFlat([x, y], frame) {
+  return new Vector3(...frame.origin).addScaledVector(new Vector3(...frame.u), x).addScaledVector(new Vector3(...frame.v), y).toArray();
 }
 
 // How far a spot is above a plane or a plane frame.

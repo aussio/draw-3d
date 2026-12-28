@@ -111,11 +111,38 @@ function roundTheStart(from, to, count) {
   return to <= count ? [[from, to]] : [[from, count], [0, to - count]];
 }
 
+// The pieces of a line between the spots where it meets `others`, from its
+// parts inside the face. A closed line can start in the middle of a piece, so
+// its last piece runs on into its first one there.
+export function piecesBetween(parts, others) {
+  const sides = others.flatMap(pathSides);
+  const isSpot = (piece) => piece.every((point) => flatDistance(point, piece[0]) < ON_SURFACE_TOLERANCE);
+  const pieces = [];
+  for (const part of parts) {
+    let piece = [part[0]];
+    for (const [a, b] of pathSides(part)) {
+      for (const t of sides.flatMap(([c, d]) => crossings(a, b, c, d)).sort(byNumber)) {
+        const spot = mix(a, b, t);
+        if (isSpot([spot, ...piece])) continue;
+        pieces.push([...piece, spot]);
+        piece = [spot];
+      }
+      piece.push(b);
+    }
+    if (!isSpot(piece)) pieces.push(piece);
+  }
+  const [first, last] = [pieces[0], pieces[pieces.length - 1]];
+  if (pieces.length < 2 || flatDistance(first[0], last[last.length - 1]) >= NEAR_ZERO) return pieces;
+  if (others.some((other) => distanceToLine(first[0], other) < ON_SURFACE_TOLERANCE)) return pieces;
+  return [...pieces.slice(1, -1), [...last, ...first.slice(1)]];
+}
+
 // --- areas --------------------------------------------------------------------------
 
-// The areas of a face that go, as counterclockwise loops. The face's outline
-// and the lines form a flat drawing: every line splits where it crosses
-// another, then each area is walked.
+// The areas that the lines make on a face, as { going, staying }. Each area is
+// { loop, inside }: its counterclockwise loop and a spot well inside it. The
+// face's outline and the lines form a flat drawing: every line splits where it
+// crosses another, then each area is walked.
 //   Everything inside a ring goes, however big it is.
 //   The other lines split what is left. Of each part that they split, every
 //   area goes except the biggest one.
@@ -123,12 +150,13 @@ export function cutAreas(loops, lines, rings) {
   const sides = loops.flatMap(loopSides);
   const areasFrom = (drawn) => walkedAreas([...sides, ...drawn]).filter(({ inside }) => pointInLoops(inside, loops));
   const areas = areasFrom(lines.flatMap(pathSides));
-  if (!rings.length) return allButBiggest(areas).map(({ loop }) => loop);
+  const sorted = (going) => ({ going, staying: areas.filter((area) => !going.includes(area)) });
+  if (!rings.length) return sorted(allButBiggest(areas));
   const ringed = ({ inside }) => rings.some((ring) => pointInLoops(inside, [ring]));
   const leftOver = areas.filter((area) => !ringed(area));
   const partsLeft = areasFrom(rings.flatMap(loopSides)).filter((area) => !ringed(area));
   const split = partsLeft.flatMap((part) => allButBiggest(leftOver.filter((area) => smallestAround(area.inside, partsLeft) === part)));
-  return [...areas.filter(ringed), ...split].map(({ loop }) => loop);
+  return sorted([...areas.filter(ringed), ...split]);
 }
 
 // The areas inside the rings only.
@@ -171,7 +199,7 @@ function walkedAreas(lines) {
 
 // The middle of the area's biggest triangle, which sits well clear of its
 // lines.
-function spotInside(loop, holes) {
+export function spotInside(loop, holes) {
   const points = [loop, ...holes].flat();
   const triangles = triangulateFlat(loop, holes).map((corners) => corners.map((index) => points[index]));
   if (!triangles.length) return loop[0];

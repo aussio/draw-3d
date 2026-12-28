@@ -1,8 +1,10 @@
 // Writes a cut plan into the scene: the result of the cut takes the place of
-// the piece that it cut. `cutEdit` gives the doc/ edit for that.
+// the piece that it cut, or a wall loses the part inside the outline.
+// `cutEdit` gives the doc/ edit for that.
 import { cleanUp as cleanUpShape } from '../doc/cleanUp.js';
 import { edgeIdsOf, faceFields } from '../doc/shape.js';
 import { resultFaces } from './faces.js';
+import { drawWallCut } from './wallCut.js';
 
 export const FAILED_MESSAGE = 'Sorry, that cut did not work.';
 
@@ -16,7 +18,8 @@ export function cutEdit(plan, { cleanUp = false } = {}) {
     try {
       const shape = scene.shape(plan.shapeId);
       const firstNewId = shape.nextId;
-      writePiece(shape, plan, resultFaces(shape, plan, { joinWalls: cleanUp }));
+      if (plan.wall) cutOutWall(scene, shape, plan);
+      else writePiece(shape, plan, resultFaces(shape, plan, { joinWalls: cleanUp }));
       if (cleanUp) cleanUpShape(scene, { objectId: plan.objectId, pointIds: cutPiecePoints(shape, plan, firstNewId) });
     } catch (error) {
       throw new Error(FAILED_MESSAGE, { cause: error });
@@ -35,6 +38,23 @@ function cutPiecePoints(shape, plan, firstNewId) {
     .connectedPieces()
     .filter((piece) => piece.faceIds.some(written))
     .flatMap((piece) => piece.pointIds);
+}
+
+// Draws the cut lines on the wall, and then the faces inside the outline go.
+function cutOutWall(scene, shape, { objectId, wall }) {
+  const drawn = drawWallCut(scene, objectId, wall);
+  if (!drawn) throw new Error('the cut lines no longer split the wall');
+  const edgeIds = new Set([...drawn.edgeIds, ...drawn.faceIds.flatMap((faceId) => edgeIdsOf(shape.face(faceId)))]);
+  const pointIds = new Set([...edgeIds].flatMap((edgeId) => [shape.edge(edgeId).a, shape.edge(edgeId).b]));
+  for (const faceId of drawn.faceIds) shape.removeFace(faceId);
+  removeUnused(shape, edgeIds, pointIds);
+}
+
+// Removes those of the lines that no face uses, and then those of the points
+// that no line uses.
+function removeUnused(shape, edgeIds, pointIds) {
+  for (const edgeId of edgeIds) if (shape.hasEdge(edgeId) && !shape.facesUsingEdge(edgeId).length) shape.removeEdge(edgeId);
+  for (const pointId of pointIds) if (shape.hasPoint(pointId) && !shape.edgesAt(pointId).length) shape.removePoint(pointId);
 }
 
 function writePiece(shape, plan, { vertices, faces, chains }) {
@@ -57,8 +77,7 @@ function writePiece(shape, plan, { vertices, faces, chains }) {
   const loopsOf = (face) => face.loops.map((loop) => loop.map(entryOf));
   const oldEdgeIds = new Set(plan.faceIds.flatMap((faceId) => edgeIdsOf(shape.face(faceId))));
   replaceFaces(shape, plan.faceIds, faces, loopsOf);
-  for (const edgeId of oldEdgeIds) if (shape.hasEdge(edgeId) && !shape.facesUsingEdge(edgeId).length) shape.removeEdge(edgeId);
-  for (const pointId of plan.pointIds) if (shape.hasPoint(pointId) && !shape.edgesAt(pointId).length) shape.removePoint(pointId);
+  removeUnused(shape, oldEdgeIds, plan.pointIds);
 }
 
 // A face that comes back as one piece keeps its id and fields. A face that
