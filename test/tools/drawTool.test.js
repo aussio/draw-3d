@@ -10,6 +10,7 @@ import { sceneCounts } from '../../src/ui/status.js';
 import { memoryStorage } from '../app/fakes.js';
 import { readShapeFile } from '../doc/shapeChecks.js';
 import { queryParts, queryPartsForModel } from '../query/viewHelpers.js';
+import { dragThrough, levelCircle } from './toolSetup.js';
 
 const CAMERA = [3, 4, 5];
 const TARGET = [0.5, 0.5, 0.5];
@@ -201,13 +202,13 @@ describe('draw tool: the open object', () => {
     ]);
   });
 
-  it('joins a point of the open object, and lines up with one of another object', () => {
+  it('joins a point of the open object, and starts in the object of any other point', () => {
     const setup = drawSetup('box.json', { lineDirection: 'x' });
     drag(setup, [2, 0, 0], [3, 0, 0]);
     setup.tool.move(event(setup, setup.viewport.toScreen([3, 0, 0]), false));
     expect(setup.tool.feedback().markers).toEqual([{ position: [3, 0, 0], kind: 'snapped', label: 'point' }]);
     setup.tool.move(event(setup, setup.viewport.toScreen([1, 0, 1]), false));
-    expect(setup.tool.feedback().markers).toEqual([{ position: [1, 0, 1], kind: 'snapped', label: 'point · Box', tone: 'lineUp' }]);
+    expect(setup.tool.feedback().markers).toEqual([{ position: [1, 0, 1], kind: 'snapped', label: 'point' }]);
   });
 });
 
@@ -385,13 +386,48 @@ describe('draw tool: a line that touches an object with nothing open', () => {
     expect(setup.doc.scene.shapeOfObject(otherId).points()).toHaveLength(2);
   });
 
-  it('still goes into the open object when it starts on a point of another object', () => {
+  it('goes into the object of the point it starts on while another object is open, and opens it', () => {
     const { setup, otherId } = withOtherObject();
     setup.session.setOpenObject(otherId);
     drag(setup, [1, 0, 1], OTHER_START);
+    expect(setup.session.openObjectId).toBe(BOX_OBJECT);
+    expect(lastEdge(setup.doc).a).toBe(GROUND_POINT);
+    expect(setup.doc.scene.shapeOfObject(BOX_OBJECT).points()).toHaveLength(9);
+    expect(pointPositions(setup.doc.scene.shapeOfObject(otherId))).toEqual([[...OTHER_START], [...OTHER_END]]);
+  });
+
+  it('goes into the object of the line it starts on while another object is open, and opens it', () => {
+    const { setup, otherId } = withOtherObject();
+    setup.session.setOpenObject(otherId);
+    drag(setup, [1, 1, 0.5], [2, 1, 0.5]);
+    expect(setup.session.openObjectId).toBe(BOX_OBJECT);
+    expect(setup.doc.scene.shapeOfObject(BOX_OBJECT).edges()).toHaveLength(13);
+    expect(setup.doc.scene.shapeOfObject(otherId).edges()).toHaveLength(1);
+  });
+
+  it('goes into the object of the face it starts on, opens it, and offers a new object when it touches nothing there', () => {
+    for (const openFirst of [false, true]) {
+      const { setup, otherId } = withOtherObject();
+      if (openFirst) setup.session.setOpenObject(otherId);
+      setup.session.setSetting('handWobble', 1);
+      const feedback = dragThrough(setup, levelCircle([0.5, 1, 0.5], 0.3));
+      expect(feedback.markers.at(-1).label).toBe('point');
+      expect(setup.session.openObjectId).toBe(BOX_OBJECT);
+      const circle = lastEdge(setup.doc);
+      expect(circle.b).toBe(circle.a);
+      expect(setup.session.looseLine).toEqual({ objectId: BOX_OBJECT, edgeId: circle.id });
+      expect(setup.doc.scene.shapeOfObject(otherId).edges()).toHaveLength(1);
+    }
+  });
+
+  it('stays in the open object when it starts in empty space and only ends on a point of another object', () => {
+    const { setup, otherId } = withOtherObject();
+    setup.session.setOpenObject(otherId);
+    const feedback = drag(setup, [2, 0, 1], [1, 0, 1]);
+    expect(feedback.markers.at(-1)).toEqual({ position: [1, 0, 1], kind: 'snapped', label: 'point · Box', tone: 'lineUp' });
     expect(setup.session.openObjectId).toBe(otherId);
-    expect(pointPositions(setup.doc.scene.shapeOfObject(otherId))).toEqual([[...OTHER_START], [...OTHER_END], [1, 0, 1]]);
     expect(setup.doc.scene.shapeOfObject(BOX_OBJECT).points()).toHaveLength(8);
+    expect(pointPositions(setup.doc.scene.shapeOfObject(otherId))).toEqual([[...OTHER_START], [...OTHER_END], [2, 0, 1], [1, 0, 1]]);
   });
 
   it('redraws the first line of o4 in the tile "want to join" into o2, with no new object and no new points', () => {
@@ -409,15 +445,6 @@ describe('draw tool: a line that touches an object with nothing open', () => {
     expect(setup.session.openObjectId).toBe(TILE_OBJECT);
   });
 });
-
-// Presses at the first world point, moves through the rest and lifts at the
-// last one.
-function dragThrough(setup, worldPoints) {
-  const screens = worldPoints.map((point) => setup.viewport.toScreen(point));
-  setup.tool.down(event(setup, screens[0], true));
-  for (const screen of screens.slice(1)) setup.tool.move(event(setup, screen, true));
-  setup.tool.up(event(setup, screens[screens.length - 1], false));
-}
 
 // `count` + 1 points of `at(angle)`, with the angle running from `from` to `to`.
 function round(count, at, from = 0, to = 2 * Math.PI) {

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { createMoveTool } from '../../src/tools/moveTool.js';
 import { sceneCounts } from '../../src/ui/status.js';
-import { dragBetween, penEvent, pointPosition, toolSetup } from './toolSetup.js';
+import { addLineObject, dragBetween, penEvent, pointPosition, tapAt, toolSetup } from './toolSetup.js';
 
 // Box point 6 sits at (1, 0, 1) and point 2 at (1, 0, 0). Line 20 joins them.
 const MOVED_POINT = 6;
@@ -155,6 +155,28 @@ describe('move tool: the selection', () => {
       [2, 0, 1],
       [1, 1, 1],
     ]);
+  });
+
+  it('opens the object of the point once the drag is done, and not on a tap or a cancel', () => {
+    const setup = toolSetup('box.json', createMoveTool, { lineDirection: 'x' });
+    tapAt(setup, [1, 0, 1]);
+    dragBetween(setup, [1, 0, 1], [2, 0, 1], { lift: false });
+    setup.tool.cancel();
+    expect(setup.session.openObjectId).toBeNull();
+    dragBetween(setup, [1, 0, 1], [2, 0, 1]);
+    expect(setup.session.openObjectId).toBe(BOX_OBJECT);
+  });
+
+  it('opens the object of the point while another object is open, and takes the open one where two share a spot', () => {
+    const setup = toolSetup('box.json', createMoveTool, { lineDirection: 'x' });
+    const otherId = addLineObject(setup.doc, [1, 0, 1], [3, 0, 2]);
+    setup.session.setOpenObject(otherId);
+    dragBetween(setup, [1, 0, 1], [2, 0, 1]);
+    expect(setup.session.openObjectId).toBe(otherId);
+    expect(pointPosition(setup.doc, MOVED_POINT)).toEqual([1, 0, 1]);
+    dragBetween(setup, [1, 0, 1], [1.5, 0, 1]);
+    expect(setup.session.openObjectId).toBe(BOX_OBJECT);
+    expect(pointPosition(setup.doc, MOVED_POINT)).toEqual([1.5, 0, 1]);
   });
 
   it('does nothing from a drag on a line that is not selected', () => {
