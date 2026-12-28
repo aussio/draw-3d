@@ -8,16 +8,17 @@
 // a flat plane through the line, going straight into the piece, and the part
 // on the side of the first face stays.
 import { Box3, Vector3 } from 'three';
-import { closestOnSegment, planeFrame, pointInLoops, signedArea, toFlat } from '../core/planar.js';
-import { NEAR_ZERO, ON_SURFACE_TOLERANCE, PARALLEL_SINE, POINT_JOIN_DISTANCE } from '../core/tolerances.js';
-import { facePlane, loopPath } from '../doc/faceFinding.js';
+import { STRAIGHT_CURVE } from '../core/curves.js';
+import { closestOnSegment, flatDistance, mix, planeFrame, pointInLoops, signedArea, toFlat } from '../core/planar.js';
+import { NEAR_ZERO, ON_SURFACE_TOLERANCE, PARALLEL_SINE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
+import { facePlane } from '../doc/faceFinding.js';
+import { loopPath } from '../doc/linePath.js';
+import { SOLID_FACE_COUNT } from '../doc/openings.js';
+import { byNumber, edgeIdsOf } from '../doc/shape.js';
 import { SOLID_OK, asWalls, pieceSolid, solidData } from './apply.js';
 
 const NOT_CLOSED = 'Cut needs a closed shape: every side needs a face.';
 
-// Faces whose normals agree this closely face the same way, such as the
-// front and back of a wall.
-const SAME_DIRECTION_COSINE = 0.999;
 // The cutter reaches this many times the piece's size past it on each side,
 // plus a margin in meters, so it always passes all the way through.
 const CUTTER_REACH_FACTOR = 2;
@@ -60,7 +61,7 @@ export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines
   const knives = knifePlanes(faces, outline);
   const solids = cutSolids(manifold, shape, piece, outline, knives);
   if (!solids || solids.problem) return solids;
-  const usedIndexes = [...new Set(faces.flatMap((face) => face.cutParts.map((part) => part.cutLine.index)))].sort((first, second) => first - second);
+  const usedIndexes = [...new Set(faces.flatMap((face) => face.cutParts.map((part) => part.cutLine.index)))].sort(byNumber);
   return {
     plan: Object.freeze({
       objectId,
@@ -88,13 +89,12 @@ export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines
 // stray faces use stay out too.
 function closedPart(shape, piece) {
   const kept = new Set(piece.faceIds);
-  const faceEdges = (faceId) => new Set(shape.face(faceId).loops.flat().map(Math.abs));
   const keptFacesOn = (edgeId) => shape.facesUsingEdge(edgeId).filter((faceId) => kept.has(faceId)).length;
   let removedOne = true;
   while (removedOne) {
     removedOne = false;
     for (const faceId of kept) {
-      if (![...faceEdges(faceId)].some((edgeId) => keptFacesOn(edgeId) < 2)) continue;
+      if (!edgeIdsOf(shape.face(faceId)).some((edgeId) => keptFacesOn(edgeId) < SOLID_FACE_COUNT)) continue;
       kept.delete(faceId);
       removedOne = true;
     }
@@ -116,17 +116,19 @@ function closedPart(shape, piece) {
   return { pointIds, edgeIds, faceIds };
 }
 
-// Every line that one of the faces uses has exactly two of them on it.
+// Every line that one of the faces uses has exactly two of them on it. This
+// counts faces, so a face that runs out and back along a line counts once.
+// The check in doc/faceFinding.js counts each use, so there it counts twice.
 function isClosed(shape, faceIds) {
   const faceSet = new Set(faceIds);
-  const usedEdges = new Set(faceIds.flatMap((faceId) => shape.face(faceId).loops.flat().map(Math.abs)));
-  return [...usedEdges].every((edgeId) => shape.facesUsingEdge(edgeId).filter((faceId) => faceSet.has(faceId)).length === 2);
+  const usedEdges = new Set(faceIds.flatMap((faceId) => edgeIdsOf(shape.face(faceId))));
+  return [...usedEdges].every((edgeId) => shape.facesUsingEdge(edgeId).filter((faceId) => faceSet.has(faceId)).length === SOLID_FACE_COUNT);
 }
 
 // A path's directions turn into the object. Open path points are fractions
 // of the line's length, which stay; a closed path's meters shrink by the
 // object's scale, which is the same on every axis.
-function toObjectSpace({ index, a, b, curve = { type: 'line' } }, space, scale) {
+function toObjectSpace({ index, a, b, curve = STRAIGHT_CURVE }, space, scale) {
   return { index, a: space.toObject(a), b: space.toObject(b), curve: curveToObject(curve, space, scale) };
 }
 
@@ -233,7 +235,7 @@ function grownLoop(loop, face, growth) {
 }
 
 function isEdgeSide(start, end, face) {
-  const middle = flatMix(start, end, 1 / 2);
+  const middle = mix(start, end, 1 / 2);
   const onEdge = face.loops.some((faceLoop) => nearLoop(middle, faceLoop, ON_SURFACE_TOLERANCE));
   const onCutLine = face.cutParts.some((part) => flatSegmentDistance(middle, part.a, part.b) < ON_SURFACE_TOLERANCE);
   return onEdge && !onCutLine;
@@ -382,10 +384,10 @@ function splitDrawing(lines) {
   };
   const pieces = new Set();
   lines.forEach(([a, b], index) => {
-    const ts = [0, 1, ...lines.flatMap((other, otherIndex) => (otherIndex === index ? [] : crossings(a, b, other[0], other[1])))].sort((first, second) => first - second);
+    const ts = [0, 1, ...lines.flatMap((other, otherIndex) => (otherIndex === index ? [] : crossings(a, b, other[0], other[1])))].sort(byNumber);
     let previous = pointId(a);
     for (const t of ts) {
-      const id = pointId(flatMix(a, b, t));
+      const id = pointId(mix(a, b, t));
       if (id !== previous) pieces.add(previous < id ? `${previous},${id}` : `${id},${previous}`);
       previous = id;
     }
@@ -454,11 +456,11 @@ function insideParts(a, b, loops) {
   const length = flatDistance(a, b);
   if (length < ON_SURFACE_TOLERANCE) return [];
   const sides = loops.flatMap((loop) => loop.map((point, index) => [point, loop[(index + 1) % loop.length]]));
-  const ts = [0, 1, ...sides.flatMap(([c, d]) => crossings(a, b, c, d))].sort((first, second) => first - second);
+  const ts = [0, 1, ...sides.flatMap(([c, d]) => crossings(a, b, c, d))].sort(byNumber);
   const parts = [];
   for (let index = 0; index + 1 < ts.length; index++) {
     const [startT, endT] = [ts[index], ts[index + 1]];
-    if ((endT - startT) * length < ON_SURFACE_TOLERANCE || !pointInLoops(flatMix(a, b, (startT + endT) / 2), loops)) continue;
+    if ((endT - startT) * length < ON_SURFACE_TOLERANCE || !pointInLoops(mix(a, b, (startT + endT) / 2), loops)) continue;
     const last = parts[parts.length - 1];
     if (last && (startT - last[1]) * length < ON_SURFACE_TOLERANCE) last[1] = endT;
     else parts.push([startT, endT]);
@@ -491,18 +493,6 @@ function heightAbove(point, frame) {
 
 function fromFlat([x, y], frame) {
   return new Vector3(...frame.origin).addScaledVector(new Vector3(...frame.u), x).addScaledVector(new Vector3(...frame.v), y).toArray();
-}
-
-function mix(a, b, t) {
-  return a.map((value, axis) => value + (b[axis] - value) * t);
-}
-
-function flatMix(a, b, t) {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-}
-
-function flatDistance(a, b) {
-  return Math.hypot(b[0] - a[0], b[1] - a[1]);
 }
 
 function averageOf(points) {

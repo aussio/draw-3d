@@ -1,7 +1,7 @@
 // Show openings: the lines with 1 face (openings) and with 3 or more faces
 // (extra faces), and how many openings they make.
 import { describe, expect, it } from 'vitest';
-import { findOpenings, shapeOpenings } from '../../src/doc/openings.js';
+import { faceUses, findOpenings, shapeOpenings } from '../../src/doc/openings.js';
 import { createScene } from '../../src/doc/scene.js';
 import { readScene } from '../../src/format/sceneFormat.js';
 import { sceneFromFile } from './shapeChecks.js';
@@ -89,5 +89,12 @@ describe('Show openings', () => {
     const found = findOpenings(createScene(readScene(JSON.stringify(file)).model)).objects[0];
     expect(found.openingLines).toEqual([6, 7, 8, 9]);
     expect(found.openings).toBe(1);
+  });
+});
+
+describe('faceUses', () => {
+  it('counts each use of a line, so a face that runs out and back along it counts twice', () => {
+    const uses = faceUses([{ loops: [[1, 2, 3, -2]] }, { loops: [[-1], [4]] }]);
+    expect([...uses]).toEqual([[1, 2], [2, 2], [3, 1], [4, 1]]);
   });
 });

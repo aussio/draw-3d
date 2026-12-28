@@ -8,7 +8,7 @@ Reads, checks and writes scene files in format version 4, as [docs/format-v4.md]
 
 Nothing here touches the DOM, keeps state or knows about undo. The file actions in `app/` and the library panel in `ui/` call these functions.
 
-Imports from: `core/` only. It reuses the curve table's `check` and `closedAllowed`, and the `segments` and `detail` limits in `core/settings.js`.
+Imports from: `doc/` and `core/`. It reuses the curve table's `check` and `closedAllowed`, and the `segments` and `detail` limits in `core/settings.js`. The id rules and the default transform come from `doc/scene.js`. The defaults of lines and faces come from `doc/shape.js`.
 
 ## Plain scene data
 

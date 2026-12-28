@@ -6,14 +6,15 @@ Imports from: no other layer. Files in `core/` may import each other.
 
 | File | Job |
 |---|---|
-| `tolerances.js` | Every shared tolerance and the rounding to the file's decimals. |
-| `curves.js` | One table entry per curve type (`line`, `path`). A path can be open or closed. |
+| `tolerances.js` | Every shared tolerance and the rounding to the file's decimals. `roundPosition` rounds a new point. `SAME_DIRECTION_COSINE` is the limit for two directions that count as the same. |
+| `curves.js` | One table entry per curve type (`line`, `path`). A path can be open or closed. `curvePoints(curve, a, b, segments)` gives the points of a line that is not in a shape. `segmentsForNewLine(curve, strokeSegments)` gives the number of pieces of a new line. |
 | `strokeFit.js` | Pen points to a path curve, open or closed. |
-| `planar.js` | Plane of a loop, flat positions, areas, inside tests, crossings, triangles. `triangulateFlat` turns all triangles of a face together when they come out clockwise, so thin triangles from points in a row keep the face's direction. |
+| `planar.js` | Plane of a loop, flat positions, areas, inside tests, crossings, triangles. `triangulateFlat` turns all triangles of a face together when they come out clockwise, so thin triangles from points in a row keep the face's direction. The small math on positions is here too: `distance`, `flatDistance`, `mix`, `sameSpot` and `positiveModulo`. |
+| `freeze.js` | `deepFreeze(value)` stops any later change to a value and to everything inside it. |
 | `settings.js` | The settings table and its check. |
 | `statusText.js` | `errorText(text)` marks a status line text as an error: the user's action did not happen or failed. Every other status text is a plain string. `readStatusText` reads either as `{ text, error }`. |
 
-Positions are plain `[x, y, z]` arrays, the same as in the file. A straight line's curve is `{ type: 'line' }`.
+Positions are plain `[x, y, z]` arrays, the same as in the file. A straight line's curve is `{ type: 'line' }`, which is `STRAIGHT_CURVE` in `curves.js`.
 
 ## How to add
 

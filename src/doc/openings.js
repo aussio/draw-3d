@@ -4,8 +4,8 @@
 // faces has an inside wall or faces on top of each other. A line with no
 // face is a plain drawn line, so it is no problem.
 
-// How many faces a line of a closed solid has.
-const CLOSED_FACE_COUNT = 2;
+// Every line of a closed solid has exactly this many faces.
+export const SOLID_FACE_COUNT = 2;
 
 // For every object that places a shape: its opening lines and its lines
 // with extra faces, as sorted line ids, and how many openings it has. An
@@ -29,23 +29,24 @@ export function findOpenings(scene) {
 
 // The opening lines and the lines with extra faces of one shape.
 export function shapeOpenings(shape) {
-  const uses = faceUses(shape);
+  const uses = faceUses(shape.faces());
   const openingLines = [];
   const extraFaceLines = [];
   for (const edge of shape.edges()) {
     const count = uses.get(edge.id) ?? 0;
     if (count === 1) openingLines.push(edge.id);
-    if (count > CLOSED_FACE_COUNT) extraFaceLines.push(edge.id);
+    if (count > SOLID_FACE_COUNT) extraFaceLines.push(edge.id);
   }
   return { openingLines, extraFaceLines, openings: groupCount(shape, openingLines) };
 }
 
 // How many times the faces use each line. A face whose outline runs along
 // a line twice, out and back, closes that line by itself, so each use
-// counts.
-function faceUses(shape) {
+// counts. A map from line id to count, with no entry for a line that no face
+// uses.
+export function faceUses(faces) {
   const uses = new Map();
-  for (const face of shape.faces()) {
+  for (const face of faces) {
     for (const loop of face.loops) {
       for (const entry of loop) uses.set(Math.abs(entry), (uses.get(Math.abs(entry)) ?? 0) + 1);
     }

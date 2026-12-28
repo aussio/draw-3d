@@ -31,7 +31,10 @@
 // `model.shapes[0].edges[12].b: point 57 does not exist`. Point parts use the
 // file's array places: `points[3][0]` is the id and `points[3][1]` is x.
 import { curves } from '../core/curves.js';
+import { sameSpot } from '../core/planar.js';
 import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
+import { IDENTITY_TRANSFORM, OBJECT_LETTER, SHAPE_LETTER, STRING_ID_PATTERN, idNumber } from '../doc/scene.js';
+import { EDGE_DEFAULTS, FACE_DEFAULTS, FIRST_ID } from '../doc/shape.js';
 
 const FORMAT_NAME = 'line-cube-scene';
 const FORMAT_VERSION = 4;
@@ -51,17 +54,11 @@ const MOST_BYTES_PER_TEXT_UNIT = 3;
 // Meters from the origin on any one axis.
 const COORDINATE_LIMIT = 10000;
 
-// Ids are whole numbers from 1 to this, the largest 32-bit signed integer.
+// Ids are whole numbers from FIRST_ID to this, the largest 32-bit signed integer.
 const ID_LIMIT = 2147483647;
-const SMALLEST_ID = 1;
 
 // `segments` and `detail` count pieces, so they start at 1.
 const SMALLEST_COUNT = 1;
-
-// The kind letters of the model's string ids.
-const SHAPE_LETTER = 's';
-const OBJECT_LETTER = 'o';
-const STRING_ID_PATTERN = /^([a-z])([1-9][0-9]*)$/;
 
 // A point is written as [id, x, y, z].
 const POINT_ARRAY_LENGTH = 4;
@@ -73,9 +70,6 @@ const UNIT_QUATERNION_TOLERANCE = 0.0001;
 const QUATERNION_LENGTH = 4;
 
 const INDENT = '  ';
-
-const STRAIGHT_CURVE = { type: 'line' };
-const IDENTITY_TRANSFORM = { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
 
 // Where the data comes from. A file writes points as arrays and carries
 // `format` and `version`; plain data does not.
@@ -142,9 +136,9 @@ const KINDS = {
       { key: 'id', required: true, check: checkLocalId },
       { key: 'a', required: true, check: checkLocalId },
       { key: 'b', required: true, check: checkLocalId },
-      { key: 'segments', default: 1, check: wholeNumberCheck(SEGMENTS_LIMIT) },
-      { key: 'smooth', default: false, check: checkBoolean },
-      { key: 'curve', default: STRAIGHT_CURVE, item: 'curve' },
+      { key: 'segments', default: EDGE_DEFAULTS.segments, check: wholeNumberCheck(SEGMENTS_LIMIT) },
+      { key: 'smooth', default: EDGE_DEFAULTS.smooth, check: checkBoolean },
+      { key: 'curve', default: EDGE_DEFAULTS.curve, item: 'curve' },
       EXTRAS_FIELD,
     ],
   },
@@ -166,7 +160,7 @@ const KINDS = {
     fields: [
       { key: 'id', required: true, check: checkLocalId },
       { key: 'loops', required: true, check: checkLoopShapes },
-      { key: 'detail', default: 1, check: wholeNumberCheck(DETAIL_LIMIT) },
+      { key: 'detail', default: FACE_DEFAULTS.detail, check: wholeNumberCheck(DETAIL_LIMIT) },
       { key: 'material', notSupported: true },
       { key: 'backMaterial', notSupported: true },
       { key: 'uv', notSupported: true },
@@ -210,7 +204,7 @@ const KINDS = {
     fields: [
       { key: 'a', required: true, check: checkPosition },
       { key: 'b', required: true, check: checkPosition },
-      { key: 'curve', default: STRAIGHT_CURVE, item: 'curve' },
+      { key: 'curve', default: EDGE_DEFAULTS.curve, item: 'curve' },
     ],
   },
 };
@@ -409,15 +403,15 @@ function writePoint(point) {
 // Checks of single values. Each throws a problem at its place.
 
 function checkLocalId(value, place) {
-  if (!Number.isInteger(value) || value < SMALLEST_ID || value > ID_LIMIT) {
-    fail(place, `must be a whole number from ${SMALLEST_ID} to ${ID_LIMIT}`);
+  if (!Number.isInteger(value) || value < FIRST_ID || value > ID_LIMIT) {
+    fail(place, `must be a whole number from ${FIRST_ID} to ${ID_LIMIT}`);
   }
 }
 
 // nextId may sit one above the largest id, so the counter can reach it.
 function checkNextId(value, place) {
-  if (!Number.isInteger(value) || value < SMALLEST_ID || value > ID_LIMIT + 1) {
-    fail(place, `must be a whole number from ${SMALLEST_ID} to ${ID_LIMIT + 1}`);
+  if (!Number.isInteger(value) || value < FIRST_ID || value > ID_LIMIT + 1) {
+    fail(place, `must be a whole number from ${FIRST_ID} to ${ID_LIMIT + 1}`);
   }
 }
 
@@ -425,7 +419,7 @@ function stringIdCheck(letter) {
   return (value, place) => {
     const match = typeof value === 'string' && STRING_ID_PATTERN.exec(value);
     if (!match || match[1] !== letter || Number(match[2]) > ID_LIMIT) {
-      fail(place, `must be "${letter}" and a whole number from ${SMALLEST_ID} to ${ID_LIMIT}, such as "${letter}${SMALLEST_ID}"`);
+      fail(place, `must be "${letter}" and a whole number from ${FIRST_ID} to ${ID_LIMIT}, such as "${letter}${FIRST_ID}"`);
     }
   };
 }
@@ -530,10 +524,6 @@ function isPlainObject(value) {
 // ---------------------------------------------------------------------------
 // Checks across items: ids, links, loops and curves.
 
-function idNumber(id) {
-  return typeof id === 'number' ? id : Number(id.slice(1));
-}
-
 function largestId(ids) {
   return ids.reduce((largest, id) => Math.max(largest, idNumber(id)), 0);
 }
@@ -625,7 +615,7 @@ function checkLoop(loop, edges, place) {
 
 function checkCutLines(cuts) {
   cuts.forEach((cut, index) => {
-    const closed = cut.a.every((coordinate, axis) => coordinate === cut.b[axis]);
+    const closed = sameSpot(cut.a, cut.b);
     checkCurve(cut.curve, cut.a, cut.b, closed, `view.cuts[${index}]`);
   });
 }

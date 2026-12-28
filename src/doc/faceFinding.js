@@ -2,35 +2,31 @@
 // otherwise the loops the line closes become faces. New faces on a closed
 // shape point outward, and faces that share a line use it in opposite directions.
 import { Vector3 } from 'three';
-import { curves } from '../core/curves.js';
-import { loopCrossesItself, newellNormal, planeFrame, pointInLoops, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
+import { STRAIGHT_TYPE } from '../core/curves.js';
+import { TRIPLE_PRODUCT_PER_VOLUME, flatDistance, loopCrossesItself, mix, newellNormal, planeFrame, pointInLoops, positiveModulo, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
-import { faceFields } from './shape.js';
+import { entryPath, loopPath } from './linePath.js';
+import { SOLID_FACE_COUNT, faceUses } from './openings.js';
+import { FACE_DEFAULTS, byNumber, edgeIdsOf, faceFields, facesAtPoint } from './shape.js';
 
 // A loop of straight lines needs three entries to hold an area. A loop with
 // a curved line can hold one with fewer: one closed line, such as a drawn
 // circle, or two lines between the same two points, such as a rainbow and
 // its base.
-const MIN_LOOP_LENGTH = 3;
+export const MIN_LOOP_LENGTH = 3;
 const MIN_CURVED_LOOP_LENGTH = 1;
-const STRAIGHT_TYPE = 'line';
 // A loop of 4 entries fills as a patch, so a new one takes the detail
 // argument. Other new faces fill flat or as a fan, which ignores detail.
 const PATCH_LOOP_LENGTH = 4;
-const DEFAULT_DETAIL = 1;
-// Every line of a closed solid has exactly this many faces.
-const SOLID_FACE_COUNT = 2;
 
 const FULL_TURN = 2 * Math.PI;
 // A line that leaves a point within this angle of the way the walk came in
 // overlaps that line, so the walk takes it last.
 const SAME_DIRECTION_ANGLE = 1e-9;
-// A tetrahedron's volume is its triple product over 6.
-const TRIPLE_PRODUCT_PER_VOLUME = 6;
 
 // The faces a new line makes: the pieces of the face it splits, or else the
 // new faces around it. Returns the ids of the new faces.
-export function facesForNewEdge(shape, edgeId, { detail = DEFAULT_DETAIL } = {}) {
+export function facesForNewEdge(shape, edgeId, { detail = FACE_DEFAULTS.detail } = {}) {
   const pieces = splitFaceByEdge(shape, edgeId);
   if (pieces.length) return pieces;
   const filled = fillFacesAround(shape, edgeId, { detail });
@@ -53,11 +49,6 @@ function splitFaceByEdge(shape, edgeId) {
     if (pieces) return replaceFace(shape, face, pieces);
   }
   return [];
-}
-
-function facesAtPoint(shape, pointId) {
-  const faceIds = shape.edgesAt(pointId).flatMap((edgeId) => shape.facesUsingEdge(edgeId));
-  return [...new Set(faceIds)].sort((first, second) => first - second);
 }
 
 // The loops of each piece, or null when the line does not split the face.
@@ -135,7 +126,7 @@ function runsInside(shape, edgeId, frame, flatLoops) {
   for (let index = 1; index < path.length; index++) {
     for (const flatLoop of flatLoops) {
       for (const crossing of segmentCrossings(path[index - 1], path[index], flatLoop)) {
-        const at = mixFlat(path[index - 1], path[index], crossing.t);
+        const at = mix(path[index - 1], path[index], crossing.t);
         if (!ends.some((end) => flatDistance(at, end) <= ON_SURFACE_TOLERANCE)) return false;
       }
     }
@@ -154,7 +145,7 @@ function runsInside(shape, edgeId, frame, flatLoops) {
 // it sits inside a closed solid, and a face there would be a wall inside. A
 // newly drawn line has no face yet, so this never stops the faces of a
 // drawn line. Returns the ids of the new faces.
-export function fillFacesAround(shape, edgeId, { detail = DEFAULT_DETAIL } = {}) {
+export function fillFacesAround(shape, edgeId, { detail = FACE_DEFAULTS.detail } = {}) {
   const edge = shape.edge(edgeId);
   const found = edge.a === edge.b ? closedLineLoops(shape, edgeId) : [...flatLoopsAround(shape, edgeId), ...bentLoopsAround(shape, edgeId)];
   const known = new Set(shape.faces().map((face) => loopKey(face.loops[0])));
@@ -165,7 +156,7 @@ export function fillFacesAround(shape, edgeId, { detail = DEFAULT_DETAIL } = {})
     if (known.has(key) || inside[index]) continue;
     known.add(key);
     const oriented = orientLikeNeighbors(shape, loop);
-    added.push(shape.addFace({ loops: [oriented], detail: oriented.length === PATCH_LOOP_LENGTH ? detail : DEFAULT_DETAIL }));
+    added.push(shape.addFace({ loops: [oriented], detail: oriented.length === PATCH_LOOP_LENGTH ? detail : FACE_DEFAULTS.detail }));
   }
   return added;
 }
@@ -282,9 +273,9 @@ function leavingAngle(shape, entry, frame) {
   return Math.atan2(next[1] - start[1], next[0] - start[0]);
 }
 
-// Drops each entry that the walk takes straight back, over and over, around
-// the loop.
-function withoutBackAndForth(entries) {
+// The loop without each entry that runs along a line and straight back along
+// it, over and over, around the loop.
+export function withoutBackAndForth(entries) {
   const kept = [];
   for (const entry of entries) {
     if (kept.length && kept[kept.length - 1] === -entry) kept.pop();
@@ -388,15 +379,15 @@ function surfaceOf(shape, faceId) {
       }
     }
   }
-  return [...found].sort((first, second) => first - second);
+  return [...found].sort(byNumber);
 }
 
+// Counts each use of a line, so a face that runs out and back along a line
+// closes it by itself. Cut's check in cut/plan.js counts faces, so there it
+// does not.
 function isClosed(shape, surface) {
-  const uses = new Map();
-  for (const faceId of surface) {
-    for (const entry of shape.face(faceId).loops.flat()) uses.set(Math.abs(entry), (uses.get(Math.abs(entry)) ?? 0) + 1);
-  }
-  return [...uses.values()].every((count) => count === 2);
+  const uses = faceUses(surface.map((faceId) => shape.face(faceId)));
+  return [...uses.values()].every((count) => count === SOLID_FACE_COUNT);
 }
 
 // Picks which faces to turn: each face uses its shared lines opposite to its
@@ -451,22 +442,7 @@ function turnFaceAround(shape, faceId) {
 }
 
 // ---------------------------------------------------------------------------
-// Paths and planes.
-
-// The sampled path of a loop entry from its start point to its end point,
-// with the line's own `segments`, so it matches what the mesh draws.
-function entryPath(shape, entry) {
-  const edge = shape.edge(Math.abs(entry));
-  const a = shape.pointPosition(edge.a);
-  const b = shape.pointPosition(edge.b);
-  const path = curves[edge.curve.type].sample(edge.curve, a, b, edge.segments).map((sample) => sample.point);
-  return entry > 0 ? path : path.reverse();
-}
-
-// The sampled points around a loop, each point once.
-export function loopPath(shape, loop) {
-  return loop.flatMap((entry) => entryPath(shape, entry).slice(0, -1));
-}
+// Planes and loops.
 
 // The plane of a face's outline: its average facing direction through the
 // middle of its points. Null when the outline has no area.
@@ -513,7 +489,7 @@ function crossesItself(shape, loop) {
 export function loopKey(loop) {
   return loop
     .map(Math.abs)
-    .sort((first, second) => first - second)
+    .sort(byNumber)
     .join(',');
 }
 
@@ -533,10 +509,6 @@ function flatPath(shape, loop, frame) {
   return loopPath(shape, loop).map((point) => toFlat(point, frame));
 }
 
-function edgeIdsOf(face) {
-  return [...new Set(face.loops.flat().map(Math.abs))];
-}
-
 // Entries of a loop from one place up to, not including, another, going
 // round past the end.
 function cyclicSlice(loop, from, to) {
@@ -554,18 +526,6 @@ function rememberEach(answer) {
   };
 }
 
-function positiveModulo(value, size) {
-  return ((value % size) + size) % size;
-}
-
 function midpoint(first, second) {
   return [(first[0] + second[0]) / 2, (first[1] + second[1]) / 2];
-}
-
-function mixFlat(first, second, fraction) {
-  return [first[0] + (second[0] - first[0]) * fraction, first[1] + (second[1] - first[1]) * fraction];
-}
-
-function flatDistance(first, second) {
-  return Math.hypot(first[0] - second[0], first[1] - second[1]);
 }

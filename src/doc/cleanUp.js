@@ -4,22 +4,17 @@
 // closed solid. It never merges two faces, never removes a line that a face
 // still needs, and never joins curved lines.
 import { Vector3 } from 'three';
-import { curves } from '../core/curves.js';
-import { closestOnSegment } from '../core/planar.js';
-import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE } from '../core/tolerances.js';
-import { loopKey, loopPath } from './faceFinding.js';
+import { STRAIGHT_TYPE, curves } from '../core/curves.js';
+import { closestOnSegment, distance } from '../core/planar.js';
+import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
+import { MIN_LOOP_LENGTH, loopKey, withoutBackAndForth } from './faceFinding.js';
 import { removeInsideFaces } from './insideFaces.js';
+import { loopPath } from './linePath.js';
+import { SOLID_FACE_COUNT } from './openings.js';
+import { facesAtPoint, otherEnd } from './shape.js';
 
-// Two straight lines run on in one direction, or turn straight back, when
-// the cosine of the angle between them is above this, or below its negative.
-// It is a turn of about 2.5 degrees.
-const SAME_DIRECTION_COSINE = 0.999;
-// A loop needs at least this many lines to hold an area.
-const MIN_LOOP_LENGTH = 3;
 // A spare point has exactly this many lines.
 const SPARE_POINT_LINES = 2;
-// Every line of a closed solid has exactly this many faces.
-const SOLID_LINE_FACES = 2;
 // Each round of steps either changes the shape or ends the clean up. The cap
 // stops a loop if two steps ever undo each other's work.
 const MAX_ROUNDS = 100;
@@ -217,7 +212,7 @@ function crowdedTwins(shape, doubled, plan) {
 // line with 4 faces, they would no longer bound a closed solid, and the
 // walls around them could not go.
 function crowdsLine(shape, edgeId, twin, plan) {
-  const most = Math.max(SOLID_LINE_FACES, shape.facesUsingEdge(edgeId).length, shape.facesUsingEdge(twin).length);
+  const most = Math.max(SOLID_FACE_COUNT, shape.facesUsingEdge(edgeId).length, shape.facesUsingEdge(twin).length);
   return facesUsingAfter(shape, twin, plan) > most;
 }
 
@@ -455,7 +450,7 @@ function planFaces(work, faceIds, rewrite, endsAfter) {
     const loops = [];
     let gone = false;
     for (const [index, loop] of face.loops.entries()) {
-      const rewritten = withoutSpikes(loop.flatMap(rewrite));
+      const rewritten = withoutBackAndForth(loop.flatMap(rewrite));
       if (rewritten.length < MIN_LOOP_LENGTH) {
         if (!hasNoArea(shape, loop, flatWidth)) return null;
         if (index === 0) gone = true;
@@ -474,20 +469,6 @@ function planFaces(work, faceIds, rewrite, endsAfter) {
 function applyFaces(shape, { removals, updates }) {
   removals.forEach((faceId) => shape.removeFace(faceId));
   updates.forEach(({ faceId, loops }) => shape.updateFace(faceId, { loops }));
-}
-
-// The loop without entries that run along a line and straight back along it.
-function withoutSpikes(loop) {
-  const kept = [];
-  for (const entry of loop) {
-    if (kept.length && kept[kept.length - 1] === -entry) kept.pop();
-    else kept.push(entry);
-  }
-  while (kept.length > 1 && kept[0] === -kept[kept.length - 1]) {
-    kept.shift();
-    kept.pop();
-  }
-  return kept;
 }
 
 // A loop that can bound a face: each entry starts where the one before it
@@ -533,10 +514,6 @@ function hasNoArea(shape, loop, flatWidth) {
 
 const STEPS = [weldPoints, joinDoubledLines, foldSpikes, removeInsideWalls, removeLeftovers, removeSparePoints];
 
-function facesAtPoint(shape, pointId) {
-  return [...new Set(shape.edgesAt(pointId).flatMap((edgeId) => shape.facesUsingEdge(edgeId)))].sort(byNumber);
-}
-
 // The entry that runs along the line with these ends, starting at `start`.
 function signedEntry(ends, edgeId, start) {
   return ends.a === start ? edgeId : -edgeId;
@@ -551,11 +528,7 @@ function inScope(work, pointId) {
 }
 
 function isStraight(edge) {
-  return edge.curve.type === 'line';
-}
-
-function otherEnd(edge, pointId) {
-  return edge.a === pointId ? edge.b : edge.a;
+  return edge.curve.type === STRAIGHT_TYPE;
 }
 
 // The cosine of the turn at `middle`, from the run start-to-middle to the
@@ -565,12 +538,4 @@ function directionCosine(start, middle, end) {
   const outgoing = new Vector3(...end).sub(new Vector3(...middle));
   const lengths = incoming.length() * outgoing.length();
   return lengths === 0 ? 0 : incoming.dot(outgoing) / lengths;
-}
-
-function distance(first, second) {
-  return Math.hypot(first[0] - second[0], first[1] - second[1], first[2] - second[2]);
-}
-
-function byNumber(first, second) {
-  return first - second;
 }

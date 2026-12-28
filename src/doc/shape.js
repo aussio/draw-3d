@@ -1,19 +1,21 @@
 // One shape: its points, lines and faces, the one id counter they share, and
 // lookup maps so that queries never scan the whole shape.
-import { POINT_DECIMALS, roundToDecimals } from '../core/tolerances.js';
+import { STRAIGHT_CURVE } from '../core/curves.js';
+import { deepFreeze } from '../core/freeze.js';
+import { roundPosition } from '../core/tolerances.js';
 
-// A new shape hands out ids from 1.
-const FIRST_ID = 1;
+// The smallest id. A new shape, and a new scene, hand out ids from here.
+export const FIRST_ID = 1;
 
 // The kinds of item in a shape, as error messages name them.
 const POINT = 'point';
 const EDGE = 'line';
 const FACE = 'face';
 
-// Field defaults, the same as the file's. A missing value always means these.
-const STRAIGHT_CURVE = Object.freeze({ type: 'line' });
-const EDGE_DEFAULTS = Object.freeze({ segments: 1, smooth: false, curve: STRAIGHT_CURVE });
-const FACE_DEFAULTS = Object.freeze({ detail: 1 });
+// Field defaults. The file's field tables use these too, so a missing value
+// always means the same.
+export const EDGE_DEFAULTS = Object.freeze({ segments: 1, smooth: false, curve: STRAIGHT_CURVE });
+export const FACE_DEFAULTS = Object.freeze({ detail: 1 });
 
 // A shape made from plain shape data, as `toData` gives it and readScene
 // returns it: { id, name, nextId, points, edges, faces, extras }. Keys with a
@@ -80,7 +82,7 @@ export function createShape(data) {
   function storeFace(itemId, fields) {
     const face = { ...FACE_DEFAULTS, extras: {}, ...fields, id: itemId };
     face.loops.forEach(checkLoop);
-    for (const edgeId of edgeIdsOfFace(face)) facesAtEdge.get(edgeId).add(itemId);
+    for (const edgeId of edgeIdsOf(face)) facesAtEdge.get(edgeId).add(itemId);
     return store(FACE, face);
   }
 
@@ -100,7 +102,7 @@ export function createShape(data) {
   }
 
   function unlinkFace(face) {
-    for (const edgeId of edgeIdsOfFace(face)) facesAtEdge.get(edgeId).delete(face.id);
+    for (const edgeId of edgeIdsOf(face)) facesAtEdge.get(edgeId).delete(face.id);
   }
 
   // --- queries --------------------------------------------------------------
@@ -121,9 +123,7 @@ export function createShape(data) {
   function edgesBetween(firstPointId, secondPointId) {
     itemOf(secondPointId, POINT);
     return edgesAt(firstPointId).filter((edgeId) => {
-      const edge = itemOf(edgeId, EDGE);
-      const other = edge.a === firstPointId ? edge.b : edge.a;
-      return other === secondPointId;
+      return otherEnd(itemOf(edgeId, EDGE), firstPointId) === secondPointId;
     });
   }
 
@@ -299,20 +299,22 @@ export function faceFields(face) {
   return structuredClone(fields);
 }
 
-// The edge ids that a face uses, each once.
-function edgeIdsOfFace(face) {
-  return new Set(face.loops.flat().map(Math.abs));
+// The ids of the lines that a face uses, each once, in loop order.
+export function edgeIdsOf(face) {
+  return [...new Set(face.loops.flat().map(Math.abs))];
 }
 
-function roundPosition(position) {
-  return position.map((value) => roundToDecimals(value, POINT_DECIMALS));
+// The faces with a line that ends at the point, in id order.
+export function facesAtPoint(shape, pointId) {
+  return [...new Set(shape.edgesAt(pointId).flatMap((edgeId) => shape.facesUsingEdge(edgeId)))].sort(byNumber);
 }
 
-function byNumber(first, second) {
+// The point at the other end of a line. A closed line gives the same point.
+export function otherEnd(edge, pointId) {
+  return edge.a === pointId ? edge.b : edge.a;
+}
+
+// Sorts numbers, such as point, line and face ids, from low to high.
+export function byNumber(first, second) {
   return first - second;
-}
-
-function deepFreeze(value) {
-  if (value && typeof value === 'object') Object.values(value).forEach(deepFreeze);
-  return Object.freeze(value);
 }

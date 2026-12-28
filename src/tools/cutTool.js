@@ -4,10 +4,10 @@
 // every cut line. With a face chosen, cut lines start and stay on that
 // face's plane, whatever face is nearer the pen.
 import { Ray, Vector3 } from 'three';
-import { curves } from '../core/curves.js';
+import { STRAIGHT_CURVE, STRAIGHT_TYPE, curvePoints, segmentsForNewLine } from '../core/curves.js';
 import { pathFromWorldPoints } from '../core/strokeFit.js';
 import { errorText } from '../core/statusText.js';
-import { ON_SURFACE_TOLERANCE, POINT_DECIMALS, roundToDecimals } from '../core/tolerances.js';
+import { ON_SURFACE_TOLERANCE, roundPosition } from '../core/tolerances.js';
 import { cutEdit } from '../cut/apply.js';
 import { screenDistance } from '../query/viewport.js';
 import { chosenFacePlane, worldFacePlane } from './facePlanes.js';
@@ -16,8 +16,6 @@ import { createLineDrag } from './lineDrag.js';
 // Screen pixels the pen may move between down and up and still count as a
 // tap on a cut plan, the same as a line drag needs before it starts.
 const TAP_MOVE_PIXELS = 6;
-// A straight cut line needs only its two ends.
-const STRAIGHT_SEGMENTS = 1;
 // Line lengths in the status line show this many decimals, as Draw does.
 const LENGTH_DECIMALS = 2;
 // Each removed-piece triangle is nine numbers: three corners of x, y, z.
@@ -154,10 +152,12 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
   // Adds the dragged line to the cut lines, in world space. Its wobble lies
   // on the start's face when the whole line is on that face.
   function addCutLine(finished, lineSettings) {
-    const a = roundedPosition(finished.start.position);
-    const b = roundedPosition(finished.end.position);
+    // Cut line ends round to the file's decimals when they are made, as
+    // points do.
+    const a = roundPosition(finished.start.position);
+    const b = roundPosition(finished.end.position);
     const curve = cutLineCurve(finished, lineSettings, a, b);
-    const cutLine = curve.type === 'line' ? { a, b } : { a, b, curve };
+    const cutLine = curve.type === STRAIGHT_TYPE ? { a, b } : { a, b, curve };
     document.edit(CUT_LINE_LABEL, (scene, cuts) => {
       cuts.push(cutLine);
     });
@@ -165,7 +165,7 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
 
   function cutLineCurve(current, lineSettings, a, b) {
     const path = current.strokePath(lineSettings.handWobble, faceNormalOf(current));
-    if (!path) return { type: 'line' };
+    if (!path) return STRAIGHT_CURVE;
     return pathFromWorldPoints(path.points, a, b, {
       normal: path.normal,
       tolerance: lineSettings.strokeTolerance,
@@ -272,8 +272,7 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
     const a = current.start.position;
     const b = current.end.position;
     const curve = cutLineCurve(current, settings, a, b);
-    const segments = curve.type === 'line' ? STRAIGHT_SEGMENTS : settings.strokeSegments;
-    return curves[curve.type].sample(curve, a, b, segments).map((sample) => sample.point);
+    return curvePoints(curve, a, b, segmentsForNewLine(curve, settings.strokeSegments));
   }
 
   // A marker where the cut line starts or ends, and the dashed ring of a
@@ -292,9 +291,4 @@ export function createCutTool({ document, session, viewport, picking, snapping, 
   }
 
   return { name: 'cut', start: cancel, stop: cancel, down, move, up, cancel, clear, feedback };
-}
-
-// Cut line ends round to the file's decimals when they are made, as points do.
-function roundedPosition(position) {
-  return position.map((value) => roundToDecimals(value, POINT_DECIMALS));
 }

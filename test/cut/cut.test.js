@@ -7,7 +7,8 @@ import { createDocument } from '../../src/app/document.js';
 import { POINT_DECIMALS, ON_SURFACE_TOLERANCE, roundToDecimals } from '../../src/core/tolerances.js';
 import { cutEdit } from '../../src/cut/apply.js';
 import { planCut } from '../../src/cut/plan.js';
-import { facePlane, loopPath } from '../../src/doc/faceFinding.js';
+import { facePlane } from '../../src/doc/faceFinding.js';
+import { loopPath } from '../../src/doc/linePath.js';
 import { enclosedVolume, isClosedSurface, readShapeFile, sharedLineSigns } from '../doc/shapeChecks.js';
 import { STROKE_SEGMENTS, boxDocument, cutPlansFor, cutWith, loadManifold, spotOnLine, turned } from './cutHelpers.js';
 

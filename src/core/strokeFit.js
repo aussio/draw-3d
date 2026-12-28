@@ -2,8 +2,8 @@
 // path curve. It simplifies to a tolerance and never smooths, so corners stay.
 // The path may turn back, cross itself, or close on its own start.
 import { Vector2 } from 'three';
-import { curves, pathNormal, toClosedPathPoints, toPathPoints } from './curves.js';
-import { closestOnSegment } from './planar.js';
+import { CLOSED_POINT_MINIMUM, curves, pathNormal, toClosedPathPoints, toPathPoints } from './curves.js';
+import { closestOnSegment, flatDistance, sameSpot } from './planar.js';
 import { STROKE_ROUND_STEP } from './tolerances.js';
 
 // When a path needs more points than the maximum, each new try raises the
@@ -15,8 +15,6 @@ const OPEN_START = [0, 0];
 const OPEN_END = [1, 0];
 // A closed path starts and ends on a, at [0, 0] in meters.
 const CLOSED_END = [0, 0];
-// A closed path keeps at least this many points, or it has no inside.
-const CLOSED_POINT_MINIMUM = 2;
 
 // `options.normal` is the drawing plane's normal. `options.tolerance` is a
 // fraction of the line's size: every pen point stays within that distance of
@@ -55,7 +53,7 @@ function widestPair(loop) {
   const inside = loop.slice(1, -1);
   if (inside.length < CLOSED_POINT_MINIMUM) return inside;
   const start = loop[0];
-  const farIndex = farthestIndex(inside, (point) => distance(point, start));
+  const farIndex = farthestIndex(inside, (point) => flatDistance(point, start));
   const far = inside[farIndex];
   const others = inside.filter((point, index) => index !== farIndex);
   const sideIndex = farthestIndex(others, (point) => closestOnSegment(point, start, far).distance);
@@ -78,7 +76,7 @@ function withoutRepeats(points, start, end, step) {
   const path = [start];
   for (const point of [...points, end]) {
     const last = path[path.length - 1];
-    if (distance(point, last) >= step) path.push(point);
+    if (flatDistance(point, last) >= step) path.push(point);
     else if (point === end) path[path.length - 1] = end;
   }
   if (path.length === 1) path.push(end);
@@ -122,12 +120,4 @@ function markFarthest(path, startIndex, endIndex, tolerance, keep) {
   keep[farthestIndex] = true;
   markFarthest(path, startIndex, farthestIndex, tolerance, keep);
   markFarthest(path, farthestIndex, endIndex, tolerance, keep);
-}
-
-function distance([firstX, firstY], [secondX, secondY]) {
-  return Math.hypot(firstX - secondX, firstY - secondY);
-}
-
-function sameSpot(a, b) {
-  return a.every((coordinate, axis) => coordinate === b[axis]);
 }

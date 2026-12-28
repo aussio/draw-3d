@@ -20,6 +20,7 @@
 //            value; pressing it again goes back to `backTo` if the row has
 //            one. Without `value`, the row turns a true or false setting
 //            over.
+import { deepFreeze } from '../core/freeze.js';
 
 export const COMMANDS = deepFreeze([
   // --- tools ---
@@ -345,9 +346,4 @@ export function keyHint(row) {
   if (!row.key || row.key.includes('+') || row.key.length > 1) return null;
   const hint = row.key.toUpperCase();
   return hint === row.label ? null : hint;
-}
-
-function deepFreeze(value) {
-  if (value && typeof value === 'object') Object.values(value).forEach(deepFreeze);
-  return Object.freeze(value);
 }

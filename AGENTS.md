@@ -10,6 +10,10 @@
 - Every number that means something is a named constant at the top of its file. This covers sizes, tolerances, colors, timings and limits, so a value is tuned in one place. Tolerances that several files share live in one shared file. Bare numbers are for plain math only: 0, 1, 2, -1, a half, and 3 for x, y and z.
 - Apply the rule to the code you write or change.
 
+## Own the code
+
+You own this code. Keep it consistent and small, and reuse shared parts where they fit. Every rule, limit and decision has one home. Before you write one, search for it. If you find two copies, merge them.
+
 ## Bug reports
 
 Every bug report comes with the user's real shape: either the name of a library tile or a scene file. Work only from that shape. If a bug report gives a name, it is most likely a library tile. Look it up in the library first. If a report has no shape, ask the user for one and wait for it before you start. Guessing the shape from screenshots wastes time and tests the wrong thing.
