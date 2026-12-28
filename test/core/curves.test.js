@@ -7,6 +7,7 @@ import {
   curvePoints,
   curves,
   isClosedPath,
+  isGoodClosedCurve,
   pathNormal,
   segmentsForNewLine,
   toClosedPathPoints,
@@ -83,6 +84,13 @@ describe('curves table', () => {
     expect(isClosedPath(SQUARE)).toBe(true);
     expect(isClosedPath(PATH)).toBe(false);
     expect(isClosedPath({ type: 'line' })).toBe(false);
+  });
+
+  it('takes only a good closed path as a closed line', () => {
+    expect(isGoodClosedCurve(SQUARE, A)).toBe(true);
+    expect(isGoodClosedCurve(PATH, A)).toBe(false);
+    expect(isGoodClosedCurve({ type: 'line' }, A)).toBe(false);
+    expect(isGoodClosedCurve({ ...SQUARE, points: SQUARE.points.slice(0, 1) }, A)).toBe(false);
   });
 });
 

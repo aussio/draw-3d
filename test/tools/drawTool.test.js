@@ -424,7 +424,8 @@ describe('draw tool: a line that touches an object with nothing open', () => {
     setup.session.setOpenObject(otherId);
     drag(setup, [1, 1, 0.5], [2, 1, 0.5]);
     expect(setup.session.openObjectId).toBe(BOX_OBJECT);
-    expect(setup.doc.scene.shapeOfObject(BOX_OBJECT).edges()).toHaveLength(13);
+    // The box's 12 lines, one more because the start splits its line, and the new line.
+    expect(setup.doc.scene.shapeOfObject(BOX_OBJECT).edges()).toHaveLength(14);
     expect(setup.doc.scene.shapeOfObject(otherId).edges()).toHaveLength(1);
   });
 

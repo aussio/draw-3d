@@ -2,11 +2,14 @@
 // shape and the cut lines near it stay the same.
 import { describe, expect, it } from 'vitest';
 import { createCutPlans } from '../../src/cut/cutPlans.js';
-import { boxDocument, cutPlansFor, loadManifold } from './cutHelpers.js';
+import { STROKE_SEGMENTS, boxDocument, cutPlansFor, loadManifold } from './cutHelpers.js';
 
 const ACROSS_TOP = { a: [0.5, -0.5, 1], b: [0.5, 1.5, 1] };
 // A cut line nowhere near the box.
 const FAR_AWAY = { a: [10, 10, 10], b: [11, 10, 10] };
+// A line across the top with one bend, so its number of pieces matters.
+const BENT_ACROSS_TOP = { a: [0.4, 0, 1], b: [0.4, 1, 1], curve: { type: 'path', n: [0, 0, 1], points: [[0.3, 0.2]] } };
+const MORE_SEGMENTS = 2 * STROKE_SEGMENTS;
 const MOVED_CORNER = [1.1, 1, 1];
 
 function addCutLine(document, cutLine) {
@@ -17,7 +20,7 @@ describe('createCutPlans', () => {
   it('has no plans while Manifold loads, and finds them once it has', async () => {
     const document = boxDocument();
     addCutLine(document, ACROSS_TOP);
-    const cutPlans = createCutPlans({ doc: document, loadManifold });
+    const cutPlans = createCutPlans({ doc: document, loadManifold, strokeSegments: () => STROKE_SEGMENTS });
     expect(cutPlans.current()).toEqual({ plans: [], problem: null, loading: true });
     const found = await cutPlans.find();
     expect(found.loading).toBe(false);
@@ -48,5 +51,20 @@ describe('createCutPlans', () => {
     const [after] = cutPlans.current().plans;
     expect(after).not.toBe(first);
     expect(after.cutLineIndexes).toEqual([0]);
+  });
+
+  it('finds the plan again when the number of pieces of a drawn line changes', async () => {
+    const document = boxDocument();
+    addCutLine(document, BENT_ACROSS_TOP);
+    let segments = STROKE_SEGMENTS;
+    const cutPlans = cutPlansFor(document, () => segments);
+    const [first] = (await cutPlans.find()).plans;
+    expect(first.strokeSegments).toBe(STROKE_SEGMENTS);
+    segments = MORE_SEGMENTS;
+    const [second] = cutPlans.current().plans;
+    expect(second).not.toBe(first);
+    expect(second.strokeSegments).toBe(MORE_SEGMENTS);
+    expect(second.removedVolume).not.toBe(first.removedVolume);
+    expect(cutPlans.current().plans[0]).toBe(second);
   });
 });

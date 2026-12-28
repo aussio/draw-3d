@@ -1,14 +1,14 @@
 // Keeps the cut plans for the document's cut lines: for each piece of each
 // object, the cut its cut lines make and the triangles of the part that
 // goes. Finding a plan runs Manifold, which is slow, so a piece keeps its
-// plan while its shape's version, its object's place and the cut lines near
-// it stay the same.
+// plan while its shape's version, its object's place, the cut lines near it
+// and the number of pieces of a drawn line stay the same.
 import { Box3, Vector3 } from 'three';
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
-import { facePlane } from '../doc/faceFinding.js';
 import { loopPath } from '../doc/linePath.js';
 import { FAILED_MESSAGE } from './apply.js';
-import { planCut } from './plan.js';
+import { cutLinePoints, planCut } from './plan.js';
+import { faceBend } from './surfaces.js';
 
 // A cut line on a bent face lies on the face's flat plane, which can sit off
 // the face's lines by up to the face's bend. The piece's box grows by this
@@ -24,11 +24,13 @@ const NO_PLANS = Object.freeze({ plans: [], problem: null, loading: false });
 const LOADING = Object.freeze({ plans: [], problem: null, loading: true });
 
 // needs:
-//   doc           the app/ document, for the scene, the cut lines and shape
-//                 versions. It is `doc`, because the layer rules keep the
-//                 browser name `document` out of cut/.
-//   loadManifold  () => Promise of the loaded Manifold library
-export function createCutPlans({ doc, loadManifold }) {
+//   doc             the app/ document, for the scene, the cut lines and shape
+//                   versions. It is `doc`, because the layer rules keep the
+//                   browser name `document` out of cut/.
+//   loadManifold    () => Promise of the loaded Manifold library
+//   strokeSegments  () => how many pieces an open drawn line gets, which is
+//                   the "Line pieces" setting
+export function createCutPlans({ doc, loadManifold, strokeSegments }) {
   let manifold = null;
   // Per object: { placeKey, pieces: [{ piece, box, linesKey, answer }] }.
   const objectEntries = new Map();
@@ -41,6 +43,7 @@ export function createCutPlans({ doc, loadManifold }) {
   // Manifold loads there are no plans and `loading` is true.
   function current() {
     if (!manifold) return LOADING;
+    const segments = strokeSegments();
     const cutLines = doc.cuts().map((cutLine, index) => ({ ...cutLine, index }));
     if (!cutLines.length) {
       objectEntries.clear();
@@ -49,7 +52,7 @@ export function createCutPlans({ doc, loadManifold }) {
     const answers = doc.scene
       .objects()
       .filter((item) => item.shape !== null)
-      .flatMap((item) => objectAnswers(item, cutLines));
+      .flatMap((item) => objectAnswers(item, cutLines, segments));
     forgetGoneObjects();
     return {
       plans: answers.filter((answer) => answer?.plan).map((answer) => answer.plan),
@@ -64,14 +67,14 @@ export function createCutPlans({ doc, loadManifold }) {
     return current();
   }
 
-  function objectAnswers(item, cutLines) {
+  function objectAnswers(item, cutLines, segments) {
     const entry = objectEntry(item);
     return entry.pieces.map((pieceEntry) => {
-      const near = cutLines.filter((cutLine) => touchesBox(cutLine, pieceEntry.box));
-      const linesKey = JSON.stringify(near);
+      const near = cutLines.filter((cutLine) => touchesBox(cutLine, pieceEntry.box, segments));
+      const linesKey = JSON.stringify([near, segments]);
       if (pieceEntry.linesKey !== linesKey) {
         pieceEntry.linesKey = linesKey;
-        pieceEntry.answer = near.length ? safePlan(item.id, pieceEntry.piece, near) : null;
+        pieceEntry.answer = near.length ? safePlan(item.id, pieceEntry.piece, near, segments) : null;
       }
       return pieceEntry.answer;
     });
@@ -92,9 +95,9 @@ export function createCutPlans({ doc, loadManifold }) {
 
   // A plan that fails inside Manifold shows as a problem, so one bad cut
   // never stops the app.
-  function safePlan(objectId, piece, cutLines) {
+  function safePlan(objectId, piece, cutLines, segments) {
     try {
-      return planCut({ manifold, scene: doc.scene, objectId, piece, cutLines });
+      return planCut({ manifold, scene: doc.scene, objectId, piece, cutLines, strokeSegments: segments });
     } catch (error) {
       console.warn('cut plan failed', error);
       return { problem: FAILED_MESSAGE };
@@ -116,11 +119,8 @@ function worldBox(shape, space, piece) {
   const box = new Box3();
   let bend = 0;
   for (const faceId of piece.faceIds) {
-    const plane = facePlane(shape, faceId);
-    for (const point of shape.face(faceId).loops.flatMap((loop) => loopPath(shape, loop))) {
-      box.expandByPoint(new Vector3(...point));
-      if (plane) bend = Math.max(bend, Math.abs(new Vector3(...point).sub(new Vector3(...plane.origin)).dot(new Vector3(...plane.normal))));
-    }
+    for (const point of shape.face(faceId).loops.flatMap((loop) => loopPath(shape, loop))) box.expandByPoint(new Vector3(...point));
+    bend = Math.max(bend, faceBend(shape, faceId)?.bend ?? 0);
   }
   if (box.isEmpty()) return box;
   box.expandByScalar(BEND_BOX_FACTOR * bend);
@@ -132,6 +132,6 @@ function worldBox(shape, space, piece) {
   return world.expandByScalar(ON_SURFACE_TOLERANCE);
 }
 
-function touchesBox(cutLine, box) {
-  return new Box3().setFromPoints([new Vector3(...cutLine.a), new Vector3(...cutLine.b)]).intersectsBox(box);
+function touchesBox(cutLine, box, segments) {
+  return new Box3().setFromPoints(cutLinePoints(cutLine, segments).map((point) => new Vector3(...point))).intersectsBox(box);
 }

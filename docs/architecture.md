@@ -112,9 +112,13 @@ The only code that changes a shape. It never reads settings. A value such as `se
 
 ### cut/: the Cut tool's math
 
-- `plan.js` finds the cut for one cut line.
-- `apply.js` turns a shape into a Manifold solid and back. It rounds new points at creation and returns edits for `doc/`. Face fields carry through Manifold's face ids.
-- `cutPlans.js` keeps the plan and the removed-piece triangles for each cut line. It reuses a plan while the cut line and the versions of the shapes it crosses stay the same. The Cut tool, picking, the preview drawing and the status line all read the same plans. The first answer waits for Manifold to load.
+Every cut line cuts as the user drew it, pushed straight through the piece. `src/cut/README.md` has the steps.
+
+- `plan.js` finds the cut that the cut lines make on one piece. `surfaces.js` finds the flat surfaces that the lines lie on, `areas.js` the areas that they close off, and `sweep.js` pushes those areas through the piece.
+- `solid.js` turns a piece into a Manifold solid. Face fields carry through Manifold's face ids, and so do the walls that a drawn line makes.
+- `faces.js` turns the solid that stays back into faces and lines. `chainLines.js` picks each line, and `sheets.js` splits bent walls into parts that the screen can draw.
+- `apply.js` writes the result into the shape. It rounds new points at creation and returns edits for `doc/`.
+- `cutPlans.js` keeps the plan and the removed-piece triangles for each piece. It reuses a plan while the cut lines near the piece, the "Line pieces" setting and the version of the shape stay the same. The Cut tool, picking, the preview drawing and the status line all read the same plans. The first answer waits for Manifold to load.
 
 ### app/: the document and the session
 

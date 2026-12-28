@@ -1,67 +1,64 @@
 // Finds the cut that the cut lines make on one piece of a shape: which part
 // of the solid goes, and what stays. The solid math runs in Manifold.
 //
-// The rule, as in the old app: a closed outline of cut lines on one face
-// cuts straight through the piece along that face's normal. Cut lines on
-// other faces then trim that cut. A line that runs in the cut's direction
-// from the first face sets how deep the cut goes. Any other line is a knife:
-// a flat plane through the line, going straight into the piece, and the part
-// on the side of the first face stays.
+// The rule: each cut line cuts as the user drew it, pushed straight through
+// the piece. Cut lines that close off an area on one side of the piece cut
+// along that side's normal. Cut lines on other sides then trim that cut. A
+// line that runs in the cut's direction from the first side sets how deep the
+// cut goes. A closed line trims the cut to its inside. Any other line keeps
+// the side of it that holds the middle of the outline.
 import { Box3, Vector3 } from 'three';
-import { STRAIGHT_CURVE } from '../core/curves.js';
-import { closestOnSegment, flatDistance, mix, planeFrame, pointInLoops, signedArea, toFlat } from '../core/planar.js';
-import { NEAR_ZERO, ON_SURFACE_TOLERANCE, PARALLEL_SINE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
-import { facePlane } from '../doc/faceFinding.js';
-import { loopPath } from '../doc/linePath.js';
-import { SOLID_FACE_COUNT } from '../doc/openings.js';
-import { byNumber, edgeIdsOf } from '../doc/shape.js';
-import { SOLID_OK, asWalls, pieceSolid, solidData } from './apply.js';
+import { STRAIGHT_CURVE, curvePoints, isClosedPath, segmentsForNewLine } from '../core/curves.js';
+import { flatDistance, mix, planeFrame, signedArea, toFlat } from '../core/planar.js';
+import { NEAR_ZERO, ON_SURFACE_TOLERANCE, PARALLEL_SINE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
+import { isClosed, withoutLooseFaces } from '../doc/faceFinding.js';
+import { linePoints } from '../doc/linePath.js';
+import { byNumber } from '../doc/shape.js';
+import { cutAreas, distanceToLine, loopSides, ringAreas, ringsOf } from './areas.js';
+import { SOLID_OK, pieceSolid, solidData } from './solid.js';
+import { heightAbove, pieceSurfaces, placeCutLines } from './surfaces.js';
+import { cutterReach, sideOfLine, sweptSolid, wallsOfLine } from './sweep.js';
 
 const NOT_CLOSED = 'Cut needs a closed shape: every side needs a face.';
+const CROSSED = 'A cut line crosses or meets itself, so Cut cannot tell which side goes.';
 
-// The cutter reaches this many times the piece's size past it on each side,
-// plus a margin in meters, so it always passes all the way through.
-const CUTTER_REACH_FACTOR = 2;
-const CUTTER_MARGIN = 1;
-// Where the outline runs along the face's own edge, the cutter reaches past
-// that edge by this many times the most any face of the piece bends. A bent
-// face and the cutter's wall then never run side by side, which would leave
-// thin slivers of solid.
-const BEND_GROWTH_FACTOR = 2;
 // Removed pieces smaller than this, in cubic meters, are no cut.
 const MIN_REMOVED_VOLUME = 1e-9;
 // A cut that would remove all but this share of the piece is no cut.
 const WHOLE_PIECE_SHARE = 1 - 1e-6;
-// Flat areas smaller than this, in square meters, are not areas.
-const MIN_AREA = 1e-9;
-// A step inside an area from its longest side: this share of that side, but
-// never more than this many surface tolerances.
-const INSIDE_STEP_SHARE = 0.01;
-const INSIDE_STEP_TOLERANCES = 2;
+// The middle of an area is the sum over its sides of the side's two ends
+// added up, times its cross product, over this many times the area.
+const CENTER_SUM_PER_AREA = 6;
 
 // The cut for one piece, or null when its cut lines make no cut. Returns
 // { plan } or { problem }.
-//   manifold  the loaded Manifold library
-//   scene     the doc/ scene
-//   objectId  the object that places the shape
-//   piece     { pointIds, edgeIds, faceIds } from shape.connectedPieces()
-//   cutLines  [{ index, a, b, curve }] in world space, oldest first
-export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines }) {
+//   manifold        the loaded Manifold library
+//   scene           the doc/ scene
+//   objectId        the object that places the shape
+//   piece           { pointIds, edgeIds, faceIds } from shape.connectedPieces()
+//   cutLines        [{ index, a, b, curve }] in world space, oldest first
+//   strokeSegments  how many pieces an open drawn line gets
+export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines, strokeSegments }) {
   if (!wholePiece.faceIds.length || !cutLines.length) return null;
   const shape = scene.shapeOfObject(objectId);
   const piece = closedPart(shape, wholePiece);
   if (!piece) return { problem: NOT_CLOSED };
   const space = scene.space(objectId);
-  const scale = scene.object(objectId).transform.scale[0];
-  const objectCutLines = cutLines.map((cutLine) => toObjectSpace(cutLine, space, scale));
-  const faces = piece.faceIds.map((faceId) => flatFace(shape, faceId)).filter(Boolean);
-  placeCutLines(faces, objectCutLines);
-  const outline = cutOutline(faces, bendGrowth(faces));
+  const surfaces = pieceSurfaces(shape, piece.faceIds);
+  const objectCutLines = cutLines.map((cutLine) => ({
+    index: cutLine.index,
+    points: cutLinePoints(cutLine, strokeSegments).map((point) => space.toObject(point)),
+    closed: isClosedPath(cutLine.curve ?? STRAIGHT_CURVE),
+  }));
+  placeCutLines(surfaces, objectCutLines);
+  const outline = cutOutline(surfaces);
   if (!outline) return null;
-  const knives = knifePlanes(faces, outline);
-  const solids = cutSolids(manifold, shape, piece, outline, knives);
+  const reach = cutterReach(pieceSize(shape, piece));
+  const trims = cutTrims(surfaces, outline, reach);
+  if (trims.problem) return trims;
+  const sweeps = withWallIds([outline, ...trims], shape.nextId);
+  const solids = cutSolids(manifold, shape, piece, sweeps, reach);
   if (!solids || solids.problem) return solids;
-  const usedIndexes = [...new Set(faces.flatMap((face) => face.cutParts.map((part) => part.cutLine.index)))].sort(byNumber);
   return {
     plan: Object.freeze({
       objectId,
@@ -69,10 +66,10 @@ export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines
       pointIds: [...piece.pointIds],
       edgeIds: [...piece.edgeIds],
       faceIds: [...piece.faceIds],
-      cutLineIndexes: usedIndexes,
-      cutLines: objectCutLines.filter((cutLine) => usedIndexes.includes(cutLine.index)),
-      outlineFaceIds: outline.faces.map((face) => face.faceId),
-      direction: outline.frame.normal,
+      cutLineIndexes: [...new Set(surfaces.flatMap(({ lines, edgeLines }) => [...lines.map((line) => line.cutLine), ...edgeLines]).map((cutLine) => cutLine.index))].sort(byNumber),
+      outlineFaceIds: outline.surfaces.flatMap((surface) => surface.faceIds),
+      strokeSegments,
+      walls: sweeps.flatMap((sweep) => sweep.walls),
       result: solids.result,
       removed: solids.removed,
       removedTriangles: worldTriangles(solids.removed, space),
@@ -81,25 +78,28 @@ export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines
   };
 }
 
+// Where a cut line runs, as points from its start to its end. Every part of
+// Cut reads a cut line from here, so the preview, the cut and the new lines
+// agree. A drawn line that nowhere leaves its straight line is that line.
+export function cutLinePoints({ a, b, curve = STRAIGHT_CURVE }, strokeSegments) {
+  const points = curvePoints(curve, a, b, segmentsForNewLine(curve, strokeSegments));
+  return points.every((point) => distanceToLine(point, [a, b]) < ON_SURFACE_TOLERANCE) ? [a, b] : points;
+}
+
+// Gives each curved wall an id of its own, from `firstId` up. The shape has
+// no face with such an id.
+function withWallIds(sweeps, firstId) {
+  let nextId = firstId;
+  return sweeps.map((sweep) => ({ ...sweep, walls: sweep.walls.map((wall) => ({ ...wall, id: nextId++ })) }));
+}
+
 // The part of the piece that makes a closed surface, as a piece, or null
-// when no part does. A face with a side that no other face of the piece
-// shares cannot be part of a closed surface. Such a stray face stays out of
-// the cut, and so does each face that is left with a lone side once it is
-// out. The cut leaves stray faces as they are. Lines and points that only
-// stray faces use stay out too.
+// when no part does. Faces that cannot be part of one are stray: they stay
+// out of the cut, and the cut leaves them as they are. Lines and points that
+// only stray faces use stay out too.
 function closedPart(shape, piece) {
-  const kept = new Set(piece.faceIds);
-  const keptFacesOn = (edgeId) => shape.facesUsingEdge(edgeId).filter((faceId) => kept.has(faceId)).length;
-  let removedOne = true;
-  while (removedOne) {
-    removedOne = false;
-    for (const faceId of kept) {
-      if (!edgeIdsOf(shape.face(faceId)).some((edgeId) => keptFacesOn(edgeId) < SOLID_FACE_COUNT)) continue;
-      kept.delete(faceId);
-      removedOne = true;
-    }
-  }
-  const faceIds = piece.faceIds.filter((faceId) => kept.has(faceId));
+  const kept = withoutLooseFaces(shape, piece.faceIds);
+  const faceIds = [...kept];
   if (!faceIds.length || !isClosed(shape, faceIds)) return null;
   if (faceIds.length === piece.faceIds.length) return piece;
   const pieceFaces = new Set(piece.faceIds);
@@ -116,115 +116,64 @@ function closedPart(shape, piece) {
   return { pointIds, edgeIds, faceIds };
 }
 
-// Every line that one of the faces uses has exactly two of them on it. This
-// counts faces, so a face that runs out and back along a line counts once.
-// The check in doc/faceFinding.js counts each use, so there it counts twice.
-function isClosed(shape, faceIds) {
-  const faceSet = new Set(faceIds);
-  const usedEdges = new Set(faceIds.flatMap((faceId) => edgeIdsOf(shape.face(faceId))));
-  return [...usedEdges].every((edgeId) => shape.facesUsingEdge(edgeId).filter((faceId) => faceSet.has(faceId)).length === SOLID_FACE_COUNT);
-}
+// --- the outline ----------------------------------------------------------------
 
-// A path's directions turn into the object. Open path points are fractions
-// of the line's length, which stay; a closed path's meters shrink by the
-// object's scale, which is the same on every axis.
-function toObjectSpace({ index, a, b, curve = STRAIGHT_CURVE }, space, scale) {
-  return { index, a: space.toObject(a), b: space.toObject(b), curve: curveToObject(curve, space, scale) };
-}
-
-function curveToObject(curve, space, scale) {
-  if (curve.type !== 'path') return curve;
-  const turned = { ...curve, n: space.directionToObject(curve.n) };
-  if (curve.u === undefined) return turned;
-  return { ...turned, u: space.directionToObject(curve.u), points: curve.points.map((point) => point.map((value) => value / scale)) };
-}
-
-// --- faces and the cut lines on them --------------------------------------------
-
-// A face laid flat on its plane: its loops as flat point lists, and how
-// far its own points stray from the plane, so a cut line on a bent face
-// still counts.
-function flatFace(shape, faceId) {
-  const plane = facePlane(shape, faceId);
-  if (!plane) return null;
-  const frame = planeFrame(plane.normal, plane.origin);
-  const paths = shape.face(faceId).loops.map((loop) => loopPath(shape, loop));
-  const bend = Math.max(...paths.flat().map((point) => Math.abs(heightAbove(point, frame))));
-  return { faceId, frame, loops: paths.map((path) => path.map((point) => toFlat(point, frame))), bend, reach: Math.max(ON_SURFACE_TOLERANCE, bend), cutParts: [] };
-}
-
-// How far past the face's edge the cutter reaches, or 0 when every face is
-// flat enough that the cutter's walls and the faces meet exactly.
-function bendGrowth(faces) {
-  const growth = BEND_GROWTH_FACTOR * Math.max(0, ...faces.map((face) => face.bend));
-  return growth < POINT_JOIN_DISTANCE ? 0 : growth;
-}
-
-// Adds to each face the parts of the cut lines that lie on it. Only the part
-// inside the face counts, so a cut line that runs past an edge still works.
-// A cut line counts by its straight line; new lines along it take its curve.
-function placeCutLines(faces, cutLines) {
-  for (const cutLine of cutLines) {
-    for (const face of faces) {
-      if ([cutLine.a, cutLine.b].some((point) => Math.abs(heightAbove(point, face.frame)) > face.reach)) continue;
-      const a = toFlat(cutLine.a, face.frame);
-      const b = toFlat(cutLine.b, face.frame);
-      for (const [startT, endT] of insideParts(a, b, face.loops)) {
-        const start = mix(cutLine.a, cutLine.b, startT);
-        const end = mix(cutLine.a, cutLine.b, endT);
-        face.cutParts.push({ cutLine, start, end, a: toFlat(start, face.frame), b: toFlat(end, face.frame) });
-      }
-    }
-  }
-}
-
-// The outline to cut straight through, on the plane of the face with the
-// oldest cut line that closes an area. Areas on faces that face the same
-// way join it. Returns { frame, loops, cutterLoops, faces, growth } or null.
-// `cutterLoops` are the loops with their sides on the face's own edge moved
-// `growth` outward.
-function cutOutline(faces, growth) {
-  const withArea = faces
-    .filter((face) => face.cutParts.length)
-    .map((face) => ({ face, areas: closedAreas(face.loops, face.cutParts), oldest: Math.min(...face.cutParts.map((part) => part.cutLine.index)) }))
+// The outline to cut straight through, on the plane of the surface with the
+// oldest cut line that closes an area. Areas on surfaces that face the same
+// way join it. Returns null, or:
+//   frame     its plane
+//   loops     the areas, flat
+//   cutLoops  the areas as the cutter takes them, a little past bent edges
+//   walls     the curved walls that the cutter can make
+//   surfaces  the surfaces it lies on
+function cutOutline(surfaces) {
+  const withArea = surfaces
+    .filter((surface) => surface.lines.length)
+    .map((surface) => ({
+      surface,
+      areas: cutAreas(surface.loops, surface.lines.flatMap((line) => line.parts), surface.lines.filter((line) => line.ring).map((line) => line.ring)),
+      oldest: Math.min(...surface.lines.map((line) => line.cutLine.index)),
+    }))
     .filter((entry) => entry.areas.length)
     .sort((first, second) => first.oldest - second.oldest);
   if (!withArea.length) return null;
-  const frame = withArea[0].face.frame;
+  const { frame } = withArea[0].surface;
   const normal = new Vector3(...frame.normal);
-  const bases = withArea.filter((entry) => Math.abs(new Vector3(...entry.face.frame.normal).dot(normal)) > SAME_DIRECTION_COSINE);
-  // A face that faces the other way turns its loops over on the outline's
+  const bases = withArea.filter((entry) => Math.abs(new Vector3(...entry.surface.frame.normal).dot(normal)) > SAME_DIRECTION_COSINE);
+  // A surface that faces the other way turns its loops over on the outline's
   // plane, so each loop turns counterclockwise again there.
-  const toOutline = (face, loop) => {
-    const placed = loop.map((point) => toFlat(fromFlat(point, face.frame), frame));
+  const toOutline = (surface, loop) => {
+    const placed = loop.map((point) => toFlat(fromFlat(point, surface.frame), frame));
     return signedArea(placed) < 0 ? placed.reverse() : placed;
   };
-  const loops = [];
-  const cutterLoops = [];
-  for (const { face, areas } of bases) {
-    for (const area of areas) {
-      const loop = signedArea(area) < 0 ? [...area].reverse() : area;
-      loops.push(toOutline(face, loop));
-      cutterLoops.push(toOutline(face, grownLoop(loop, face, growth)));
-    }
-  }
-  return { frame, loops, cutterLoops, faces: bases.map((entry) => entry.face), growth };
+  return {
+    frame,
+    loops: bases.flatMap(({ surface, areas }) => areas.map((area) => toOutline(surface, area))),
+    cutLoops: bases.flatMap(({ surface, areas }) => areas.map((area) => toOutline(surface, grownLoop(area, surface)))),
+    walls: bases.flatMap(({ surface }) => surfaceWalls(surface, frame)),
+    surfaces: bases.map(({ surface }) => surface),
+  };
 }
 
-// A counterclockwise area loop with each side that runs along the face's
-// edge, and not along a cut line, moved `growth` outward. Each corner moves
-// to where its two sides meet after the move, so sides on cut lines stay on
-// their lines.
-function grownLoop(loop, face, growth) {
-  if (!growth) return loop;
-  const sides = loop.map((start, index) => {
-    const end = loop[(index + 1) % loop.length];
+// The curved walls that can rise from a surface: along its cut lines, and
+// along its own curved edges.
+function surfaceWalls(surface, frame) {
+  const lines = [...surface.lines.map((line) => line.cutLine.points), ...surface.edges.filter((edge) => !edge.growth).map((edge) => edge.path)];
+  return lines.flatMap((points) => wallsOfLine(points, frame));
+}
+
+// A counterclockwise area loop with each side that runs along the surface's
+// edge, and not along a cut line, moved outward by that edge's growth. Each
+// corner moves to where its two sides meet after the move, so sides on cut
+// lines stay on their lines.
+function grownLoop(loop, surface) {
+  if (surface.edges.every((edge) => !edge.growth)) return loop;
+  const sides = loopSides(loop).map(([start, end]) => {
     const length = flatDistance(start, end);
     if (length < NEAR_ZERO) return null;
     const along = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
-    const shift = isEdgeSide(start, end, face) ? growth : 0;
-    const outward = [along[1] * shift, -along[0] * shift];
-    return { point: [start[0] + outward[0], start[1] + outward[1]], along };
+    const shift = sideGrowth(mix(start, end, 1 / 2), surface);
+    return { point: [start[0] + along[1] * shift, start[1] - along[0] * shift], along };
   });
   return loop.map((corner, index) => {
     const before = sides[(index - 1 + loop.length) % loop.length];
@@ -234,11 +183,10 @@ function grownLoop(loop, face, growth) {
   });
 }
 
-function isEdgeSide(start, end, face) {
-  const middle = mix(start, end, 1 / 2);
-  const onEdge = face.loops.some((faceLoop) => nearLoop(middle, faceLoop, ON_SURFACE_TOLERANCE));
-  const onCutLine = face.cutParts.some((part) => flatSegmentDistance(middle, part.a, part.b) < ON_SURFACE_TOLERANCE);
-  return onEdge && !onCutLine;
+function sideGrowth(middle, surface) {
+  if (surface.lines.some((line) => line.parts.some((part) => distanceToLine(middle, part) < ON_SURFACE_TOLERANCE))) return 0;
+  const edge = surface.edges.find(({ flat }) => distanceToLine(middle, flat) < ON_SURFACE_TOLERANCE);
+  return edge?.growth ?? 0;
 }
 
 // Where two lines, each a point and a unit direction, meet, or null when
@@ -251,52 +199,90 @@ function lineMeeting(first, second) {
   return [first.point[0] + first.along[0] * t, first.point[1] + first.along[1] * t];
 }
 
-// Knife planes from the cut lines on the other faces, as [normal, offset]:
-// the cutter keeps the side where normal · x >= offset.
-function knifePlanes(faces, outline) {
+// --- the trims ------------------------------------------------------------------
+
+// What the cut lines on the other surfaces leave of the cut: a list of
+// { frame, cutLoops, walls }, where each one keeps only what is inside its
+// loops when they are pushed through along the frame's normal. Returns
+// { problem } when a line crosses itself and so has no two sides.
+function cutTrims(surfaces, outline, reach) {
   const normal = new Vector3(...outline.frame.normal);
-  const center = fromFlat(averageOf(outline.loops.flat()), outline.frame);
-  const onOutline = (point) => {
-    const flat = toFlat(point, outline.frame);
-    return pointInLoops(flat, outline.loops) || outline.loops.some((loop) => nearLoop(flat, loop, ON_SURFACE_TOLERANCE + outline.growth));
-  };
-  const onBase = (point) => outline.faces.some((face) => Math.abs(heightAbove(point, face.frame)) <= face.reach);
-  const knives = [];
-  for (const face of faces) {
-    if (Math.abs(new Vector3(...face.frame.normal).dot(normal)) > SAME_DIRECTION_COSINE) continue;
-    for (const { start, end } of face.cutParts) {
-      if (!onOutline(mix(start, end, 1 / 2))) continue;
-      const knife = knifeFor(face, start, end, { normal, center, onBase });
-      if (knife) knives.push(knife);
+  const center = fromFlat(centerOf(outline.loops), outline.frame);
+  const trims = [];
+  for (const surface of surfaces) {
+    if (!surface.lines.length || Math.abs(new Vector3(...surface.frame.normal).dot(normal)) > SAME_DIRECTION_COSINE) continue;
+    const { frame } = surface;
+    // Seen from this surface, the cut is a band that runs in the cut's
+    // direction. `across` is the direction from one side of it to the other.
+    const across = new Vector3().crossVectors(normal, new Vector3(...frame.normal)).normalize();
+    const lines = surface.lines.filter((line) => reachesBand(line.span, outline, across));
+    const depths = lines.filter((line) => isDepthLine(line.span, outline));
+    for (const { span } of depths) trims.push(depthTrim(span, surface, outline, reach));
+    const others = lines.filter((line) => !depths.includes(line));
+    const open = [];
+    for (const line of others.filter(({ ring }) => !ring)) {
+      const side = sideOfLine(line.span.map((point) => toFlat(point, frame)), toFlat(center, frame), reach);
+      if (side.crossed) return { problem: CROSSED };
+      open.push({ line, loop: side.loop });
     }
+    const rings = [...others.flatMap(({ ring }) => (ring ? [ring] : [])), ...ringsOf(open.flatMap(({ line }) => line.parts))];
+    const loops = rings.length ? ringAreas(surface.loops, others.flatMap((line) => line.parts), rings) : [];
+    if (loops.length) trims.push({ frame, cutLoops: loops.map((loop) => grownLoop(loop, surface)), walls: surfaceWalls(surface, frame) });
+    for (const { line, loop } of open) if (loop && !isOnRing(line, rings)) trims.push({ frame, cutLoops: [loop], walls: wallsOfLine(line.span, frame) });
   }
-  return knives;
+  return trims;
 }
 
-function knifeFor(face, start, end, { normal, center, onBase }) {
-  const startVector = new Vector3(...start);
-  const endVector = new Vector3(...end);
-  const along = endVector.clone().sub(startVector).normalize();
-  if (Math.abs(along.dot(normal)) > SAME_DIRECTION_COSINE && (onBase(start) || onBase(end))) {
-    // How deep: a plane across the cut at the far end of the line.
-    const [near, far] = onBase(start) ? [startVector, endVector] : [endVector, startVector];
-    const depthNormal = near.clone().sub(far).normalize();
-    return [depthNormal.toArray(), depthNormal.dot(far)];
-  }
-  const knifeNormal = new Vector3().crossVectors(along, new Vector3(...face.frame.normal));
-  if (knifeNormal.length() < NEAR_ZERO) return null;
-  knifeNormal.normalize();
-  const side = knifeNormal.dot(new Vector3(...center)) - knifeNormal.dot(startVector);
-  if (Math.abs(side) < ON_SURFACE_TOLERANCE) return null;
-  if (side < 0) knifeNormal.negate();
-  return [knifeNormal.toArray(), knifeNormal.dot(startVector)];
+// Whether a line meets the band of the cut, measured across it. A line that
+// runs in the cut's direction has no width there, so it counts when it sits
+// on the band or on its edge.
+function reachesBand(points, outline, across) {
+  const place = (point) => across.dot(new Vector3(...point));
+  const [lineStart, lineEnd] = rangeOf(points.map(place));
+  const [bandStart, bandEnd] = rangeOf(outline.loops.flat().map((point) => place(fromFlat(point, outline.frame))));
+  if (lineEnd - lineStart > ON_SURFACE_TOLERANCE) return Math.min(lineEnd, bandEnd) - Math.max(lineStart, bandStart) > ON_SURFACE_TOLERANCE;
+  const slack = ON_SURFACE_TOLERANCE + Math.max(...outline.surfaces.flatMap((surface) => surface.edges.map((edge) => edge.growth)));
+  return lineStart > bandStart - slack && lineEnd < bandEnd + slack;
+}
+
+// A line that runs in the cut's direction from the outline's plane.
+function isDepthLine(span, outline) {
+  const [start, end] = [span[0], span[span.length - 1]];
+  const along = new Vector3(...end).sub(new Vector3(...start)).normalize();
+  return Math.abs(along.dot(new Vector3(...outline.frame.normal))) > SAME_DIRECTION_COSINE && (isOnOutline(start, outline) || isOnOutline(end, outline));
+}
+
+function isOnOutline(point, outline) {
+  return outline.surfaces.some((surface) => Math.abs(heightAbove(point, surface.frame)) <= surface.reach);
+}
+
+// What a depth line keeps of the cut: the part before its far end. The floor
+// of the cut goes square across the depth line, so two cuts of the same depth
+// next to each other get one level floor, also on a face that bends a little.
+function depthTrim(span, surface, outline, reach) {
+  const [start, end] = [span[0], span[span.length - 1]];
+  const [near, far] = isOnOutline(start, outline) ? [start, end] : [end, start];
+  const along = new Vector3(...far).sub(new Vector3(...near)).normalize();
+  const sideways = new Vector3(...surface.frame.normal).projectOnPlane(along);
+  const frame = planeFrame(sideways.toArray(), far);
+  const across = new Vector3().crossVectors(sideways, along);
+  const floor = [new Vector3(...far).sub(across), new Vector3(...far).add(across)];
+  const { loop } = sideOfLine(floor.map((point) => toFlat(point.toArray(), frame)), toFlat(near, frame), reach);
+  return { frame, cutLoops: [loop], walls: [] };
+}
+
+// Whether an open line is a side of an area that the lines close off by
+// themselves.
+function isOnRing(line, rings) {
+  return line.parts.some((part) => rings.some((ring) => distanceToLine(mix(part[0], part[1], 1 / 2), [...ring, ring[0]]) < ON_SURFACE_TOLERANCE));
 }
 
 // --- the solids -----------------------------------------------------------------
 
 // The piece minus the cutter, and the part the cutter takes, as plain data.
-// Every Manifold object made here is deleted before it returns.
-function cutSolids(manifold, shape, piece, outline, knives) {
+// The cutter is the outline pushed through, and then what each trim keeps of
+// it. Every Manifold object made here is deleted before it returns.
+function cutSolids(manifold, shape, piece, [outline, ...trims], reach) {
   const made = [];
   const keep = (solid) => {
     made.push(solid);
@@ -308,11 +294,11 @@ function cutSolids(manifold, shape, piece, outline, knives) {
     keep(solid);
     const pieceVolume = Math.abs(solid.volume());
     if (pieceVolume < MIN_REMOVED_VOLUME) return { problem: NOT_CLOSED };
-    let cutter = keep(asWalls(manifold, keep(throughCutter(manifold, outline, pieceReach(shape, piece)))));
+    let cutter = keep(sweptSolid(manifold, outline, reach));
     if (cutter.status() !== SOLID_OK) return null;
     let removed = keep(solid.intersect(cutter));
-    for (const [normal, offset] of knives) {
-      const trimmed = keep(cutter.trimByPlane(normal, offset));
+    for (const trim of trims) {
+      const trimmed = keep(cutter.intersect(keep(sweptSolid(manifold, trim, reach))));
       const trimmedRemoved = keep(solid.intersect(trimmed));
       if (trimmedRemoved.isEmpty() || Math.abs(trimmedRemoved.volume()) < MIN_REMOVED_VOLUME) continue;
       cutter = trimmed;
@@ -320,32 +306,27 @@ function cutSolids(manifold, shape, piece, outline, knives) {
     }
     const removedVolume = Math.abs(removed.volume());
     if (removed.isEmpty() || removedVolume < MIN_REMOVED_VOLUME || removedVolume > pieceVolume * WHOLE_PIECE_SHARE) return null;
-    return { result: solidData(keep(solid.subtract(cutter))), removed: solidData(removed), removedVolume };
+    const left = keep(solid.subtract(cutter));
+    const parts = left.decompose().map(keep);
+    const whole = parts.filter((part) => !isCrumb(part));
+    return { result: solidData(whole.length ? whole : [left]), removed: solidData([removed]), removedVolume };
   } finally {
     for (const solid of made) solid.delete();
   }
 }
 
-// The outline pushed out along its normal, far enough past the piece on
-// both sides to pass all the way through.
-function throughCutter(manifold, outline, reach) {
-  const length = reach * CUTTER_REACH_FACTOR + CUTTER_MARGIN;
-  const section = new manifold.CrossSection(outline.cutterLoops);
-  try {
-    const extruded = manifold.Manifold.extrude(section, 2 * length);
-    const { u, v, normal, origin } = outline.frame;
-    const start = new Vector3(...origin).addScaledVector(new Vector3(...normal), -length);
-    const placed = extruded.transform([...u, 0, ...v, 0, ...normal, 0, ...start.toArray(), 1]);
-    extruded.delete();
-    return placed;
-  } finally {
-    section.delete();
-  }
+// Whether a loose part of the result is thinner than the tolerance. Where a
+// new wall crosses an old bent wall at a low angle, such crumbs stay between
+// the two. A plate has half its thickness in volume for each bit of surface.
+function isCrumb(part) {
+  return Math.abs(part.volume()) < (part.surfaceArea() * ON_SURFACE_TOLERANCE) / 2;
 }
 
-function pieceReach(shape, piece) {
+// The length of the piece's box from corner to corner, with its lines as
+// they bend.
+function pieceSize(shape, piece) {
   const box = new Box3();
-  for (const pointId of piece.pointIds) box.expandByPoint(new Vector3(...shape.pointPosition(pointId)));
+  for (const edgeId of piece.edgeIds) for (const point of linePoints(shape, shape.edge(edgeId))) box.expandByPoint(new Vector3(...point));
   return box.getSize(new Vector3()).length();
 }
 
@@ -357,145 +338,23 @@ function worldTriangles(data, space) {
   return triangles;
 }
 
-// --- flat areas -----------------------------------------------------------------
-
-// The areas of a flat face that its cut lines close off: every area except
-// the biggest one. The face outline and the cut lines form a flat drawing:
-// every line splits where it crosses another, then each enclosed area is
-// walked. Returns flat loops.
-function closedAreas(loops, cutParts) {
-  const lines = [...loops.flatMap((loop) => loop.map((point, index) => [point, loop[(index + 1) % loop.length]])), ...cutParts.map((part) => [part.a, part.b])];
-  const drawing = splitDrawing(lines);
-  const areas = walkAreas(drawing).filter(({ loop, area }) => area > MIN_AREA && pointInLoops(pointInside(loop), loops));
-  if (areas.length < 2) return [];
-  const biggest = areas.reduce((best, area) => (area.area > best.area ? area : best));
-  return areas.filter((area) => area !== biggest).map((area) => area.loop);
-}
-
-// The drawing's points, joined when close, and for each point its
-// neighbors sorted by angle.
-function splitDrawing(lines) {
-  const points = [];
-  const pointId = (point) => {
-    const found = points.findIndex((other) => flatDistance(other, point) < ON_SURFACE_TOLERANCE);
-    if (found >= 0) return found;
-    points.push(point);
-    return points.length - 1;
-  };
-  const pieces = new Set();
-  lines.forEach(([a, b], index) => {
-    const ts = [0, 1, ...lines.flatMap((other, otherIndex) => (otherIndex === index ? [] : crossings(a, b, other[0], other[1])))].sort(byNumber);
-    let previous = pointId(a);
-    for (const t of ts) {
-      const id = pointId(mix(a, b, t));
-      if (id !== previous) pieces.add(previous < id ? `${previous},${id}` : `${id},${previous}`);
-      previous = id;
-    }
-  });
-  const neighbors = new Map();
-  for (const piece of pieces) {
-    const [first, second] = piece.split(',').map(Number);
-    neighbors.set(first, [...(neighbors.get(first) ?? []), second]);
-    neighbors.set(second, [...(neighbors.get(second) ?? []), first]);
-  }
-  const angle = (from, to) => Math.atan2(points[to][1] - points[from][1], points[to][0] - points[from][0]);
-  for (const [point, list] of neighbors) list.sort((first, second) => angle(point, first) - angle(point, second));
-  return { points, neighbors };
-}
-
-// Each area walked with its inside on the left, with its signed area. The
-// outside of a group of lines walks clockwise and has a negative area.
-function walkAreas({ points, neighbors }) {
-  const walked = new Set();
-  const areas = [];
-  for (const [start, list] of neighbors) {
-    for (const first of list) {
-      if (walked.has(`${start}>${first}`)) continue;
-      const loop = [];
-      let [from, to] = [start, first];
-      while (!walked.has(`${from}>${to}`)) {
-        walked.add(`${from}>${to}`);
-        loop.push(points[from]);
-        const around = neighbors.get(to);
-        const next = around[(around.indexOf(from) - 1 + around.length) % around.length];
-        [from, to] = [to, next];
-      }
-      areas.push({ loop, area: signedArea(loop) });
-    }
-  }
-  return areas;
-}
-
-// Where segment a-b meets segment c-d, as shares along a-b from 0 to 1. The
-// ends of c-d that touch a-b count too, which covers lines that overlap.
-function crossings(a, b, c, d) {
-  const along = [b[0] - a[0], b[1] - a[1]];
-  const other = [d[0] - c[0], d[1] - c[1]];
-  const length = Math.hypot(...along);
-  if (length < NEAR_ZERO) return [];
-  const found = [];
-  const denominator = along[0] * other[1] - along[1] * other[0];
-  if (Math.abs(denominator) > NEAR_ZERO) {
-    const t = ((c[0] - a[0]) * other[1] - (c[1] - a[1]) * other[0]) / denominator;
-    const otherT = ((c[0] - a[0]) * along[1] - (c[1] - a[1]) * along[0]) / denominator;
-    const otherLength = Math.hypot(...other);
-    const inRange = (value, size) => value > -ON_SURFACE_TOLERANCE / size && value < 1 + ON_SURFACE_TOLERANCE / size;
-    if (inRange(t, length) && inRange(otherT, otherLength)) found.push(Math.min(1, Math.max(0, t)));
-  }
-  for (const end of [c, d]) {
-    const t = ((end[0] - a[0]) * along[0] + (end[1] - a[1]) * along[1]) / (length * length);
-    const off = Math.abs((end[0] - a[0]) * along[1] - (end[1] - a[1]) * along[0]) / length;
-    if (t > 0 && t < 1 && off < ON_SURFACE_TOLERANCE) found.push(t);
-  }
-  return found;
-}
-
-// The parts of segment a-b inside the face, as [startT, endT] shares along
-// it. Parts shorter than the surface tolerance are dropped.
-function insideParts(a, b, loops) {
-  const length = flatDistance(a, b);
-  if (length < ON_SURFACE_TOLERANCE) return [];
-  const sides = loops.flatMap((loop) => loop.map((point, index) => [point, loop[(index + 1) % loop.length]]));
-  const ts = [0, 1, ...sides.flatMap(([c, d]) => crossings(a, b, c, d))].sort(byNumber);
-  const parts = [];
-  for (let index = 0; index + 1 < ts.length; index++) {
-    const [startT, endT] = [ts[index], ts[index + 1]];
-    if ((endT - startT) * length < ON_SURFACE_TOLERANCE || !pointInLoops(mix(a, b, (startT + endT) / 2), loops)) continue;
-    const last = parts[parts.length - 1];
-    if (last && (startT - last[1]) * length < ON_SURFACE_TOLERANCE) last[1] = endT;
-    else parts.push([startT, endT]);
-  }
-  return parts;
-}
-
-// A spot just inside an area, to the left of its longest side.
-function pointInside(loop) {
-  const sides = loop.map((point, index) => [point, loop[(index + 1) % loop.length]]);
-  const [a, b] = sides.reduce((best, side) => (flatDistance(...side) > flatDistance(...best) ? side : best));
-  const length = flatDistance(a, b);
-  const step = Math.min(ON_SURFACE_TOLERANCE * INSIDE_STEP_TOLERANCES, length * INSIDE_STEP_SHARE) / length;
-  return [(a[0] + b[0]) / 2 - (b[1] - a[1]) * step, (a[1] + b[1]) / 2 + (b[0] - a[0]) * step];
-}
-
-function nearLoop(point, loop, tolerance) {
-  return loop.some((start, index) => flatSegmentDistance(point, start, loop[(index + 1) % loop.length]) < tolerance);
-}
-
-function flatSegmentDistance(point, start, end) {
-  return closestOnSegment([...point, 0], [...start, 0], [...end, 0]).distance;
-}
-
 // --- small helpers --------------------------------------------------------------
-
-function heightAbove(point, frame) {
-  return new Vector3(...point).sub(new Vector3(...frame.origin)).dot(new Vector3(...frame.normal));
-}
 
 function fromFlat([x, y], frame) {
   return new Vector3(...frame.origin).addScaledVector(new Vector3(...frame.u), x).addScaledVector(new Vector3(...frame.v), y).toArray();
 }
 
-function averageOf(points) {
-  const sum = points.reduce((total, point) => [total[0] + point[0], total[1] + point[1]], [0, 0]);
-  return [sum[0] / points.length, sum[1] / points.length];
+// The middle of flat areas: the spot where they would balance.
+function centerOf(loops) {
+  const sum = [0, 0];
+  for (const [first, second] of loops.flatMap(loopSides)) {
+    const cross = first[0] * second[1] - second[0] * first[1];
+    sum.forEach((value, axis) => (sum[axis] = value + (first[axis] + second[axis]) * cross));
+  }
+  const area = loops.reduce((total, loop) => total + signedArea(loop), 0);
+  return sum.map((value) => value / (CENTER_SUM_PER_AREA * area));
+}
+
+function rangeOf(values) {
+  return [Math.min(...values), Math.max(...values)];
 }

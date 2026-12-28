@@ -6,7 +6,7 @@
 // drag removes every cut line. Cut works on every object at once, so it does
 // not open one.
 import { Ray, Vector3 } from 'three';
-import { STRAIGHT_TYPE, curves } from '../core/curves.js';
+import { STRAIGHT_TYPE, isGoodClosedCurve } from '../core/curves.js';
 import { errorText } from '../core/statusText.js';
 import { ON_SURFACE_TOLERANCE, roundPosition } from '../core/tolerances.js';
 import { cutEdit } from '../cut/apply.js';
@@ -106,17 +106,10 @@ export function createCutTool(context) {
     return true;
   }
 
-  // Whether the scene file takes the curve as a closed line. A scene file
-  // with a cut line that it does not take cannot be opened again.
-  // doc/edits.js has the same rule for a drawn line, private to that file.
-  function isGoodClosedCurve(curve, position) {
-    return curves[curve.type].closedAllowed && !curves[curve.type].check(curve, position, position);
-  }
-
   // The plan comes from the current answer, so it matches the scene the
   // edit runs on. A failed cut puts the scene back and says so.
   function applyCut(plan, cutSettings) {
-    document.edit(CUT_LABEL, cutEdit(plan, { strokeSegments: cutSettings.strokeSegments, cleanUp: cutSettings.cleanUpAfterCut }));
+    document.edit(CUT_LABEL, cutEdit(plan, { cleanUp: cutSettings.cleanUpAfterCut }));
     hoverPlan = null;
   }
 

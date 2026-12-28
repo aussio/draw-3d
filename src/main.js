@@ -71,7 +71,7 @@ const library = createLibraryDB();
 const fileActions = createFileActions({ document: doc, session, fileIO, library });
 const objectActions = createObjectActions({ document: doc, session });
 const meshCache = createMeshCache({ shapeVersion: doc.shapeVersion });
-const cutPlans = createCutPlans({ doc, loadManifold });
+const cutPlans = createCutPlans({ doc, loadManifold, strokeSegments: () => session.settings.strokeSegments });
 
 // Manifold, the solid math library Cut uses, loads its WebAssembly file
 // from the address the build gives it.

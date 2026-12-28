@@ -32,11 +32,16 @@ export function sampleLines(shape) {
 // `sampleLines` when meshing several faces, so each line is sampled once.
 export function meshFace(shape, face, lineSamples = sampleLines(shape)) {
   const [outline, ...holes] = face.loops;
-  if (!holes.length && outline.length === PATCH_ENTRY_COUNT) {
+  if (isPatch(face)) {
     return patchMesh(outline.map((entry) => entryPath(shape, entry, lineSamples)), face.detail);
   }
   if (!holes.length && outline.length === FAN_ENTRY_COUNT) return fanMesh(loopPath(shape, outline, lineSamples));
   return flatMesh(face.loops.map((loop) => loopPath(shape, loop, lineSamples)));
+}
+
+// Whether a face is drawn as a patch: one outline of 4 lines and no holes.
+export function isPatch(face) {
+  return face.loops.length === 1 && face.loops[0].length === PATCH_ENTRY_COUNT;
 }
 
 // Every face of the shape, keyed by face id.
@@ -117,7 +122,7 @@ function gridTriangles(columns, rows) {
 // still matches the face next to it, and the extra points go on the sampled
 // pieces. Each extra point splits the piece whose parts are longest at that
 // moment, which spreads them by length. Ties go to the earlier piece.
-function spreadOnPieces(samples, count) {
+export function spreadOnPieces(samples, count) {
   const lengths = samples.slice(1).map((sample, index) => distance(samples[index], sample));
   const parts = lengths.map(() => 1);
   for (let added = pieceCount(samples); added < count; added++) {
@@ -150,7 +155,7 @@ function fanMesh(outline) {
 // normal and filled. The mesh keeps the real positions, not the flat ones, so
 // its edge still runs through the line samples. A loop with no area has no
 // plane and gives no triangles.
-function flatMesh(paths) {
+export function flatMesh(paths) {
   const normal = newellNormal(paths[0]);
   if (!normal) return toMesh([], []);
   const frame = planeFrame(normal, paths[0][0]);

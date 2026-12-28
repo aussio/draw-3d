@@ -7,7 +7,7 @@ import { Vector3 } from 'three';
 import { STRAIGHT_TYPE, curves } from '../core/curves.js';
 import { closestOnSegment, distance } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
-import { MIN_LOOP_LENGTH, loopKey, withoutBackAndForth } from './faceFinding.js';
+import { MIN_LOOP_LENGTH, holdsArea, loopKey, withoutBackAndForth } from './faceFinding.js';
 import { removeInsideFaces } from './insideFaces.js';
 import { loopPath } from './linePath.js';
 import { SOLID_FACE_COUNT } from './openings.js';
@@ -438,7 +438,8 @@ function removeLeftovers(work) {
 // What happens to each face when `rewrite` turns each loop entry into a
 // list of entries and lines take the ends that `endsAfter` gives. Spikes
 // along one line fold away. A face whose outline has fewer than 3 lines
-// left goes, and so does such a hole. Returns { removals, updates }, or
+// left and no area goes, and so does such a hole. A curved line can bound an
+// area with fewer, such as a drawn circle. Returns { removals, updates }, or
 // null when the change is not safe: a face with area would go, a loop would
 // touch itself, or two faces would share one outline.
 function planFaces(work, faceIds, rewrite, endsAfter) {
@@ -451,12 +452,11 @@ function planFaces(work, faceIds, rewrite, endsAfter) {
     let gone = false;
     for (const [index, loop] of face.loops.entries()) {
       const rewritten = withoutBackAndForth(loop.flatMap(rewrite));
-      if (rewritten.length < MIN_LOOP_LENGTH) {
-        if (!hasNoArea(shape, loop, flatWidth)) return null;
+      if (rewritten.length < MIN_LOOP_LENGTH && hasNoArea(shape, loop, flatWidth)) {
         if (index === 0) gone = true;
         continue;
       }
-      if (!isSimple(rewritten, endsAfter)) return null;
+      if (!holdsArea(shape, rewritten) || !isSimple(rewritten, endsAfter)) return null;
       loops.push(rewritten);
     }
     if (gone) removals.push(faceId);
