@@ -1,9 +1,9 @@
 // Show openings: the lines with 1 face (openings) and with 3 or more faces
 // (extra faces), and how many openings they make.
 import { describe, expect, it } from 'vitest';
-import { faceUses, findOpenings, shapeOpenings } from '../../src/modeling/openings.js';
 import { createScene } from '../../src/doc/scene.js';
 import { readScene } from '../../src/format/sceneFormat.js';
+import { faceUses, findOpenings, shapeOpenings } from '../../src/modeling/openings.js';
 import { sceneFromFile } from '../doc/shapeChecks.js';
 
 // The user's "empty cube open corner" tile: two holes, each a loop of 6 lines.

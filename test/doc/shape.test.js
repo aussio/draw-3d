@@ -1,7 +1,8 @@
 // One shape: loading and giving back plain data, the one id counter, the
 // queries and the checks that make mistakes fail loudly.
 import { describe, expect, it } from 'vitest';
-import { byNumber, createShape, edgeIdsOf, facesAtPoint, otherEnd, removeUnused } from '../../src/doc/shape.js';
+import { byNumber } from '../../src/core/planar.js';
+import { createShape, edgeIdsOf, facesAtPoint, otherEnd, removeUnused } from '../../src/doc/shape.js';
 import { readShapeFile } from './shapeChecks.js';
 
 // Box ids from test/shapes/buildShapes.js: point 1 is a corner, line 9 runs

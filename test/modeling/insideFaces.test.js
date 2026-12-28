@@ -1,9 +1,10 @@
-// Inside faces in doc/insideFaces.js: Join and drawing remove the faces that
+// Inside faces in modeling/insideFaces.js: Join and drawing remove the faces that
 // they close inside a solid, but never a face the user just drew, and never
 // when that would open the shape. Tested on the user's "want to join" tile
 // and on small shapes built here. The user's "thin walls" scene checks that
 // a Move join on a closed solid fills no walls inside it.
 import { describe, expect, it } from 'vitest';
+import { byNumber } from '../../src/core/planar.js';
 import { createScene } from '../../src/doc/scene.js';
 import { drawLine, erase, joinObjects, joinPoints, splitLine } from '../../src/modeling/edits.js';
 import { removeInsideFaces } from '../../src/modeling/insideFaces.js';

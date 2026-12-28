@@ -4,11 +4,11 @@
 // shape point outward, and faces that share a line use it in opposite directions.
 import { Vector3 } from 'three';
 import { STRAIGHT_TYPE } from '../core/curves.js';
-import { TRIPLE_PRODUCT_PER_VOLUME, closestOnSegment, flatDistance, loopCrossesItself, mix, newellNormal, planeFrame, pointInLoops, positiveModulo, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
+import { TRIPLE_PRODUCT_PER_VOLUME, byNumber, closestOnSegment, flatDistance, heightAbove, loopCrossesItself, mix, newellNormal, planeFrame, pointInLoops, positiveModulo, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { entryPath, loopPath } from '../doc/linePath.js';
+import { FACE_DEFAULTS, edgeIdsOf, faceFields } from '../doc/shape.js';
 import { SOLID_FACE_COUNT, faceUses } from './openings.js';
-import { FACE_DEFAULTS, byNumber, edgeIdsOf, faceFields } from '../doc/shape.js';
 
 // A loop of straight lines needs three entries to hold an area. A loop with
 // a curved line can hold one with fewer: one closed line, such as a drawn
@@ -71,7 +71,7 @@ function splitPieces(shape, face, edgeId) {
 }
 
 // Splitting the outline gives two outlines. Splitting a hole gives one new
-// outline (the part of the face that the line cuts off) and a new, larger
+// outline (the part of the face that the line closes off) and a new, larger
 // hole. The other holes go to the outline that holds them.
 function arrangePieces(shape, face, loopIndex, pieces, frame) {
   const area = (loop) => signedArea(flatPath(shape, loop, frame));
@@ -598,7 +598,7 @@ export function orientClosedSurfaces(shape, faceIds) {
 // `faceIds`. A face goes when one of its lines has no other face among those
 // left. That can leave another face with such a line, so it repeats until no
 // face goes. A face that runs along a line out and back closes that line itself.
-export function withoutLooseFaces(shape, faceIds) {
+function withoutLooseFaces(shape, faceIds) {
   const kept = new Set(faceIds);
   let removedOne = true;
   while (removedOne) {
@@ -611,6 +611,28 @@ export function withoutLooseFaces(shape, faceIds) {
     }
   }
   return kept;
+}
+
+// The part of the piece that makes a closed surface, as a piece, or null
+// when no part does. Faces that cannot be part of one are stray. Lines and
+// points that only stray faces use stay out too.
+export function closedPart(shape, piece) {
+  const kept = withoutLooseFaces(shape, piece.faceIds);
+  const faceIds = [...kept];
+  if (!faceIds.length || !isClosed(shape, faceIds)) return null;
+  if (faceIds.length === piece.faceIds.length) return piece;
+  const pieceFaces = new Set(piece.faceIds);
+  const onlyStray = (edgeId) => {
+    const users = shape.facesUsingEdge(edgeId).filter((faceId) => pieceFaces.has(faceId));
+    return users.length > 0 && users.every((faceId) => !kept.has(faceId));
+  };
+  const edgeIds = piece.edgeIds.filter((edgeId) => !onlyStray(edgeId));
+  const keptEdges = new Set(edgeIds);
+  const pointIds = piece.pointIds.filter((pointId) => {
+    const edges = shape.edgesAt(pointId);
+    return !edges.length || edges.some((edgeId) => keptEdges.has(edgeId));
+  });
+  return { pointIds, edgeIds, faceIds };
 }
 
 // The faces joined to this one through shared lines, in id order. With
@@ -634,7 +656,7 @@ function surfaceOf(shape, faceId, among = null) {
 // Whether the faces make a closed surface: every line they use has two uses.
 // This counts each use of a line, so a face that runs out and back along a
 // line closes it by itself.
-export function isClosed(shape, surface) {
+function isClosed(shape, surface) {
   const uses = faceUses(surface.map((faceId) => shape.face(faceId)));
   return [...uses.values()].every((count) => count === SOLID_FACE_COUNT);
 }
@@ -702,9 +724,7 @@ export function facePlane(shape, faceId) {
 
 // Whether every point is within ON_SURFACE_TOLERANCE of the plane.
 export function isOnPlane(points, plane) {
-  const normal = new Vector3(...plane.normal);
-  const origin = new Vector3(...plane.origin);
-  return points.every((point) => Math.abs(new Vector3(...point).sub(origin).dot(normal)) <= ON_SURFACE_TOLERANCE);
+  return points.every((point) => Math.abs(heightAbove(point, plane)) <= ON_SURFACE_TOLERANCE);
 }
 
 // A loop that can bound a face: enough entries to hold an area, no line

@@ -1,9 +1,10 @@
-// Finds and removes faces that an edit has closed inside a solid. Join and
-// drawing call it at the end of their edit, so the removal is part of the
-// same undo step. See "Inside faces" in doc/README.md for the rule.
+// Finds and removes faces that an edit has closed inside a solid. An edit calls
+// it as its last step, so one undo takes back both. See "Inside faces" in
+// modeling/README.md for the rule.
+import { byNumber } from '../core/planar.js';
+import { edgeIdsOf } from '../doc/shape.js';
 import { orientClosedSurfaces } from './faceFinding.js';
 import { SOLID_FACE_COUNT } from './openings.js';
-import { byNumber, edgeIdsOf } from '../doc/shape.js';
 
 // A line with this many faces or more has a face too many for a solid.
 const CROWDED_FACE_COUNT = 3;
@@ -152,7 +153,7 @@ export function closedInByDrawing(shape, openLinesBefore) {
   return (faceId) => surfaceEdgeIds(shape, faceId).some((edgeId) => openLinesBefore.has(edgeId));
 }
 
-// Join closed a face in when every line of it is also used by a face from
+// A join of objects closed a face in when every line of it is also used by a face from
 // another of the joined objects. `ownerOf(faceId)` gives the object a face
 // came from, or null for a face that the join made. A face the join made
 // counts as another object's face for every face.
@@ -165,7 +166,7 @@ export function closedInByJoin(shape, ownerOf) {
   };
 }
 
-// The lines that have exactly 1 face. Drawing reads them before it adds faces.
+// The lines that have exactly 1 face. An edit reads them before it adds faces.
 export function openLines(shape) {
   return new Set(
     shape

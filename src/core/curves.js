@@ -2,7 +2,7 @@
 // Every function works from the curve and positions, such as the two end
 // positions, and never from ids.
 import { Vector3 } from 'three';
-import { closestOnSegment, mix, planeFrame, sameSpot } from './planar.js';
+import { closestOnSegment, fromFlat, mix, planeFrame, sameSpot, toFlat } from './planar.js';
 import { NEAR_ZERO, PARALLEL_SINE, POINT_DECIMALS, STROKE_DECIMALS, roundToDecimals } from './tolerances.js';
 
 // The most points one path can hold. The file reader has the same limit.
@@ -183,8 +183,8 @@ export function isClosedPath(curve) {
 }
 
 // Whether a curve can be a closed line that starts and ends at `position`. A
-// scene file with a closed line that fails this does not open again, so Draw
-// and Cut both ask before they add one.
+// scene file with a closed line that fails this does not open again, so ask
+// before you add one.
 export function isGoodClosedCurve(curve, position) {
   return curves[curve.type].closedAllowed && isClosedPath(curve) && !curves[curve.type].check(curve, position, position);
 }
@@ -205,7 +205,7 @@ export function segmentsForNewLine(curve, strokeSegments) {
 }
 
 // The curve after its line moved to another space by a turn and a uniform
-// scale, as Join does when it copies a line into another object. Its
+// scale, such as when it is copied into another object. Its
 // directions turn and a closed path's meters scale; fractions stay.
 // `turn(direction)` turns one direction.
 export function curveInSpace(curve, turn, scale) {
@@ -232,10 +232,7 @@ export function toPathPoints(points, normal, a, b) {
 export function toClosedPathPoints(points, normal, u, a) {
   const frame = closedFrame(normal, u, a);
   if (!frame) return null;
-  return points.map((point) => {
-    const offset = new Vector3(...point).sub(frame.origin);
-    return [roundMeters(offset.dot(frame.u)), roundMeters(offset.dot(frame.v))];
-  });
+  return points.map((point) => toFlat(point, frame).map(roundMeters));
 }
 
 // The normal of a new path as the file stores it: unit length, then
@@ -278,7 +275,7 @@ function closedFrame(normal, u, a) {
   const flat = direction.clone().addScaledVector(unitNormal, -direction.dot(unitNormal));
   if (flat.length() < PARALLEL_SINE) return null;
   flat.normalize();
-  return { origin: new Vector3(...a), u: flat, v: new Vector3().crossVectors(unitNormal, flat) };
+  return { origin: [...a], u: flat.toArray(), v: new Vector3().crossVectors(unitNormal, flat).toArray() };
 }
 
 // The u of a new closed path: the one asked for, else the direction to the
@@ -309,7 +306,7 @@ function worldPoints(curve, a, b) {
   if (isClosedPath(curve)) {
     const frame = closedFrame(curve.n, curve.u, a);
     if (!frame) return [];
-    return curve.points.map(([x, y]) => frame.origin.clone().addScaledVector(frame.u, x).addScaledVector(frame.v, y).toArray());
+    return curve.points.map((point) => fromFlat(point, frame));
   }
   const frame = openFrame(curve.n, a, b);
   if (!frame) return [];

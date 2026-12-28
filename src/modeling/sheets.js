@@ -5,14 +5,14 @@
 // the direction.
 //
 // The screen draws a bent face right only when it has 4 sides, so this file
-// also splits a sheet into such parts after a cut.
+// also splits a sheet into such parts when it gets new lines.
 import { Vector3 } from 'three';
-import { closestOnSegment, flatDistance, mix, planeFrame, pointInLoops, toFlat } from '../core/planar.js';
+import { walkAreas } from '../core/flatAreas.js';
+import { isStraight, loopSides, nearestOnPath, pathSides, samePath } from '../core/paths.js';
+import { byNumber, flatDistance, mix, planeFrame, pointInLoops, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE, roundPosition } from '../core/tolerances.js';
 import { entryPath } from '../doc/linePath.js';
-import { byNumber } from '../doc/shape.js';
 import { isPatch } from '../mesh/meshing.js';
-import { distanceToLine, loopSides, pathSides, samePath, walkAreas } from './areas.js';
 
 // The two bent lines of a sheet can each sit this far off the line that made
 // them, so their shadows can be twice that apart.
@@ -46,13 +46,6 @@ function chordOf(path) {
   return chord.length() > NEAR_ZERO && isStraight(path) ? chord.normalize() : null;
 }
 
-// Whether a path runs within the tolerance of the straight line between its
-// ends.
-export function isStraight(path, tolerance = ON_SURFACE_TOLERANCE) {
-  const ends = [path[0], path[path.length - 1]];
-  return path.every((point) => distanceToLine(point, ends) < tolerance);
-}
-
 // --- rolling out --------------------------------------------------------------
 
 // A sheet rolled out: `spotOf(position)` gives [along, height], and `bends`
@@ -74,13 +67,9 @@ export function rollOut({ points, direction }, turned = false) {
   return {
     bends: places.slice(1, -1).map((place) => sign * place).sort(byNumber),
     spotOf(position) {
-      const spot = toFlat(position, frame);
-      let best = { distance: Infinity, place: 0 };
-      pathSides(flat).forEach(([start, end], index) => {
-        const hit = closestOnSegment(spot, start, end);
-        if (hit.distance < best.distance) best = { distance: hit.distance, place: places[index] + hit.t * (places[index + 1] - places[index]) };
-      });
-      return [same(sign * best.place), new Vector3(...position).dot(new Vector3(...direction))];
+      const { index, t } = nearestOnPath(toFlat(position, frame), flat);
+      const place = places[index] + t * (places[index + 1] - places[index]);
+      return [same(sign * place), new Vector3(...position).dot(new Vector3(...direction))];
     },
   };
 }

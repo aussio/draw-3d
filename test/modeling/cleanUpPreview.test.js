@@ -1,17 +1,17 @@
-// The clean up preview in doc/cleanUpPreview.js, which must match what a
+// The clean up preview in modeling/cleanUpPreview.js, which must match what a
 // real Clean up does, and the user's two untidy corners from a bug report.
 import { describe, expect, it } from 'vitest';
 import { ON_SURFACE_TOLERANCE } from '../../src/core/tolerances.js';
+import { meshFace } from '../../src/mesh/meshing.js';
 import { cleanUp } from '../../src/modeling/cleanUp.js';
 import { previewCleanUp } from '../../src/modeling/cleanUpPreview.js';
-import { meshFace } from '../../src/mesh/meshing.js';
 import { enclosedVolume, sceneFromFile, sharedLineSigns } from '../doc/shapeChecks.js';
 
 // The user's shape: thin walls, with two corners at the bottom where a few
 // points sit close together because the walls do not quite line up. Points
 // 248, 309 and 322 are 8.2 to 25.2 mm apart, and points 336 and 370 are
 // 9.1 mm apart. No other two points are closer than 50 mm. It is the same
-// file as the thin walls scene in test/doc/cleanUp.test.js, so it also has
+// file as the thin walls scene in test/modeling/cleanUp.test.js, so it also has
 // the 4 walls inside its solid, and face 447, which is real.
 const CORNERS_FILE = 'bugs/cleanup-corners.json';
 const CORNERS_OBJECT = 'o2';

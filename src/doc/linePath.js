@@ -1,5 +1,5 @@
-// Where a line of a shape runs, as points. The mesh, the face rules and Cut
-// all read a line from here, so they agree on its place. The points follow
+// Where a line of a shape runs, as points. All other code reads a line from
+// here, so it agrees on the line's place. The points follow
 // the line's curve, in its own `segments` pieces. For a line that is not in a
 // shape yet, use `curvePoints` in core/curves.js.
 import { curvePoints } from '../core/curves.js';

@@ -1,4 +1,4 @@
-// Clean up: tidies one object after cuts. It welds points that sit almost on
+// Clean up: tidies one object after edits. It welds points that sit almost on
 // top of each other, joins two lines that run on in one straight line, and
 // folds away spikes and faces with no area, and removes walls left inside a
 // closed solid. It never merges two faces, never removes a line that a face
@@ -7,11 +7,11 @@ import { Vector3 } from 'three';
 import { STRAIGHT_TYPE, curves } from '../core/curves.js';
 import { closestOnSegment, distance } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
+import { loopPath } from '../doc/linePath.js';
+import { facesAtPoint, otherEnd } from '../doc/shape.js';
 import { MIN_LOOP_LENGTH, holdsArea, loopKey, withoutBackAndForth } from './faceFinding.js';
 import { removeInsideFaces } from './insideFaces.js';
-import { loopPath } from '../doc/linePath.js';
 import { SOLID_FACE_COUNT } from './openings.js';
-import { facesAtPoint, otherEnd } from '../doc/shape.js';
 
 // A spare point has exactly this many lines.
 const SPARE_POINT_LINES = 2;
@@ -20,19 +20,18 @@ const SPARE_POINT_LINES = 2;
 const MAX_ROUNDS = 100;
 // A point is on a line, for folding a spike or removing a spare point, when
 // it is closer than the weld distance plus this, and never less than
-// ON_SURFACE_TOLERANCE. Cuts leave slivers a hair wider than the weld
-// distance, because the solid math and the 6-decimal rounding each add a
-// little. Half a millimeter more catches those, so the Clean up button's
-// limit at 1 mm is 1.5 mm. The extra stays the same at large weld
-// distances, so a point never moves much farther than the user chose. With
-// Cut's own small weld distance the limit stays at ON_SURFACE_TOLERANCE, so
-// Cut stays strict.
+// ON_SURFACE_TOLERANCE. Solid math leaves slivers a hair wider than the weld
+// distance, because it and the 6-decimal rounding each add a little. Half a
+// millimeter more catches those, so the limit at a weld distance of 1 mm is
+// 1.5 mm. The extra stays the same at large weld distances, so a point never
+// moves much farther than the user chose. At POINT_JOIN_DISTANCE, the
+// smallest weld distance in use, the limit stays at ON_SURFACE_TOLERANCE.
 const ON_LINE_SLACK = ON_SURFACE_TOLERANCE / 2;
 
 // Cleans up one object, as one edit. Points closer than `weldDistance` weld
 // into the older point. With `pointIds`, only those points and the lines and
-// faces between them take part. Cut uses this for the piece it just cut.
-// `onWeld(from, into)`, if given, hears each weld, for the preview.
+// faces between them take part, such as the piece that an edit just rebuilt.
+// `onWeld(from, into)`, if given, hears each weld.
 // Returns how many points, lines and faces went, and whether anything changed.
 export function cleanUp(scene, { objectId, weldDistance = POINT_JOIN_DISTANCE, pointIds = null, onWeld = null }) {
   if (!(weldDistance >= 0)) throw new Error(`the weld distance must be 0 or more, not ${weldDistance}`);
@@ -398,10 +397,10 @@ function foldLine(work, faceId, long, tip, at, short) {
 // ---------------------------------------------------------------------------
 // Inside walls.
 
-// Faces left inside a closed solid go, with the same safe rule that Join
-// and drawing use (see insideFaces.js): every line of a removed face keeps
+// Faces left inside a closed solid go, with the same safe rule that joinObjects
+// and drawLine use (see insideFaces.js): every line of a removed face keeps
 // at least 2 faces, and the faces around them must make a closed solid, or
-// nothing goes. Unlike Join and drawing, any face can go, whatever edit
+// nothing goes. Unlike in those edits, any face can go, whatever edit
 // made it, as long as all its points take part in the clean up.
 function removeInsideWalls(work) {
   const { shape, inScope } = work;

@@ -1,25 +1,26 @@
 // Writes a cut plan into the scene: the result of the cut takes the place of
 // the piece that it cut, or a wall loses the part inside the outline.
-// `cutEdit` gives the doc/ edit for that.
+// `cutEdit` gives the edit for that.
+import { edgeIdsOf, removeUnused } from '../doc/shape.js';
 import { cleanUp as cleanUpShape } from '../modeling/cleanUp.js';
-import { edgeIdsOf, faceFields, removeUnused } from '../doc/shape.js';
-import { resultFaces } from './faces.js';
+import { resultFaces } from '../modeling/faces.js';
+import { writePiece } from '../modeling/writePiece.js';
 import { drawWallCut } from './wallCut.js';
 
 export const FAILED_MESSAGE = 'Sorry, that cut did not work.';
 
-// The doc/ edit that does the cut: `(scene, cuts) => void` for doc.edit. It
+// The edit that does the cut: `(scene, cuts) => void` for doc.edit. It
 // swaps the piece's faces for the faces of the result and removes the cut
 // lines the plan used. With `cleanUp`, a flat wall that lies in the plane of
 // an old face next to it joins that face, and then the piece is cleaned up
-// (see doc/cleanUp.js), all in the same edit.
+// (see modeling/cleanUp.js), all in the same edit.
 export function cutEdit(plan, { cleanUp = false } = {}) {
   return (scene, cuts) => {
     try {
       const shape = scene.shape(plan.shapeId);
       const firstNewId = shape.nextId;
       if (plan.wall) cutOutWall(scene, shape, plan);
-      else writePiece(shape, plan, resultFaces(shape, plan, { joinWalls: cleanUp }));
+      else replaceWithResult(shape, plan, cleanUp);
       if (cleanUp) cleanUpShape(scene, { objectId: plan.objectId, pointIds: cutPiecePoints(shape, plan, firstNewId) });
     } catch (error) {
       throw new Error(FAILED_MESSAGE, { cause: error });
@@ -28,6 +29,12 @@ export function cutEdit(plan, { cleanUp = false } = {}) {
     const kept = cuts.filter((_, index) => !used.has(index));
     cuts.splice(0, cuts.length, ...kept);
   };
+}
+
+// The faces of the result take the place of the piece's own faces.
+function replaceWithResult(shape, { pointIds, edgeIds, faceIds, result, walls }, joinWalls) {
+  const piece = { pointIds, edgeIds, faceIds };
+  writePiece(shape, piece, resultFaces(shape, { solid: result, piece, walls, joinWalls }));
 }
 
 // The points of every piece that holds a face the cut wrote: an old face
@@ -48,41 +55,4 @@ function cutOutWall(scene, shape, { objectId, wall }) {
   const pointIds = new Set([...edgeIds].flatMap((edgeId) => [shape.edge(edgeId).a, shape.edge(edgeId).b]));
   for (const faceId of drawn.faceIds) shape.removeFace(faceId);
   removeUnused(shape, edgeIds, pointIds);
-}
-
-function writePiece(shape, plan, { vertices, faces, chains }) {
-  const pointOf = new Map();
-  const pointFor = (vertex) => {
-    if (!pointOf.has(vertex)) pointOf.set(vertex, vertices[vertex].pointId ?? shape.addPoint(vertices[vertex].position));
-    return pointOf.get(vertex);
-  };
-  const lineOf = new Map();
-  for (const chain of chains) {
-    const a = pointFor(chain.vertices[0]);
-    const b = pointFor(chain.vertices[chain.vertices.length - 1]);
-    const { edgeId, forward = true, fields } = chain.line;
-    lineOf.set(chain, { edgeId: edgeId ?? shape.addEdge({ a, b, ...fields }), forward });
-  }
-  const entryOf = ({ chain, forward }) => {
-    const line = lineOf.get(chain);
-    return forward === line.forward ? line.edgeId : -line.edgeId;
-  };
-  const loopsOf = (face) => face.loops.map((loop) => loop.map(entryOf));
-  const oldEdgeIds = new Set(plan.faceIds.flatMap((faceId) => edgeIdsOf(shape.face(faceId))));
-  replaceFaces(shape, plan.faceIds, faces, loopsOf);
-  removeUnused(shape, oldEdgeIds, plan.pointIds);
-}
-
-// A face that comes back as one piece keeps its id and fields. A face that
-// the cut splits is removed, and each piece gets a copy of its fields. Walls
-// are new faces.
-function replaceFaces(shape, oldFaceIds, faces, loopsOf) {
-  const piecesOf = new Map();
-  for (const face of faces) piecesOf.set(face.from, [...(piecesOf.get(face.from) ?? []), face]);
-  const fieldsOf = new Map(oldFaceIds.map((faceId) => [faceId, faceFields(shape.face(faceId))]));
-  for (const faceId of oldFaceIds) if (piecesOf.get(faceId)?.length !== 1) shape.removeFace(faceId);
-  for (const face of faces) {
-    if (face.from !== null && piecesOf.get(face.from).length === 1) shape.updateFace(face.from, { loops: loopsOf(face) });
-    else shape.addFace({ ...(face.from === null ? {} : structuredClone(fieldsOf.get(face.from))), loops: loopsOf(face) });
-  }
 }

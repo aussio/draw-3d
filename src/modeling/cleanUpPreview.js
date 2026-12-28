@@ -1,8 +1,8 @@
 // The clean up preview: what Clean up would change in one object, found by
 // running the real clean up on a copy of the scene. The scene itself never
 // changes, and the preview can never disagree with Clean up.
-import { cleanUp } from './cleanUp.js';
 import { createScene } from '../doc/scene.js';
+import { cleanUp } from './cleanUp.js';
 
 // Returns the ids, in the scene as it is now, of what Clean up with this
 // weld distance would change:

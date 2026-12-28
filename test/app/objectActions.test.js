@@ -22,14 +22,14 @@ const LOOSE_START = [0, 3, 0];
 const LOOSE_END = [1, 3, 0];
 // The user's empty cube from a bug report. Its one object has no name. Clean
 // up at 1 mm removes 7 points, 10 lines and 3 faces from it (see
-// test/doc/cleanUp.test.js).
+// test/modeling/cleanUp.test.js).
 const EMPTY_CUBE_FILE = 'bugs/empty-cube.json';
 const EMPTY_CUBE_OBJECT = 'o2';
 const EMPTY_CUBE_COUNTS = { points: 60, lines: 94, faces: 32 };
 const EMPTY_CUBE_CLEAN = { points: 53, lines: 84, faces: 29 };
 // The user's thin walls scene from a bug report. Its one object is named
 // "empty cube". Clean up removes the 4 walls inside its solid (see
-// test/doc/cleanUp.test.js).
+// test/modeling/cleanUp.test.js).
 const THIN_WALLS_FILE = 'bugs/thin-walls.json';
 const THIN_WALLS_OBJECT = 'o2';
 const THIN_WALLS = [446, 450, 451, 452];
@@ -42,14 +42,14 @@ const BOX_FRONT = 13;
 const BOX_BOTTOM = 26;
 // The user's two untidy corners, in an object named "empty cube". At the
 // 1 mm default nothing is close enough to join. At 26 mm each corner
-// becomes one point (see test/doc/cleanUpPreview.test.js).
+// becomes one point (see test/modeling/cleanUpPreview.test.js).
 const CORNERS_FILE = 'bugs/cleanup-corners.json';
 const CORNERS_OBJECT = 'o2';
 const CORNERS_COUNTS = { points: 59, lines: 98, faces: 40 };
 // The same file also has the 4 thin walls, which Clean up removes at any
 // distance (see THIN_WALLS above). These counts are after they go.
 const CORNERS_NO_WALLS = { points: 59, lines: 98, faces: 36 };
-// At 26 mm, line 371 stays beside line 339 (see test/doc/cleanUpPreview.test.js),
+// At 26 mm, line 371 stays beside line 339 (see test/modeling/cleanUpPreview.test.js),
 // so 2 lines go and not 3.
 const CORNERS_CLEAN = { points: 56, lines: 96, faces: 36 };
 const CORNER_JOIN_TEXT = 'Cleaned up empty cube: removed 3 points and 2 lines.';

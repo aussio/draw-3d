@@ -6,9 +6,9 @@
 import { Box3, Vector3 } from 'three';
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { loopPath } from '../doc/linePath.js';
+import { faceBend } from '../modeling/measure.js';
 import { FAILED_MESSAGE } from './apply.js';
 import { cutLinePoints, planCut } from './plan.js';
-import { faceBend } from './surfaces.js';
 
 // A cut line on a bent face lies on the face's flat plane, which can sit off
 // the face's lines by up to the face's bend. The piece's box grows by this

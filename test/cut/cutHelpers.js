@@ -4,11 +4,11 @@
 import Module from 'manifold-3d';
 import { Quaternion, Vector3 } from 'three';
 import { expect } from 'vitest';
-import { CLOSED_LINE_SEGMENTS, curves } from '../../src/core/curves.js';
 import { createDocument } from '../../src/app/document.js';
+import { CLOSED_LINE_SEGMENTS, curves } from '../../src/core/curves.js';
 import { cutEdit } from '../../src/cut/apply.js';
 import { createCutPlans } from '../../src/cut/cutPlans.js';
-import { pieceSolid } from '../../src/cut/solid.js';
+import { pieceSolid } from '../../src/modeling/solid.js';
 import { isClosedSurface, sharedLineSigns } from '../doc/shapeChecks.js';
 
 // The segment count for new lines that copy a stroke cut line, and for the

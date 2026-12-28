@@ -1,29 +1,35 @@
-// A Manifold result back as faces and lines: which triangles make one face,
+// A solid from Manifold back as faces and lines: which triangles make one face,
 // where its corners are, and which line runs between two corners.
 import { Vector3 } from 'three';
-import { planeFrame, pointInLoops, signedArea, toFlat } from '../core/planar.js';
+import { loopSides, samePath } from '../core/paths.js';
+import { MIN_LOOP_POINTS, heightAbove, planeFrame, pointInLoops, signedArea, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE, roundPosition } from '../core/tolerances.js';
-import { loopSides, samePath } from './areas.js';
 import { lineOfChain } from './chainLines.js';
+import { faceBend } from './measure.js';
 import { rollOut, sheetOfFace, splitSheet } from './sheets.js';
 import { FLAT_WALL_ID } from './solid.js';
-import { faceBend, heightAbove } from './surfaces.js';
 
 // A face loop needs at least this many corners.
 const MIN_LOOP_CORNERS = 3;
 // A loop beside a bent wall can do with this many, such as the two half
 // circles around a round hole.
 const MIN_BENT_LOOP_CORNERS = 2;
-// A loop with fewer vertices than this has no inside.
-const MIN_LOOP_POINTS = 3;
 // A point is a corner where this many faces meet. Where only two faces meet,
 // the point sits in the middle of the line between them.
 const CORNER_FACE_COUNT = 3;
-// Each round of splitting adds at least one corner. A cut that needs more
+// Each round of splitting adds at least one corner. A solid that needs more
 // rounds than this does not settle, so it fails and changes nothing.
 const MAX_SPLIT_ROUNDS = 1000;
 
-// The faces of a cut result, each as:
+// The faces of a solid that came from a piece of the shape, by solid math on
+// `pieceSolid` (see solid.js):
+//   solid      the solid as plain data, from solidData
+//   piece      the old piece, as { pointIds, edgeIds, faceIds }
+//   walls      the new bent walls, each as { id, points, direction }. Its
+//              triangles carry the id. Other new walls are flat.
+//   joinWalls  whether a flat wall can join an old flat face (see
+//              triangleGroups)
+// Returns { vertices, faces, chains }, which writePiece takes. Each face is:
 //   from       the old face it is, or is a part of, or null for a new wall
 //   sheet      how a bent wall rolls out flat (see sheets.js), or null
 //   direction  the direction that a bent wall runs straight in
@@ -31,25 +37,22 @@ const MAX_SPLIT_ROUNDS = 1000;
 //   loops      its outline and holes. Each is a list of { chain, forward }: a
 //              chain, and whether the loop runs it from its first vertex.
 // A chain is { vertices, line }, shared by the two faces beside it, and its
-// line comes from lineOfChain in chainLines.js. Returns
-// { vertices, faces, chains }. With `joinWalls`, a flat wall can join an old
-// flat face (see triangleGroups).
-export function resultFaces(shape, plan, { joinWalls }) {
-  const mesh = mergedMesh(plan.result, shape, plan.pointIds);
-  const walls = new Map(plan.walls.map((wall) => [wall.id, wall]));
-  const oldFaces = new Map(plan.faceIds.map((faceId) => [faceId, oldFace(shape, faceId)]));
-  const joinable = new Set(joinWalls ? plan.faceIds.filter((faceId) => takesWalls(shape.face(faceId), oldFaces.get(faceId))) : []);
+// line comes from lineOfChain in chainLines.js.
+export function resultFaces(shape, { solid, piece, walls: newWalls, joinWalls }) {
+  const mesh = mergedMesh(solid, shape, piece.pointIds);
+  const walls = new Map(newWalls.map((wall) => [wall.id, wall]));
+  const oldFaces = new Map(piece.faceIds.map((faceId) => [faceId, oldFace(shape, faceId)]));
+  const joinable = new Set(joinWalls ? piece.faceIds.filter((faceId) => takesWalls(shape.face(faceId), oldFaces.get(faceId))) : []);
   const faces = triangleGroups(mesh, joinable).flatMap((group) => groupFaces(mesh, group, walls.has(group.faceId) ? newWall(walls.get(group.faceId)) : (oldFaces.get(group.faceId) ?? NEW_FLAT_WALL)));
-  const edges = plan.edgeIds.filter((edgeId) => shape.hasEdge(edgeId)).map((edgeId) => shape.edge(edgeId));
+  const edges = piece.edgeIds.filter((edgeId) => shape.hasEdge(edgeId)).map((edgeId) => shape.edge(edgeId));
   mesh.splitSide = (from, to, position) => splitSide(mesh, faces, from, to, position);
   const result = splitIntoLines(mesh, faces, (chain) => lineOfChain(shape, edges, chain));
-  if (!isClosedResult(result.faces)) throw new Error('the cut result is not closed');
+  if (!isClosedResult(result.faces)) throw new Error('the new faces do not close the solid');
   return { vertices: mesh.vertices, ...result };
 }
 
-// Whether every line has two faces that run it in opposite directions. A cut
-// that leaves two parts with a line in common has four faces there, two each
-// way.
+// Whether every line has two faces that run it in opposite directions. Two
+// parts with a line in common have four faces there, two each way.
 function isClosedResult(faces) {
   const balance = new Map();
   for (const { chain, forward } of faces.flatMap((face) => face.loops.flat())) balance.set(chain, (balance.get(chain) ?? 0) + (forward ? 1 : -1));
@@ -106,7 +109,7 @@ function splitIntoLines(mesh, wholeFaces, lineFor) {
     }
     if (corners.size === before) return withoutSlivers(mesh, faces, chains);
   }
-  throw new Error('the cut result does not split into lines');
+  throw new Error('the new faces do not split into lines');
 }
 
 // The faces without the ones that lie between two lines on one path. Such a

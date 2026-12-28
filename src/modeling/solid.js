@@ -1,20 +1,20 @@
 // A piece of a shape as a Manifold solid, and a Manifold solid as plain data.
-// Every triangle carries a face id through each cut, so the result says where
-// each part of its surface came from.
+// Every triangle carries a face id through all of the solid math, so the result
+// says where each part of its surface came from.
 import { Vector3 } from 'three';
-import { TRIPLE_PRODUCT_PER_VOLUME, distance } from '../core/planar.js';
+import { isStraight } from '../core/paths.js';
+import { MIN_LOOP_POINTS, TRIPLE_PRODUCT_PER_VOLUME, distance } from '../core/planar.js';
+import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { loopPath } from '../doc/linePath.js';
 import { flatMesh, isPatch, meshFace, sampleLines, spreadOnPieces } from '../mesh/meshing.js';
-import { isStraight, sheetOfFace } from './sheets.js';
-import { faceBend } from './surfaces.js';
+import { faceBend } from './measure.js';
+import { sheetOfFace } from './sheets.js';
 
-// The face id of every flat wall that the cutter adds. Face ids in a shape
-// start at 1, so 0 never names one of them.
+// The face id of every new flat wall. Face ids in a shape start at 1, so 0
+// never names one of them.
 export const FLAT_WALL_ID = 0;
 // Manifold's status for a good solid.
 export const SOLID_OK = 'NoError';
-// A loop with fewer points than this has no inside.
-const MIN_LOOP_POINTS = 3;
 // The positions in a Manifold mesh have three numbers per point.
 const POSITION_PROPERTIES = 3;
 
@@ -179,4 +179,9 @@ export function solidData(solids) {
     for (const faceId of mesh.faceID) data.faceIds.push(faceId);
   }
   return data;
+}
+
+// Whether a loose solid is thinner than the tolerance. A plate has half its thickness in volume for each bit of surface.
+export function isCrumb(part) {
+  return Math.abs(part.volume()) < (part.surfaceArea() * ON_SURFACE_TOLERANCE) / 2;
 }

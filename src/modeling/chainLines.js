@@ -1,19 +1,20 @@
-// The line between two corners of a cut result: a whole old line, a part of an
-// old line, a straight line, or a bent line through the result's own points.
+// The line that new faces get between two of their corners: a whole old line, a
+// part of an old line, a straight line, or a bent line through the points.
 import { Vector3 } from 'three';
 import { STRAIGHT_CURVE, STROKE_POINT_LIMIT, curvePoints, curves, isClosedPath } from '../core/curves.js';
-import { distance, mix, positiveModulo } from '../core/planar.js';
+import { follows, isStraight, placeOnPath, stretch } from '../core/paths.js';
+import { byNumber, distance, mix, positiveModulo } from '../core/planar.js';
 import { SEGMENTS_LIMIT } from '../core/settings.js';
 import { pathFromWorldPoints } from '../core/strokeFit.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE } from '../core/tolerances.js';
 import { linePoints } from '../doc/linePath.js';
-import { EDGE_DEFAULTS, byNumber } from '../doc/shape.js';
-import { follows, placeOnPath, stretch } from './areas.js';
-import { isStraight } from './sheets.js';
-import { BEND_GROWTH_FACTOR } from './surfaces.js';
+import { EDGE_DEFAULTS } from '../doc/shape.js';
 
 // A piece of a line shorter than this share of the line counts as no piece.
 const MIN_PIECE_SHARE = 1e-6;
+// Beside a face that bends a little, a line can stray from its own path by up
+// to this many times the bend.
+export const BEND_SLACK_FACTOR = 2;
 
 // The line that runs through a chain of positions, as { edgeId, forward } for
 // an old line that stays, or as { fields } for a new one. `forward` says
@@ -24,7 +25,7 @@ const MIN_PIECE_SHARE = 1e-6;
 //   chain  { positions, pointIds, faces }: the old point at each end or null,
 //          and the faces on its two sides (see resultFaces in faces.js)
 export function lineOfChain(shape, edges, { positions, pointIds, faces }) {
-  const slack = BEND_GROWTH_FACTOR * Math.max(...faces.map((face) => face.bend));
+  const slack = BEND_SLACK_FACTOR * Math.max(...faces.map((face) => face.bend));
   const whole = edges.find((edge) => coversWholeEdge(shape, edge, pointIds, positions, slack));
   if (whole) return { edgeId: whole.id, forward: runsForward(whole, pointIds[0], positions, linePoints(shape, whole)) };
   if (distance(positions[0], positions[positions.length - 1]) === 0) return null;
@@ -35,7 +36,7 @@ export function lineOfChain(shape, edges, { positions, pointIds, faces }) {
 }
 
 // Across a face that bends a little, such as one with hand-drawn sides, the
-// cut leaves a line that follows each small bend. A flat wall then takes a
+// solid has a line that follows each small bend. A flat wall then takes a
 // straight line, and a bent wall takes its own line on a flat slope. Null
 // when no such face is there, or the line bends more than the face.
 function lineOnBentFace(positions, faces, slack) {
