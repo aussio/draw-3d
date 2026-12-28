@@ -2,10 +2,10 @@
 // under the pen goes with its lines; otherwise every line under the pen goes.
 // The scene changes live, and the whole scrub is one undo step.
 import { erase } from '../doc/edits.js';
+import { EMPTY_FEEDBACK } from './snapFeedback.js';
+import { tagKey } from './tags.js';
 
 const ERASE_LABEL = 'Erase';
-
-const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [], highlight: [], status: '', cursor: 'default' });
 
 // context: { document, session, viewport, picking, snapping }. Only the
 // document and picking are used; the context is the same for every tool.
@@ -75,9 +75,4 @@ export function createEraseTool({ document, picking }) {
   }
 
   return { name: 'erase', start: cancel, stop: cancel, down, move, up, cancel, clear: cancel, feedback };
-}
-
-// Ids never come back after an erase, so a tag names one item for good.
-function tagKey({ objectId, kind, id }) {
-  return `${objectId}/${kind}/${id}`;
 }

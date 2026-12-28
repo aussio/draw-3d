@@ -237,7 +237,7 @@ export function createSnapping({ picking, viewport }) {
 
 // Among the points at the chosen point's spot, a point of `preferObjectId`
 // wins, so a line that starts where two objects meet joins the open one.
-function preferredAt(points, chosen, preferObjectId) {
+export function preferredAt(points, chosen, preferObjectId) {
   if (preferObjectId === null || chosen.tag?.objectId === preferObjectId) return chosen;
   const preferred = points.find((point) => point.tag?.objectId === preferObjectId && distance(point.position, chosen.position) < POINT_JOIN_DISTANCE);
   return preferred ?? chosen;
@@ -280,7 +280,7 @@ function gridSpot(position, guide, gridSize) {
 }
 
 // Whether a position is within the plane's reach, or there is no plane.
-function isOnPlane(position, plane) {
+export function isOnPlane(position, plane) {
   if (!plane) return true;
   const offset = new Vector3(...position).sub(new Vector3(...plane.origin));
   return Math.abs(offset.dot(new Vector3(...plane.normal).normalize())) <= plane.reach;

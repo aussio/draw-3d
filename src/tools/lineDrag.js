@@ -1,9 +1,9 @@
 // A line drag: a fixed start and a snapped end. It picks the axis or the
 // drawing plane the end moves along, keeps the pen path for a drawn line, and
-// gives the data the drawing plane needs. Draw, Cut and Move use it, each
-// with its own snapping options. On a chosen face the end stays on the
-// face's plane. A hand-drawn line in Draw gets its plane at pen-down, and
-// keeps it whether it ends open or closed.
+// gives the data the drawing plane needs. Move uses it, and lineDrawing.js
+// uses it for Draw and Cut, each with its own snapping options. On a chosen
+// face the end stays on the face's plane. A hand-drawn line gets its plane at
+// pen-down, and keeps it whether it ends open or closed.
 import { Vector3 } from 'three';
 import { distance, planeFrame } from '../core/planar.js';
 import { PARALLEL_SINE, POINT_JOIN_DISTANCE } from '../core/tolerances.js';
@@ -205,13 +205,12 @@ export function createLineDrag({ viewport, snapping, start, downAt, options = {}
   // its plane's normal, or null for a straight line. The path lies on a plane
   // that holds the line and faces the camera, or, when `planeNormal` is
   // given, on the plane that holds the line and turns least away from the
-  // plane with that normal. Cut passes its face's normal, so a cut line's
-  // wobble stays on its face, and Draw passes its curve plane's normal. It
-  // is stretched so its two ends land on the line's ends, and its side
-  // offsets scale by `handWobble`. A closed line lies on `planeNormal`'s
-  // plane or on the axis plane that faces the camera most, through the
-  // start. It keeps the pen's size, and only moves so the pen's first spot
-  // lands on the start.
+  // plane with that normal. lineDrawing.js passes its curve plane's normal,
+  // so a wobble that starts on a face stays on it. It is stretched so its
+  // two ends land on the line's ends, and its side offsets scale by
+  // `handWobble`. A closed line lies on `planeNormal`'s plane or on the axis
+  // plane that faces the camera most, through the start. It keeps the pen's
+  // size, and only moves so the pen's first spot lands on the start.
   function strokePath(handWobble, planeNormal = null) {
     if (!end || handWobble === 0 || penScreens.length < STROKE_SAMPLE_MINIMUM) return null;
     if (end.closed) return closedPath(planeNormal);
