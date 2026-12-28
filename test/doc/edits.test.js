@@ -5,6 +5,7 @@ import { readScene, writeScene } from '../../src/format/sceneFormat.js';
 import { POINT_JOIN_DISTANCE } from '../../src/core/tolerances.js';
 import { createDocument } from '../../src/app/document.js';
 import { cleanUp } from '../../src/doc/cleanUp.js';
+import { loopPath } from '../../src/doc/linePath.js';
 import { shapeOpenings } from '../../src/doc/openings.js';
 import { createScene } from '../../src/doc/scene.js';
 import {
@@ -867,6 +868,305 @@ describe('join and holes', () => {
     const shape = scene.shapeOfObject(BOX_OBJECT);
     expect(shapeOpenings(shape)).toEqual(NO_OPENINGS);
     expectOutwardClosed(shape, 1 + TOWER_VOLUME);
+  });
+});
+
+// The area of each face that is flat in x and y, holes left out, from small
+// to large. A face that faces down has an area below 0.
+function flatAreas(shape) {
+  const loopArea = (loop) => {
+    const path = loopPath(shape, loop);
+    return path.reduce((sum, [x, y], index) => {
+      const [nextX, nextY] = path[(index + 1) % path.length];
+      return sum + (x * nextY - y * nextX) / 2;
+    }, 0);
+  };
+  return shape
+    .faces()
+    .map((face) => face.loops.reduce((sum, loop) => sum + loopArea(loop), 0))
+    .sort((first, second) => first - second);
+}
+
+function expectAreas(shape, areas) {
+  const found = flatAreas(shape);
+  expect(found).toHaveLength(areas.length);
+  areas.forEach((area, index) => expect(found[index]).toBeCloseTo(area, POSITION_DIGITS));
+}
+
+function lineBetween(shape, from, to) {
+  return shape.edgesBetween(pointAt(shape, from), pointAt(shape, to))[0];
+}
+
+// A stroke bent to the left of its line, with corners at equal lengths, so
+// its samples in BULGE_SEGMENTS pieces are its corners.
+const BULGE = { type: 'path', n: [0, 0, 1], points: [[0, 0.5], [0.5, 0.5], [1, 0.5]] };
+const BULGE_SEGMENTS = 4;
+// The area between BULGE and its straight line, for a line of length 1.
+const BULGE_AREA = 0.5;
+
+describe('an end on a line', () => {
+  it('splits the side of a face where the line ends, and both halves stay in the face', () => {
+    const { scene, objectId, shape, outer } = wideSquare();
+    const { edgeId } = drawLine(scene, { objectId, start: at([5, -3, 0]), end: at([5, 0, 0]) });
+    const middle = pointAt(shape, [5, 0, 0]);
+    expect(shape.edge(edgeId).b).toBe(middle);
+    expect(shape.edgesAt(middle)).toHaveLength(3);
+    expect(shape.loopPoints(shape.face(outer).loops[0])).toContain(middle);
+    expectAreas(shape, [100]);
+  });
+
+  it('splits a side of a box in both faces, and the box stays closed', () => {
+    const scene = sceneFromFile('box.json');
+    drawLine(scene, { objectId: BOX_OBJECT, start: at(SPLIT_POSITION), end: at([2, 0.5, 1]) });
+    const shape = scene.shapeOfObject(BOX_OBJECT);
+    const halves = shape.edgesAt(pointAt(shape, SPLIT_POSITION)).filter((edgeId) => shape.facesUsingEdge(edgeId).length);
+    expect(halves.map((edgeId) => shape.facesUsingEdge(edgeId))).toEqual([[BOX_FRONT, BOX_RIGHT], [BOX_FRONT, BOX_RIGHT]]);
+    expect(shapeOpenings(shape)).toEqual(NO_OPENINGS);
+    expect(enclosedVolume(shape)).toBeCloseTo(1, VOLUME_DIGITS);
+  });
+
+  it('joins an end just off a line onto it, and leaves an end farther off apart', () => {
+    for (const [gap, splits] of [[LANDING_GAP, true], [APART_GAP, false]]) {
+      const { scene, objectId, shape } = wideSquare();
+      drawLine(scene, { objectId, start: at([5, -3, 0]), end: at([5, -gap, 0]) });
+      expect(shape.edges()).toHaveLength(splits ? 6 : 5);
+      expect(shape.points().some((point) => point.position.join() === '5,0,0')).toBe(splits);
+    }
+  });
+
+  it('splits a curved side on its curve', () => {
+    const scene = createScene();
+    const { objectId, edgeId } = drawLine(scene, { start: at([0, 0, 0]), end: at([4, 0, 0]), curve: BULGE, segments: BULGE_SEGMENTS });
+    drawPath(scene, [[4, 0, 0], [4, -4, 0], [0, -4, 0], [0, 0, 0]], { objectId, closed: false });
+    const shape = scene.shapeOfObject(objectId);
+    const top = curves.path.pointAt(shape.edge(edgeId).curve, [0, 0, 0], [4, 0, 0], 0.5);
+    const [area] = flatAreas(shape);
+    drawLine(scene, { objectId, start: at(top), end: at([2, -4, 0]) });
+    expect(shape.faces()).toHaveLength(2);
+    expectAreas(shape, [area / 2, area / 2]);
+    expectSharedLinesAgree(shape);
+  });
+
+  it('splits a closed line at both ends of a line across it', () => {
+    const { scene, objectId, shape } = wideSquare();
+    drawCircle(scene, objectId, MIDDLE, 2);
+    drawLine(scene, { objectId, start: at([5, 3, 0]), end: at([5, 7, 0]) });
+    expect(shape.faces()).toHaveLength(3);
+    const areas = flatAreas(shape);
+    expect(areas[0]).toBeCloseTo(areas[1], 2);
+    expect(areas[0] + areas[1]).toBeCloseTo(Math.PI * 2 ** 2, 0);
+    expect(areas[0] + areas[1] + areas[2]).toBeCloseTo(100, POSITION_DIGITS);
+    expectSharedLinesAgree(shape);
+  });
+
+  it('starts a closed line on a side at a new point of that side', () => {
+    const { scene, objectId, shape } = wideSquare();
+    const circle = drawCircle(scene, objectId, [12, 5, 0], 2);
+    const { edgeId } = drawLine(scene, { objectId, start: at([10, 7, 0]), end: at([10, 7, 0]), curve: CLOSED_SQUARE, segments: CLOSED_SEGMENTS });
+    expect(shape.edgesAt(shape.edge(edgeId).a)).toHaveLength(3);
+    expect(shape.edge(circle).a).not.toBe(shape.edge(edgeId).a);
+  });
+
+  it('changes nothing when the line is refused', () => {
+    const { scene, objectId } = wideSquare();
+    const before = scene.toData();
+    expect(drawLine(scene, { objectId, start: at([5, 0, 0]), end: at([5, LANDING_GAP, 0]) })).toBeNull();
+    expect(drawLine(scene, { objectId, start: at([5, 0, 0]), end: at([5, 0, 0]), curve: GENTLE_STROKE })).toBeNull();
+    expect(scene.toData()).toEqual(before);
+  });
+
+  it('leaves the lines of other objects alone', () => {
+    const { scene, objectId, shape } = wideSquare();
+    const { objectId: other } = drawLine(scene, { start: at([5, 0, 0]), end: at([5, -3, 0]) });
+    expect(other).not.toBe(objectId);
+    expect(shape.edges()).toHaveLength(4);
+  });
+
+  for (const [name, start, end, sideLines] of [
+    ['from its middle to its middle', [3, 0, 0], [6, 0, 0], 3],
+    ['backward from its middle to its middle', [6, 0, 0], [3, 0, 0], 3],
+    ['from its middle to its end', [3, 0, 0], [10, 0, 0], 2],
+    ['from its start to its middle', [0, 0, 0], [3, 0, 0], 2],
+  ]) {
+    it(`makes no second line when a line runs along a side ${name}`, () => {
+      const { scene, objectId, shape } = wideSquare();
+      const { edgeId } = drawLine(scene, { objectId, start: at(start), end: at(end) });
+      expect(edgeId).toBe(lineBetween(shape, start, end));
+      expect(shape.edgesBetween(pointAt(shape, start), pointAt(shape, end))).toHaveLength(1);
+      expect(shape.edges()).toHaveLength(3 + sideLines);
+      expectAreas(shape, [100]);
+    });
+  }
+});
+
+describe('a path across a face', () => {
+  // Three lines that cut 6 out of the front side of the wide square.
+  const NOTCH = [[4, 0, 0], [4, 3, 0], [6, 3, 0], [6, 0, 0]];
+  const NOTCH_AREAS = [6, 94];
+  const BOX_NOTCH = [[0.25, 0, 1], [0.25, 0.5, 1], [0.75, 0.5, 1], [0.75, 0, 1]];
+  const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+
+  function drawInOrder(scene, objectId, order, backward) {
+    for (const index of order) {
+      const ends = [at(NOTCH[index]), at(NOTCH[index + 1])];
+      const [start, end] = backward.includes(index) ? ends.reverse() : ends;
+      drawLine(scene, { objectId, start, end });
+    }
+  }
+
+  it('splits the face, and both pieces keep its fields and front', () => {
+    const { scene, objectId, shape, outer } = wideSquare();
+    shape.updateFace(outer, { material: 'm1', detail: PATCH_DETAIL });
+    drawPath(scene, NOTCH, { objectId, closed: false });
+    expectAreas(shape, NOTCH_AREAS);
+    expect(shape.hasFace(outer)).toBe(false);
+    for (const face of shape.faces()) expect(face).toMatchObject({ material: 'm1', detail: PATCH_DETAIL });
+    expectSharedLinesAgree(shape);
+  });
+
+  for (const order of ORDERS) {
+    it(`gives the same pieces for lines drawn in the order ${order}, each in either direction`, () => {
+      for (const backward of [[], [0], [1], [2], [0, 1], [0, 2], [1, 2], [0, 1, 2]]) {
+        const { scene, objectId, shape } = wideSquare();
+        drawInOrder(scene, objectId, order, backward);
+        expectAreas(shape, NOTCH_AREAS);
+        expectSharedLinesAgree(shape);
+      }
+    });
+  }
+
+  for (const [name, path, areas] of [
+    ['two sides', [[4, 0, 0], [4, 6, 0], [10, 6, 0]], [36, 64]],
+    ['two corners', [[0, 0, 0], [5, 2, 0], [10, 0, 0]], [10, 90]],
+    ['a corner and a side', [[0, 0, 0], [5, 5, 0], [5, 10, 0]], [37.5, 62.5]],
+  ]) {
+    it(`splits a face from ${name}`, () => {
+      const { scene, objectId, shape } = wideSquare();
+      drawPath(scene, path, { objectId, closed: false });
+      expectAreas(shape, areas);
+      expectSharedLinesAgree(shape);
+    });
+  }
+
+  it('splits a face along one arc from a side back to that side', () => {
+    const { scene, objectId, shape } = wideSquare();
+    drawLine(scene, { objectId, start: at([4, 0, 0]), end: at([6, 0, 0]), curve: BULGE, segments: BULGE_SEGMENTS });
+    const area = BULGE_AREA * 2 ** 2;
+    expectAreas(shape, [area, 100 - area]);
+    expectSharedLinesAgree(shape);
+  });
+
+  it('splits a face along one arc from a corner to the middle of a side there', () => {
+    const { scene, objectId, shape } = wideSquare();
+    drawLine(scene, { objectId, start: at([0, 0, 0]), end: at([2, 0, 0]), curve: { ...BULGE, points: [[0.5, 0.5]] }, segments: 2 });
+    expectAreas(shape, [1, 99]);
+    expectSharedLinesAgree(shape);
+  });
+
+  it('splits a face along a path with an arc in it', () => {
+    const { scene, objectId, shape } = wideSquare();
+    drawPath(scene, NOTCH.slice(0, 2), { objectId, closed: false });
+    drawPath(scene, NOTCH.slice(2), { objectId, closed: false });
+    drawLine(scene, { objectId, start: at(NOTCH[1]), end: at(NOTCH[2]), curve: BULGE, segments: BULGE_SEGMENTS });
+    const area = 6 + BULGE_AREA * 2 ** 2;
+    expectAreas(shape, [area, 100 - area]);
+  });
+
+  it('keeps a box a closed solid', () => {
+    const scene = sceneFromFile('box.json');
+    drawPath(scene, BOX_NOTCH, { objectId: BOX_OBJECT, closed: false });
+    const shape = scene.shapeOfObject(BOX_OBJECT);
+    expect(shape.faces()).toHaveLength(7);
+    expect(shapeOpenings(shape)).toEqual(NO_OPENINGS);
+    expectOutwardClosed(shape, 1);
+  });
+
+  it('keeps a box a closed solid when the path is one arc', () => {
+    const scene = sceneFromFile('box.json');
+    drawLine(scene, { objectId: BOX_OBJECT, start: at(BOX_NOTCH[0]), end: at(BOX_NOTCH[3]), curve: BULGE, segments: BULGE_SEGMENTS });
+    const shape = scene.shapeOfObject(BOX_OBJECT);
+    expect(shape.faces()).toHaveLength(7);
+    expect(shapeOpenings(shape)).toEqual(NO_OPENINGS);
+    expectSharedLinesAgree(shape);
+  });
+
+  it('leaves loose lines that branch off the path in the face', () => {
+    const { scene, objectId, shape } = wideSquare();
+    drawPath(scene, [NOTCH[1], [2, 5, 0], [2, 8, 0]], { objectId, closed: false });
+    drawPath(scene, [NOTCH[2], [5, 1, 0]], { objectId, closed: false });
+    drawPath(scene, NOTCH, { objectId, closed: false });
+    expectAreas(shape, NOTCH_AREAS);
+    expect(shape.edges().filter((edge) => !shape.facesUsingEdge(edge.id).length)).toHaveLength(3);
+  });
+
+  it('takes the way with the fewest lines, then the lowest line id', () => {
+    // A file can hold a face with loose lines across it that never split it.
+    const splitWith = (ways) => {
+      const { scene, objectId, shape } = wideSquare();
+      const middle = shape.addPoint([5, 3, 0]);
+      const corners = { left: pointAt(shape, [0, 0, 0]), right: pointAt(shape, [10, 0, 0]), top: pointAt(shape, [10, 10, 0]) };
+      const bend = shape.addPoint([7, 2, 0]);
+      const lines = { bend: [[middle, bend], [bend, corners.right]], right: [[middle, corners.right]], top: [[middle, corners.top]] };
+      for (const way of ways) for (const [a, b] of lines[way]) shape.addEdge({ a, b });
+      drawLine(scene, { objectId, start: { pointId: corners.left }, end: { pointId: middle } });
+      return shape;
+    };
+    expectAreas(splitWith(['bend', 'top']), [40, 60]);
+    expectAreas(splitWith(['right', 'top']), [15, 85]);
+    expectAreas(splitWith(['top', 'right']), [40, 60]);
+  });
+
+  it('makes no face for a path over a hole', () => {
+    const { scene, objectId, shape, outer } = wideSquare();
+    drawPath(scene, squareAt([4, 4, 0], 2), { objectId });
+    const before = shape.faces().map((face) => face.id);
+    drawPath(scene, [[0, 5, 0], [1, 5.5, 0], [9, 5.5, 0], [10, 5, 0]], { objectId, closed: false });
+    expect(shape.faces().map((face) => face.id)).toEqual(before);
+    expect(shape.face(outer).loops).toHaveLength(2);
+    expectAreas(shape, [4, 96]);
+  });
+
+  it('makes no face for a path that crosses itself', () => {
+    const { scene, objectId, shape } = wideSquare();
+    drawPath(scene, [[4, 0, 0], [6, 3, 0], [4, 3, 0], [6, 0, 0]], { objectId, closed: false });
+    expectAreas(shape, [100]);
+  });
+
+  it('gives each hole to the piece that it is in', () => {
+    const { scene, objectId, shape } = wideSquare();
+    drawCircle(scene, objectId, [2, 2, 0], 1);
+    drawCircle(scene, objectId, [8, 8, 0], 1);
+    drawPath(scene, [[5, 0, 0], [6, 5, 0], [5, 10, 0]], { objectId, closed: false });
+    expect(shape.faces().map((face) => face.loops.length)).toEqual([1, 1, 2, 2]);
+    expectSharedLinesAgree(shape);
+  });
+
+  it('cuts a piece off the face at the side of a hole', () => {
+    const { scene, objectId, shape } = wideSquare();
+    drawPath(scene, squareAt([4, 4, 0], 2), { objectId });
+    drawPath(scene, [[4, 5, 0], [3, 5, 0], [3, 3, 0], [5, 3, 0], [5, 4, 0]], { objectId, closed: false });
+    expectAreas(shape, [3, 4, 93]);
+    expectSharedLinesAgree(shape);
+  });
+
+  it('undoes the last line in one step, and saves and opens the same', () => {
+    const doc = createDocument();
+    const objectId = doc.edit('Square', (scene) => drawPath(scene, WIDE_SQUARE));
+    doc.edit('Two lines', (scene) => drawPath(scene, NOTCH.slice(0, 3), { objectId, closed: false }));
+    const before = doc.toData();
+    doc.edit('Last line', (scene) => drawLine(scene, { objectId, start: at(NOTCH[2]), end: at(NOTCH[3]) }));
+    const { model } = readScene(writeScene({ model: doc.toData().model }));
+    expect(model).toEqual(doc.toData().model);
+    expectAreas(createScene(model).shapeOfObject(objectId), NOTCH_AREAS);
+    doc.undo();
+    expect(doc.toData()).toEqual(before);
+  });
+
+  it('removes both pieces when one line of a longer path is erased', () => {
+    const { scene, objectId, shape } = wideSquare();
+    drawPath(scene, NOTCH, { objectId, closed: false });
+    erase(scene, { objectId, edgeIds: [lineBetween(shape, NOTCH[1], NOTCH[2])] });
+    expect(shape.faces()).toHaveLength(0);
   });
 });
 

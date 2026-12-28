@@ -2,10 +2,10 @@
 // only what its caller needs. Edits never read settings: values such as
 // `segments` and `detail` come in as arguments. Positions are in object space.
 import { Vector3 } from 'three';
-import { STRAIGHT_CURVE, curveInSpace, curves, isClosedPath } from '../core/curves.js';
+import { STRAIGHT_CURVE, curveInSpace, curvePoints, curves, isClosedPath } from '../core/curves.js';
 import { closestOnSegment, distance } from '../core/planar.js';
 import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
-import { POINT_JOIN_DISTANCE, roundPosition } from '../core/tolerances.js';
+import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, roundPosition } from '../core/tolerances.js';
 import {
   closeHolesAlong,
   facePlane,
@@ -21,7 +21,7 @@ import {
   withoutBackAndForth,
 } from './faceFinding.js';
 import { closedInByDrawing, closedInByJoin, openLines, removeInsideFaces } from './insideFaces.js';
-import { loopPath } from './linePath.js';
+import { linePoints, loopPath } from './linePath.js';
 import { idNumber } from './scene.js';
 import { EDGE_DEFAULTS, FACE_DEFAULTS, byNumber, faceFields, facesAtPoint, otherEnd } from './shape.js';
 
@@ -40,10 +40,13 @@ const LOWEST_COUNT = 1;
 // Draw line.
 
 // Draws one line. `start` and `end` are each { pointId } or { position }. A
-// position reuses a point closer than POINT_JOIN_DISTANCE. With no objectId,
-// the line goes into a new object with a new shape. A line over a line that
-// already joins the same two points gives that line the new curve and keeps
-// its id and faces. A line whose two ends are one point is closed, which
+// position reuses a point closer than POINT_JOIN_DISTANCE. A position that
+// close to a line of the same object splits that line, and the two join there.
+// With no objectId, the line goes into a new object with a new shape. A line
+// over a line that already joins the same two points gives that line the new
+// curve and keeps its id and faces. If an end has just split a line, only a
+// line that runs along the piece counts as over it, so an arc from a side back
+// to that side is a new line. A line whose two ends are one point is closed, which
 // only a closed path can be, such as a drawn circle. A closed line never
 // replaces another; a flat one that does not cross itself becomes a face.
 // A loop inside a face becomes a hole in it with a new face in the hole.
@@ -60,10 +63,12 @@ export function drawLine(scene, args) {
   const closed = isZeroLength(startEnd, endEnd);
   if (closed && !isGoodClosedCurve(curves[curve.type].round(curve), startEnd.position)) return null;
   const target = objectId === null ? newObject(scene) : { objectId, shape };
-  const a = startEnd.pointId ?? target.shape.addPoint(startEnd.position);
-  const b = closed ? a : (endEnd.pointId ?? target.shape.addPoint(endEnd.position));
-  const drawnCurve = workingCurve(curves[curve.type].round(curve), target.shape.pointPosition(a), target.shape.pointPosition(b));
-  const existing = closed ? [] : target.shape.edgesBetween(a, b);
+  const [a, b] = placeEnds(target.shape, startEnd, closed ? startEnd : endEnd);
+  const positions = [a, b].map(target.shape.pointPosition);
+  const drawnCurve = workingCurve(curves[curve.type].round(curve), ...positions);
+  const hasSplitLine = startEnd.landing !== null || endEnd.landing !== null;
+  const isOver = (edgeId) => !hasSplitLine || runsAlong(target.shape, edgeId, { curve: drawnCurve, positions, segments });
+  const existing = closed ? [] : target.shape.edgesBetween(a, b).filter(isOver);
   if (existing.length) {
     const edgeId = existing[0];
     const runsBackward = target.shape.edge(edgeId).a !== a;
@@ -77,16 +82,55 @@ export function drawLine(scene, args) {
   return { objectId: target.objectId, edgeId };
 }
 
-// Where one end of a new line goes: an existing point, or a new position.
+// Where one end of a new line goes, as { pointId, position, landing }: an
+// existing point, or else a new point with pointId null. `landing` is where
+// that new point splits a line, as { edgeId, t }, or null. This only looks,
+// so a line that drawLine refuses changes nothing.
 function resolveEnd(shape, end) {
   if (end.pointId !== undefined) {
     if (!shape) throw new Error('a line in a new object must start and end at positions, not points');
     shape.point(end.pointId);
-    return { pointId: end.pointId, position: shape.pointPosition(end.pointId) };
+    return { pointId: end.pointId, position: shape.pointPosition(end.pointId), landing: null };
   }
   const position = roundPosition(end.position);
   const near = shape ? closestWithin(shape.points(), position) : null;
-  return near === null ? { pointId: null, position } : { pointId: near, position: shape.pointPosition(near) };
+  if (near !== null) return { pointId: near, position: shape.pointPosition(near), landing: null };
+  const landing = shape ? closestLanding(shape, shape.edges(), position) : null;
+  return { pointId: null, position: landing ? landing.position : position, landing };
+}
+
+// The points for the two resolved ends of a new line. It adds the new points
+// and splits the lines that they land on. The same end twice gives one point.
+function placeEnds(shape, startEnd, endEnd) {
+  const place = ({ pointId, position, landing }) => {
+    if (pointId !== null) return pointId;
+    return landing ? splitEdge(shape, landing.edgeId, landing.t).pointId : shape.addPoint(position);
+  };
+  if (startEnd === endEnd) {
+    const pointId = place(startEnd);
+    return [pointId, pointId];
+  }
+  const onOneLine = startEnd.landing && startEnd.landing.edgeId === endEnd.landing?.edgeId;
+  if (!onOneLine) return [place(startEnd), place(endEnd)];
+  // The far end splits first. The first half keeps the line's id, so the near
+  // end is on that half, at its share of the shorter length.
+  const startIsNear = startEnd.landing.t < endEnd.landing.t;
+  const [near, far] = startIsNear ? [startEnd, endEnd] : [endEnd, startEnd];
+  const farId = place(far);
+  const nearId = place({ ...near, landing: { ...near.landing, t: near.landing.t / far.landing.t } });
+  return startIsNear ? [nearId, farId] : [farId, nearId];
+}
+
+// Whether a new line between the two ends of a line runs along that line all
+// the way. The new line is { curve, positions, segments }.
+function runsAlong(shape, edgeId, { curve, positions, segments }) {
+  const edge = shape.edge(edgeId);
+  const isOn = (points, onto, a, b) => {
+    const table = curves[onto.type];
+    return points.every((point) => distance(point, table.pointAt(onto, a, b, table.closestT(onto, a, b, point))) <= ON_SURFACE_TOLERANCE);
+  };
+  // A straight line has no points between its ends, so each is held against the other.
+  return isOn(curvePoints(curve, ...positions, segments), edge.curve, shape.pointPosition(edge.a), shape.pointPosition(edge.b)) && isOn(linePoints(shape, edge), curve, ...positions);
 }
 
 function isZeroLength(first, second) {
@@ -594,21 +638,30 @@ function splitLinesAtPoints(shape, join, detail) {
 // The closest line from another object that runs within POINT_JOIN_DISTANCE
 // of the point, away from both its ends, as { edgeId, t }. Null when none.
 function lineThrough(shape, pointId, join) {
-  const position = shape.pointPosition(pointId);
   const pointOwners = join.owners.get(pointId) ?? new Set();
-  let best = null;
-  for (const edge of shape.edges()) {
-    if (edge.a === pointId || edge.b === pointId) continue;
+  const candidates = shape.edges().filter((edge) => {
+    if (edge.a === pointId || edge.b === pointId) return false;
     const lineOwners = join.owners.get(edge.id) ?? new Set();
-    if (![...pointOwners].some((owner) => !lineOwners.has(owner))) continue;
+    return [...pointOwners].some((owner) => !lineOwners.has(owner));
+  });
+  return closestLanding(shape, candidates, shape.pointPosition(pointId));
+}
+
+// Where a position lands on the closest of these lines, as { edgeId, t,
+// distance, position }, or null when it lands on none (see landingOn). On a
+// tie the first line in the list wins. Draw and Join both use this.
+function closestLanding(shape, edges, position) {
+  let best = null;
+  for (const edge of edges) {
     const hit = landingOn(shape, edge, position);
     if (hit && (!best || hit.distance < best.distance)) best = { edgeId: edge.id, ...hit };
   }
-  return best && { edgeId: best.edgeId, t: best.t };
+  return best;
 }
 
-// Where a position lands on a line's curve, as { t, distance }, when it is
-// within POINT_JOIN_DISTANCE of the curve and of neither end. Else null.
+// Where a position lands on a line's curve, as { t, distance, position }, when
+// it is within POINT_JOIN_DISTANCE of the curve and of neither end. Else null.
+// The position in the answer is the spot on the curve, where a new point goes.
 function landingOn(shape, edge, position) {
   const a = shape.pointPosition(edge.a);
   const b = shape.pointPosition(edge.b);
@@ -619,8 +672,9 @@ function landingOn(shape, edge, position) {
   const table = curves[edge.curve.type];
   const t = table.closestT(edge.curve, a, b, position);
   if (!(t > 0 && t < 1)) return null;
-  const gap = distance(position, table.pointAt(edge.curve, a, b, t));
-  return gap < POINT_JOIN_DISTANCE ? { t, distance: gap } : null;
+  const spot = table.pointAt(edge.curve, a, b, t);
+  const gap = distance(position, spot);
+  return gap < POINT_JOIN_DISTANCE ? { t, distance: gap, position: roundPosition(spot) } : null;
 }
 
 // The farthest a curve gets from the straight line between its ends: 0 for

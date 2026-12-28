@@ -9,8 +9,8 @@ Imports from: `core/`. Files in `doc/` may import each other.
 | `shape.js` | The points, lines and faces of one shape, the one id counter they share, and lookup maps for the queries. It also holds the default fields of lines and faces, and small helpers such as `edgeIdsOf`, `facesAtPoint` and `otherEnd`. |
 | `linePath.js` | Where a line of a shape runs, as points. `linePoints(shape, edge)` gives one line from `a` to `b`. `entryPath` gives one loop entry in its own direction, and `loopPath` gives a whole loop. The mesh, the face rules and Cut read lines from here. |
 | `scene.js` | Objects and shapes, the model-wide counter for `s` and `o` ids, plain data in and out, `extract`, and the one conversion between world space and object space. `objectName(object)` gives the name to show, or "Object 4" for an object with no name. The id letters, the id pattern and the default transform are here too. |
-| `faceFinding.js` | The faces that a new line makes: it splits a face that the line runs across, or fills the loops that the line closes. A loop inside a face becomes a hole with a new face in it, see "Loops inside a face" below. A loop whose lines all had 2 faces before the fill sits inside a closed solid, so it gets no face. It also turns faces so that they point outward. |
-| `edits.js` | Every edit as a function `(scene, args)`. `erase` takes `faceIds` as well as `pointIds` and `edgeIds`: a face goes alone and its lines stay. A line of a hole closes that hole. `joinPoints`, the Move tool's join, removes inside faces in the same edit. `separate` with an `edgeId` moves only the piece that holds that line, for "Make new object". `joinObjects` welds points that touch, splits a line where a point of another object lands in its middle, and then removes inside faces. |
+| `faceFinding.js` | The faces that a new line makes: it splits a face when the line completes a path across it, see "Paths across a face" below, or fills the loops that the line closes. A loop inside a face becomes a hole with a new face in it, see "Loops inside a face" below. A loop whose lines all had 2 faces before the fill sits inside a closed solid, so it gets no face. It also turns faces so that they point outward. |
+| `edits.js` | Every edit as a function `(scene, args)`. In `drawLine`, an end on the middle of a line of the same shape splits that line there. `erase` takes `faceIds` as well as `pointIds` and `edgeIds`: a face goes alone and its lines stay. A line of a hole closes that hole. `joinPoints`, the Move tool's join, removes inside faces in the same edit. `separate` with an `edgeId` moves only the piece that holds that line, for "Make new object". `joinObjects` welds points that touch, splits a line where a point of another object lands in its middle, and then removes inside faces. |
 | `insideFaces.js` | Finds and removes the faces that Join or drawing closes inside a solid. See "Inside faces" below. |
 | `cleanUp.js` | The clean up edit, `cleanUp(scene, { objectId, weldDistance, pointIds, onWeld })`. It returns how many points, lines and faces went, and `changed`. `onWeld(from, into)`, if given, hears each weld. See "What clean up does" below. |
 | `openings.js` | For Show openings. `findOpenings(scene)` lists, for every object, its opening lines (1 face) and its lines with extra faces (3 or more faces), and counts the openings. An opening is one group of 1-face lines that share points. A line that one face runs along out and back counts as 2 faces. A line with no face is a plain drawn line and is not listed. The totals count a shape that two objects place twice, as the status counts do. `shapeOpenings(shape)` does the same for one shape. The rule for a closed solid starts here: `SOLID_FACE_COUNT` is the 2 faces that each line has, and `faceUses(faces)` counts how often the faces use each line. |
@@ -28,11 +28,24 @@ A closed line, or a loop of several lines, can lie inside a face of the same sha
 - When several faces lie around the loop, the smallest one gets the hole. So a circle in a circle goes into the inner face.
 - The new face copies the fields and the front of the face around it.
 - If the loop goes round holes that the face already has, those holes move to the new face.
-- A line from one side of a face to another that runs over a hole makes no face.
 
 If you erase the new face, the hole stays. If you erase a line or a point of the loop, `closeHolesAlong` closes the hole. The face around it keeps its id and its fields, and takes over the holes of the face that filled the hole. If a line had split that inner face, only the part at the erased line joins, and the hole stays around the rest.
 
 A box drawn on a loop in a closed solid becomes part of that solid, so the face in the hole goes. On an open face, the face in the hole stays as the bottom of the box.
+
+## Paths across a face
+
+A path is one line, or several lines end to end, from one point of a loop of a face to another point of the same loop. When a new line completes a path, the face splits in two along it. Both pieces keep the fields and the front of the face, and each hole goes to the piece that it is in. The order of the lines and the direction of each line do not matter. `pathAcross` in `faceFinding.js` applies these rules:
+
+- The path runs inside the face and touches its loops only at its two ends. If the path has more than one line, the path and the face must be flat.
+- Each end of the new line takes the way to the loop with the fewest lines. If two ways have equally many, it takes the lower line id where they part. Loose lines that branch off the path stay in the face.
+- A path over a hole, or a path that crosses itself, makes no face. The faces would lie on top of the face that is there.
+
+`drawLine` splits a side when an end lands on it, within `POINT_JOIN_DISTANCE`. So a notch can start and end anywhere on a side. A straight line along a side adds no second line, unless it runs past the end of the side. An arc from a side back to the same side is a new line, so it cuts a piece off the face.
+
+If you erase the one line of a path, the two pieces become one face again. If you erase one line of a longer path, both pieces go, because the lines that are left do not close them.
+
+A loop that touches the face's side at only one point is not a path. It becomes a face on top of the face.
 
 ## What clean up does
 

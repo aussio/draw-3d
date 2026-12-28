@@ -263,15 +263,34 @@ describe('what new lines and faces carry', () => {
 });
 
 describe('cuts on a face with a loop in it', () => {
-  // Both loops are the same square on the top of the unit box.
+  // The loops are a square, drawn in two ways, and a circle, on the top of the unit box.
   const CLOSED_SQUARE = { type: 'path', n: [0, 0, 1], u: [1, 0, 0], points: [[0.5, 0], [0.5, 0.5], [0, 0.5]] };
   const CLOSED_SEGMENTS = 4;
-  const LOOPS = {
-    'one closed line': [{ start: { position: [0.25, 0.25, 1] }, end: { position: [0.25, 0.25, 1] }, curve: CLOSED_SQUARE, segments: CLOSED_SEGMENTS }],
-    'four lines': FIRST_TUNNEL.map(({ a, b }) => ({ start: { position: a }, end: { position: b } })),
+  const CIRCLE_RADIUS = 0.25;
+  const CIRCLE_SEGMENTS = 32;
+  const CIRCLE_START = [0.75, 0.5, 1];
+  // The rest of the circle, in meters from its start.
+  const CIRCLE = {
+    type: 'path',
+    n: [0, 0, 1],
+    u: [1, 0, 0],
+    points: Array.from({ length: CIRCLE_SEGMENTS - 1 }, (_, index) => {
+      const angle = (2 * Math.PI * (index + 1)) / CIRCLE_SEGMENTS;
+      return [CIRCLE_RADIUS * (Math.cos(angle) - 1), CIRCLE_RADIUS * Math.sin(angle)];
+    }),
   };
-  for (const [name, lines] of Object.entries(LOOPS)) {
-    it(`cuts a box in half through a loop of ${name}`, async () => {
+  const HALF = 0.5;
+  // Cut keeps the larger area of each face on its own. At x = 0.5 the two
+  // areas of the circle are equal, and so are the two around it, so Cut can
+  // keep the left one of the circle and the right one around it.
+  const LEFT_OF_HALF = 0.4;
+  const LOOPS = {
+    'one closed line': { cutAt: HALF, lines: [{ start: { position: [0.25, 0.25, 1] }, end: { position: [0.25, 0.25, 1] }, curve: CLOSED_SQUARE, segments: CLOSED_SEGMENTS }] },
+    'one round circle': { cutAt: LEFT_OF_HALF, lines: [{ start: { position: CIRCLE_START }, end: { position: CIRCLE_START }, curve: CIRCLE, segments: CIRCLE_SEGMENTS }] },
+    'four lines': { cutAt: HALF, lines: FIRST_TUNNEL.map(({ a, b }) => ({ start: { position: a }, end: { position: b } })) },
+  };
+  for (const [name, { cutAt, lines }] of Object.entries(LOOPS)) {
+    it(`cuts a box in two at x = ${cutAt} through a loop of ${name}`, async () => {
       const document = boxDocument();
       const objectId = document.scene.objects()[0].id;
       document.edit('Loop', (scene) => lines.forEach((line) => drawLine(scene, { objectId, ...line })));
@@ -284,10 +303,10 @@ describe('cuts on a face with a loop in it', () => {
       expect(solid.status()).toBe(SOLID_OK);
       expect(solid.volume()).toBeCloseTo(1, VOLUME_DIGITS);
       solid.delete();
-      const found = await cutWith(document, cutPlansFor(document), [{ a: [0.5, -0.5, 1], b: [0.5, 1.5, 1] }]);
+      const found = await cutWith(document, cutPlansFor(document), [{ a: [cutAt, -0.5, 1], b: [cutAt, 1.5, 1] }]);
       expect(found.plans).toHaveLength(1);
       expect(document.status.error).toBeNull();
-      expect(found.plans[0].removedVolume).toBeCloseTo(0.5, VOLUME_DIGITS);
+      expect(found.plans[0].removedVolume).toBeCloseTo(cutAt, VOLUME_DIGITS);
       expectSoundShape(shapeOf(document));
     });
   }
