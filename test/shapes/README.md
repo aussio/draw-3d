@@ -25,7 +25,7 @@ Then commit the changed `.json` files. A test fails if a saved file no longer ma
 
 ## Files from bug reports
 
-`bugs/` holds scene files exactly as users saved them for a bug report. No builder makes them, so do not rebuild them, and the builder check above skips the folder. They stay version 3, so the tests also open old files and upgrade them.
+`bugs/` holds scene files exactly as users saved them for a bug report. No builder makes them, so do not rebuild them, and the builder check above skips the folder. Most are version 3, so the tests also open old files and upgrade them.
 
 | File | What it is |
 |---|---|
@@ -36,3 +36,4 @@ Then commit the changed `.json` files. A test fails if a saved file no longer ma
 | `bugs/open-corner.json` | The library tile "empty cube open corner": one object `o2` named "empty cube", with 40 points, 70 lines and 26 faces. It has two openings, each a loop of 6 lines with 1 face: lines 227, 229, 350, 366, 236 and 234, and lines 301, 324, 337, 372, 318 and 303. No line has 3 or more faces. `test/modeling/openings.test.js` finds both openings. |
 | `bugs/thin-walls.json` | The user's scene "line-cube-2026-12-23-2211": one object `o2` named "empty cube", with 59 points, 98 lines, 40 faces and no cut lines. Move joins that collapsed close points filled in thin walls inside the solid. Every line of faces 446, 447, 450, 451 and 452 has 3 or more faces, but 447 is a real face. `test/modeling/cleanUp.test.js` removes 446, 450, 451 and 452. `test/modeling/insideFaces.test.js` erases them and checks that a Move join into point 333 fills no wall. `test/app/objectActions.test.js` deletes them with Delete. Before Clean up, lines 227, 234, 236, 320, 335, 341, 364, 366, 369, 371, 372 and 377 have 3 to 5 faces, which `test/modeling/openings.test.js` finds as extra faces. |
 | `bugs/cut-circle.json` | The user's scene of a solid with two loose walls that bend a little (faces 44 and 48), and three cut lines: a circle on each wall and one on the solid. Only the circle on the solid cuts. `test/cut/wallCut.test.js` checks that Cut says why. |
+| `bugs/corner-arch.json` | The user's scene of a box with a tunnel and two loose walls, and one cut line: an arc across a top corner of the back. The arc starts 5 mm short of the edge at x = 1, because the start did not snap to it, so it cut nothing. `test/tools/cutTool.test.js` draws it again from the user's view and checks that it starts on the edge and cuts. |

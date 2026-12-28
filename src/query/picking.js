@@ -74,7 +74,7 @@ export function createPicking({ document, meshCache, viewport }) {
       if (!start || !end) continue;
       const hit = closestOnSegment(screen, start, end);
       if (!best || hit.distance < best.distance) {
-        best = { distance: hit.distance, position: new Vector3(...worldSamples[index - 1]).lerp(new Vector3(...worldSamples[index]), hit.t).toArray() };
+        best = { distance: hit.distance, position: viewport.mixOnScreen(worldSamples[index - 1], worldSamples[index], hit.t) };
       }
     }
     return best;

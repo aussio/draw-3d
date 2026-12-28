@@ -1,6 +1,7 @@
 // The viewport: how screen pixels and world positions relate for the current
 // camera. Picking, snapping and the tools see the camera only through it.
-import { Matrix4, Vector3 } from 'three';
+import { Matrix4, Vector3, Vector4 } from 'three';
+import { mix } from '../core/planar.js';
 
 // Normalized device coordinates run from -1 to 1 across the screen. Depth -1
 // is the near plane and 1 the far plane.
@@ -61,6 +62,22 @@ export function createViewport() {
     return { origin: near.toArray(), direction: far.sub(near).normalize().toArray() };
   }
 
+  // The position on the straight line from `start` to `end` that shows
+  // `fraction` of the way between them on screen. The half of a line that is
+  // farther from the camera looks shorter, so this is not the same fraction
+  // of the line itself. Both ends must be in front of the camera.
+  function mixOnScreen(start, end, fraction) {
+    const startShare = (1 - fraction) / depthScale(start);
+    const endShare = fraction / depthScale(end);
+    return mix(start, end, endShare / (startShare + endShare));
+  }
+
+  // How many times smaller things look at this position, up to one factor
+  // that is the same for every position.
+  function depthScale(point) {
+    return new Vector4(...point, 1).applyMatrix4(worldToClip).w;
+  }
+
   // The world length of one screen pixel at the depth of this position.
   function pixelSizeAt(point) {
     const device = toDevice(point);
@@ -90,6 +107,7 @@ export function createViewport() {
     setCamera,
     toScreen,
     rayAt,
+    mixOnScreen,
     pixelSizeAt,
     viewDirectionAt,
     lookDirection,
