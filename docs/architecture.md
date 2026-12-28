@@ -240,6 +240,7 @@ On screen and in the code, these words mean one thing each.
 | cut line | A line drawn with Cut, before you apply the cut. | ghost, pending cut |
 | line drag | Dragging out a new line with the pen or mouse. | stroke drag |
 | show faces | The setting that fills faces. | autoFaces |
+| show points | The setting that draws a ball on each point. | |
 | box from three lines | The Draw setting that finishes a box from three lines. | boxMode |
 
 Function names follow the same words. Examples: `joinPoints`, `findPointNear`, `pointPosition`, `fillFacesAround`, `pathFromWorldPoints` and `patchMesh`. Variables get full names, not single letters such as `M`, `P`, `T`, `N` and `L`.

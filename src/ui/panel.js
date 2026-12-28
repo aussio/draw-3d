@@ -81,7 +81,7 @@ const LAYOUT = Object.freeze([
   { title: 'Tool', items: [{ group: 'tool' }] },
   { title: 'Line direction', items: [{ group: 'lineDirection', exceptSettings: ['showDrawingPlane'] }, { command: 'showDrawingPlane' }] },
   { title: 'Snapping', items: [{ command: 'snapToGrid' }, { setting: 'gridSize', indent: true }, { command: 'snapToPoints' }, { setting: 'snapDistance' }] },
-  { title: 'Shape', items: [{ command: 'showFaces' }, { command: 'boxFromThreeLines' }, { setting: 'handWobble' }] },
+  { title: 'Shape', items: [{ command: 'showFaces' }, { command: 'showPoints' }, { command: 'boxFromThreeLines' }, { setting: 'handWobble' }] },
   { title: 'Objects', items: [{ group: 'objects' }] },
   {
     title: 'Clean up',
