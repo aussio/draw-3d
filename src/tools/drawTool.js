@@ -9,18 +9,35 @@
 // into that object, and the object opens. If only the end is on a point of
 // an object, the line goes into the end's object. A line with both ends on
 // nothing makes a new object, which then opens. With a face chosen, lines
-// start and stay on that face's plane in place of the ground.
+// start and stay on that face's plane in place of the ground. A line that
+// starts on a face starts on that face's plane. A hand-drawn line gets its
+// plane when the pen goes down, and lands on it whether it ends open or
+// closed: the chosen face, else the face under the pen, else the plane
+// square to the camera's view through the start.
+import { Vector3 } from 'three';
 import { CLOSED_LINE_SEGMENTS, curves, isClosedPath } from '../core/curves.js';
 import { errorText } from '../core/statusText.js';
 import { pathFromWorldPoints } from '../core/strokeFit.js';
 import { createScene } from '../doc/scene.js';
 import { boxFromThreeLines, drawLine } from '../doc/edits.js';
-import { chosenFacePlane } from './facePlanes.js';
+import { chosenFacePlane, worldFacePlane } from './facePlanes.js';
 import { createLineDrag } from './lineDrag.js';
 import { dragStatus, goesToPoint, joinsOnly, snapMarkers } from './snapFeedback.js';
 
-// A new line starts on the ground: the plane y = 0.
+// A new line in empty space starts on the ground: the plane y = 0.
 const GROUND = Object.freeze({ origin: Object.freeze([0, 0, 0]), normal: Object.freeze([0, 1, 0]) });
+// The ground is used only while the camera looks down on it (or up at it)
+// by at least this many degrees. A camera that looks across the ground, as
+// in the Front and side views, would put the start far behind the scene,
+// so the start goes on the plane square to the view through the camera's
+// target in place of the ground.
+const GROUND_VIEW_MINIMUM_DEGREES = 15;
+const GROUND_VIEW_MINIMUM_SINE = Math.sin((GROUND_VIEW_MINIMUM_DEGREES * Math.PI) / 180);
+// A view direction whose sine to an axis is below this counts as that axis.
+// The Top view looks a hair off straight down, so its curves still lie
+// exactly on the floor.
+const VIEW_AXIS_SINE = 0.001;
+const AXIS_DIRECTIONS = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
 // A straight line needs only its two ends.
 const STRAIGHT_SEGMENTS = 1;
 
@@ -31,9 +48,9 @@ const CLOSED_REFUSED_STATUS = errorText('That loop is too small or too thin to c
 
 const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [], highlight: [], status: '', cursor: 'crosshair' });
 
-// context: { document, session, viewport, picking, snapping }. Picking is
-// not used yet; the context is the same for every tool.
-export function createDrawTool({ document, session, viewport, snapping }) {
+// context: { document, session, viewport, picking, snapping }. Picking
+// finds the face under the pen.
+export function createDrawTool({ document, session, viewport, picking, snapping }) {
   // The snap result under the pen while no drag runs, for the start marker.
   let hover = null;
   // The line drag while the pen is down.
@@ -44,26 +61,62 @@ export function createDrawTool({ document, session, viewport, snapping }) {
   // pen goes down again.
   let refused = null;
 
-  // The start snaps on the chosen face's plane, or on the ground.
-  function snapStart(event, facePlane) {
-    const guide = facePlane ? { origin: facePlane.origin, normal: facePlane.normal } : GROUND;
-    return snapping.snap(event.screen, { settings: event.settings, guide, noSnap: event.keys.shift, preferObjectId: session.openObjectId, onPlane: facePlane });
+  // The snapped start with the face plane it may lie on: the chosen face,
+  // or else the face under the pen. Only the chosen face keeps points off
+  // its plane from pulling.
+  function startAt(event) {
+    const chosen = chosenFacePlane(document.scene, session);
+    const face = chosen ?? faceUnder(event.screen);
+    const snapAt = (guide) => snapping.snap(event.screen, { settings: event.settings, guide, noSnap: event.keys.shift, preferObjectId: session.openObjectId, onPlane: chosen });
+    const found = face ? snapAt({ origin: face.origin, normal: face.normal }) : snapEmptySpace(snapAt);
+    return found && { ...found, face };
+  }
+
+  function faceUnder(screen) {
+    const hit = picking.faceAt(screen);
+    return hit ? worldFacePlane(document.scene, hit.tag.objectId, hit.tag.id) : null;
+  }
+
+  // In empty space the start goes on the ground while the camera looks
+  // down on it, and else, or when the pen points above the horizon, on
+  // the plane square to the view through the camera's target.
+  function snapEmptySpace(snapAt) {
+    const onGround = Math.abs(viewport.lookDirection()[1]) >= GROUND_VIEW_MINIMUM_SINE ? snapAt(GROUND) : null;
+    return onGround ?? snapAt({ origin: session.camera.target, normal: facingNormal() });
+  }
+
+  // The normal of the plane square to the camera's view, toward the camera.
+  // A view that runs along an axis gives that axis exactly.
+  function facingNormal() {
+    const toCamera = new Vector3(...viewport.lookDirection()).negate();
+    const axis = AXIS_DIRECTIONS.find((direction) => new Vector3(...direction).cross(toCamera).length() < VIEW_AXIS_SINE);
+    if (!axis) return toCamera.toArray();
+    return axis.map((value) => value * Math.sign(toCamera.dot(new Vector3(...axis))));
+  }
+
+  // The plane a hand-drawn line lies on, picked at pen-down: the face the
+  // start is on, or else the plane square to the view through the start.
+  function curvePlaneFor(start) {
+    if (start.face && onFacePlane(start.position, start.face)) return { origin: start.face.origin, normal: start.face.normal };
+    return { origin: start.position, normal: facingNormal() };
   }
 
   function down(event) {
     settings = event.settings;
     refused = null;
     if (drag) return;
-    const facePlane = chosenFacePlane(document.scene, session);
-    const start = snapStart(event, facePlane);
+    const start = startAt(event);
     hover = start;
-    if (start) drag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: { preferObjectId: targetObjectId(start, null) }, facePlane, canClose: true });
+    if (!start) return;
+    const facePlane = chosenFacePlane(document.scene, session);
+    const curvePlane = event.settings.handWobble !== 0 ? curvePlaneFor(start) : null;
+    drag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: { preferObjectId: targetObjectId(start, null) }, facePlane, curvePlane, canClose: true });
   }
 
   function move(event) {
     settings = event.settings;
     if (drag) drag.move(event);
-    else hover = snapStart(event, chosenFacePlane(document.scene, session));
+    else hover = startAt(event);
   }
 
   function up(event) {
@@ -151,11 +204,13 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     return { position: toObject(snapped.position) };
   }
 
-  // The path from the pen, fitted in object space, or a straight line. On a
-  // chosen face the wobble lies on the face. A closed line's two ends are
-  // the start, so they are one spot bit for bit.
+  // The path from the pen, fitted in object space, or a straight line. The
+  // wobble lies on the plane picked at pen-down, or as near it as the two
+  // ends allow. A closed line's two ends are the start, so they are one
+  // spot bit for bit.
   function lineCurve(finished, lineSettings, space, a, b) {
-    const path = finished.strokePath(lineSettings.handWobble, finished.facePlane?.normal ?? null);
+    const planeNormal = finished.curvePlane?.normal ?? finished.facePlane?.normal ?? null;
+    const path = finished.strokePath(lineSettings.handWobble, planeNormal);
     if (!path) return { type: 'line' };
     const toObject = (position) => (space ? space.toObject(position) : position);
     const normal = space ? space.directionToObject(path.normal) : path.normal;
@@ -187,12 +242,15 @@ export function createDrawTool({ document, session, viewport, snapping }) {
 
   // --- feedback ---------------------------------------------------------------
 
+  // Before the line has an end, a hand-drawn line already shows its plane
+  // and its ink.
   function feedback() {
     if (drag?.end) return dragFeedback(drag);
     const shown = drag ? drag.start : hover;
     const status = refused ?? (session.chosenFace ? CHOSEN_FACE_STATUS : '');
     if (!shown) return { ...EMPTY_FEEDBACK, status };
-    return { ...EMPTY_FEEDBACK, markers: snapMarkers(shown, joins(shown, null)), status };
+    const early = drag ? { lines: [{ points: drag.inkPath(), style: 'ink' }], plane: settings.showDrawingPlane ? drag.plane() : null } : {};
+    return { ...EMPTY_FEEDBACK, ...early, markers: snapMarkers(shown, joins(shown, null)), status };
   }
 
   // For the snap labels: the line joins only points of the object it goes into.
@@ -221,6 +279,10 @@ export function createDrawTool({ document, session, viewport, snapping }) {
     const b = current.end.position;
     const curve = lineCurve(current, settings, null, a, b);
     return curves[curve.type].sample(curve, a, current.end.closed ? a : b, segmentsFor(curve, settings)).map((sample) => sample.point);
+  }
+
+  function onFacePlane(position, face) {
+    return Math.abs(new Vector3(...position).sub(new Vector3(...face.origin)).dot(new Vector3(...face.normal))) <= face.reach;
   }
 
   function lineStyle(end) {

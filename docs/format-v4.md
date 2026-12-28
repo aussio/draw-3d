@@ -145,8 +145,10 @@ This closed path is a square loop of side 2 m that starts and ends on point 1:
 
 ### When the app makes a closed path
 
-- A drawn line becomes a closed path only when it ends right on its own start point, with the same snap as ending on any other point. A line that ends near its start, but not on it, stays open.
-- The loop lies on the chosen face's plane, or else on the axis plane that faces the camera most.
+- The app picks the plane of a hand-drawn line when the pen goes down, and keeps it whether the line ends open or closed. The plane is the chosen face's plane. Without a chosen face, it is the plane of the face under the pen. Off every face, it is the plane square to the camera's view, through the start. A view that runs along X, Y or Z, as the Top, Front and Side views do, gives that axis plane exactly.
+- A drawn line becomes a closed path only when it ends right on its own start point, with the same snap as ending on any other point. A line that ends near its start, but not on it, stays open. Closing decides only whether the loop can get a face. It never changes where the line lands.
+- A closed loop lies on that plane, through its start point.
+- An open line lies on the plane that holds both of its ends and is closest to that plane. When the end stays on the plane, the two are the same. When the end snaps to a point off the plane, or slides along a locked X, Y or Z direction, the line tilts only as much as it must.
 - A loop that is too small or too thin is refused, with a message to draw it bigger.
 
 ## Faces

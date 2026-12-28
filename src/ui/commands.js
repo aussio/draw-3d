@@ -30,7 +30,7 @@ export const COMMANDS = deepFreeze([
     group: 'tool',
     setting: 'tool',
     value: 'draw',
-    tooltip: 'Drag to draw a line. Start on the grid or on a point. End on a point to join the two lines.',
+    tooltip: 'Drag to draw a line. Start on the grid, on a face or on a point. End on a point to join the two lines. A hand-drawn line stays on the face you start on, or else on the flat plane square to your view.',
   },
   {
     name: 'selectTool',
@@ -120,7 +120,7 @@ export const COMMANDS = deepFreeze([
     setting: 'lineDirection',
     value: 'free',
     backTo: 'auto',
-    tooltip: 'Lines go in any direction on the flat plane that faces you most, instead of along X, Y or Z.',
+    tooltip: 'Lines go in any direction, instead of along X, Y or Z. A hand-drawn line stays on the face you start on, or else on the flat plane square to your view. With Hand wobble at 0, lines stay on the X, Y or Z plane that faces you most.',
   },
   {
     name: 'showDrawingPlane',

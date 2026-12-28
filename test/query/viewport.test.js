@@ -37,4 +37,11 @@ describe('viewport', () => {
     expect([x, y]).toEqual([expect.closeTo(0, CLOSE), expect.closeTo(0, CLOSE)]);
     expect(z).toBeCloseTo(-1, CLOSE);
   });
+
+  it('gives one look direction for the whole view, even for a spot off to the side', () => {
+    const [x, y, z] = viewport.lookDirection();
+    expect([x, y]).toEqual([expect.closeTo(0, CLOSE), expect.closeTo(0, CLOSE)]);
+    expect(z).toBeCloseTo(-1, CLOSE);
+    expect(Math.abs(viewport.viewDirectionAt([3, 0, 0])[0])).toBeGreaterThan(0);
+  });
 });

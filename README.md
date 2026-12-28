@@ -23,7 +23,7 @@ Click a section title in the panel, such as Snapping or Clean up, to hide or sho
 
 ### Tools
 
-- Draw (D): drag to draw a line. Start on the grid or on a point. End on a point to join the two lines. When a line closes a solid around a face that was already there, that face is now inside, and it goes in the same undo step. With a face chosen, lines start and stay on that face. Each line goes into the open object. With nothing open, a line that starts on a point of an object goes into that object and opens it. If only the end is on a point of an object, the line goes into that object. A line that touches no object makes a new object.
+- Draw (D): drag to draw a line. Start on the grid, on a face or on a point. End on a point to join the two lines. When a line closes a solid around a face that was already there, that face is now inside, and it goes in the same undo step. With a face chosen, lines start and stay on that face. Each line goes into the open object. A hand-drawn line gets its flat plane when the pen goes down, and the drawing plane shows it at once. The plane is the chosen face, or else the face under the pen, or else the plane square to your view. To draw on the floor or on a wall, turn to the Top, Front or Side view first. The line stays on that plane whether it ends open or closed. It closes into a loop only when it ends right on its own start. A closed loop that does not cross itself gets a face. In empty space, a line starts on the ground. When the view looks across the ground, as the Front and Side views do, it starts on the plane square to your view through the middle of the view. With nothing open, a line that starts on a point of an object goes into that object and opens it. If only the end is on a point of an object, the line goes into that object. A line that touches no object makes a new object.
 - Select (S): tap a point, line or face to select the whole shape. Double-tap an object to open it, so new lines go into it. In the open object, a tap selects only the point, line or face under the pen. A face selected on its own is the chosen face, and Draw and Cut then work on it. Hold Shift and tap to add to the selection, or to take out what is selected already. In the open object that adds one point, line or face. Anywhere else it adds the whole shape. Tap empty space to select nothing and close the open object.
 - Move (V): drag a point to move it. The lines and faces that use it bend with it. Drop it on another point to join the two points. The join never fills in a wall inside a closed solid. In the open object, drag a selected point, line or face to move everything that is selected there together.
 - Cut (C): draw cut lines on the faces of a closed shape. When they close off an area of a face, a pink preview shows the piece that the cut takes out. Lines on another side make the cut smaller. Tap the pink part to cut. With a face chosen, cut lines start and stay on that face, even where another face is nearer the pen. The cut still goes through the whole shape.
@@ -31,9 +31,9 @@ Click a section title in the panel, such as Snapping or Clean up, to hide or sho
 
 ### Line direction
 
-- Auto (A): the app picks X, Y or Z from the way you move the pen.
-- X, Y and Z: lock lines to one direction. Press the key again to go back to Auto.
-- Free (F): lines go in any direction on the flat plane that faces you most.
+- Auto (A): the app picks X, Y or Z from the way you move the pen. When a hand-drawn line bends into a curve, its end follows the pen on the line's plane, and no longer slides along X, Y or Z.
+- X, Y and Z: lock lines to one direction. Press the key again to go back to Auto. A hand-drawn line still ends on that direction. Its wobble lies on the plane that holds the direction and is closest to the line's plane.
+- Free (F): lines go in any direction. A hand-drawn line stays on its plane. With Hand wobble at 0, a line stays on the flat X, Y or Z plane that faces you most.
 - Show drawing plane (N): while you draw, show a light grid on the plane of the line.
 
 ### Snapping
