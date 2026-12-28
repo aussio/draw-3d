@@ -2,11 +2,11 @@
 // drawing call it at the end of their edit, so the removal is part of the
 // same undo step. See "Inside faces" in doc/README.md for the rule.
 import { orientClosedSurfaces } from './faceFinding.js';
+import { SOLID_FACE_COUNT } from './openings.js';
+import { byNumber, edgeIdsOf } from './shape.js';
 
 // A line with this many faces or more has a face too many for a solid.
 const CROWDED_FACE_COUNT = 3;
-// Every line of a closed solid has exactly this many faces.
-const SOLID_FACE_COUNT = 2;
 // A group of candidates that share lines tries every set of removals up to
 // this size: 2 to this power sets at most. A larger group goes in id order.
 const MAX_SEARCH_FACES = 16;
@@ -192,12 +192,4 @@ function surfaceEdgeIds(shape, faceId) {
     }
   }
   return [...edgeIds];
-}
-
-function edgeIdsOf(face) {
-  return [...new Set(face.loops.flat().map(Math.abs))];
-}
-
-function byNumber(first, second) {
-  return first - second;
 }

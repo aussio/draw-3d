@@ -1,7 +1,7 @@
 // One shape: loading and giving back plain data, the one id counter, the
 // queries and the checks that make mistakes fail loudly.
 import { describe, expect, it } from 'vitest';
-import { createShape } from '../../src/doc/shape.js';
+import { byNumber, createShape, edgeIdsOf, facesAtPoint, otherEnd } from '../../src/doc/shape.js';
 import { readShapeFile } from './shapeChecks.js';
 
 // Box ids from test/shapes/buildShapes.js: point 1 is a corner, line 9 runs
@@ -117,5 +117,28 @@ describe('shape data', () => {
     expect(() => {
       shape.point(BOX_CORNER).position[0] = 5;
     }).toThrow();
+  });
+});
+
+describe('shape helpers', () => {
+  it('gives each line of a face once, in loop order', () => {
+    expect(edgeIdsOf({ loops: [[5, -9, 5], [-7]] })).toEqual([5, 9, 7]);
+  });
+
+  it('finds the faces at a point, in id order', () => {
+    const shape = boxShape();
+    const expected = shape.faces().filter((face) => face.loops.flatMap(shape.loopPoints).includes(BOX_CORNER)).map((face) => face.id);
+    expect(expected).toHaveLength(3);
+    expect(facesAtPoint(shape, BOX_CORNER)).toEqual(expected);
+  });
+
+  it('gives the point at the other end of a line, and the same point for a closed line', () => {
+    expect(otherEnd({ a: 5, b: 6 }, 5)).toBe(6);
+    expect(otherEnd({ a: 5, b: 6 }, 6)).toBe(5);
+    expect(otherEnd({ a: 5, b: 5 }, 5)).toBe(5);
+  });
+
+  it('sorts ids as numbers', () => {
+    expect([10, 9, 1].sort(byNumber)).toEqual([1, 9, 10]);
   });
 });

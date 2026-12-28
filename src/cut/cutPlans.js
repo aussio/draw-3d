@@ -5,7 +5,8 @@
 // it stay the same.
 import { Box3, Vector3 } from 'three';
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
-import { facePlane, loopPath } from '../doc/faceFinding.js';
+import { facePlane } from '../doc/faceFinding.js';
+import { loopPath } from '../doc/linePath.js';
 import { FAILED_MESSAGE } from './apply.js';
 import { planCut } from './plan.js';
 

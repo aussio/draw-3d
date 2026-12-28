@@ -2,7 +2,7 @@
 
 Turns faces into triangles. The screen, picking, Cut and the later glTF export all draw on these meshes, so every face looks and hits the same way everywhere. Nothing here touches the DOM or uses Three.js scene objects.
 
-Imports from: `core/`. The layer rules also allow `doc/`. Files in `mesh/` may import each other. The cache asks for shape versions through a function that it gets as a need, so it never imports `app/`.
+Imports from: `doc/` and `core/`. Files in `mesh/` may import each other. The cache asks for shape versions through a function that it gets as a need, so it never imports `app/`.
 
 | File | Job |
 |---|---|
@@ -15,15 +15,9 @@ Imports from: `core/`. The layer rules also allow `doc/`. Files in `mesh/` may i
 
 Texture coordinates come later, as a third list with one `u, v` pair per mesh point. A patch already builds its grid by column and row, which is where those pairs come from.
 
-## How meshing reads the curve table
+## How meshing reads lines
 
-`sampleLines(shape)` samples each line once, through its curve type's entry in `core/curves.js`:
-
-```
-curves[edge.curve.type].sample(edge.curve, positionOfA, positionOfB, edge.segments)
-```
-
-It keeps the points, from `a` to `b`, and drops the t values. A face reads its edges only from that table, reversed for a negative loop entry. Two faces that share a line therefore get the very same points, and their meshes meet with no crack. Meshing never looks at the curve data itself, so a new curve type needs no change here.
+`sampleLines(shape)` works out each line once, with `linePoints(shape, edge)` from `doc/linePath.js`. The points run from `a` to `b`. A face reads its edges only from that table, reversed for a negative loop entry. Two faces that share a line therefore get the very same points, and their meshes meet with no crack. Meshing never looks at the curve data itself, so a new curve type needs no change here.
 
 ## How each face fills
 

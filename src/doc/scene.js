@@ -1,20 +1,19 @@
 // The scene: every object and shape, the model-wide id counter for their
 // string ids, plain data in and out, and the one world-to-object conversion.
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { createShape } from './shape.js';
+import { deepFreeze } from '../core/freeze.js';
+import { FIRST_ID, createShape } from './shape.js';
 
-// A new scene hands out ids from 1.
-const FIRST_ID = 1;
-
-// The kind letters of the model's string ids.
-const SHAPE_LETTER = 's';
-const OBJECT_LETTER = 'o';
-const STRING_ID_PATTERN = /^([a-z])([1-9][0-9]*)$/;
+// The kind letters of the model's string ids, and the form of every such id.
+export const SHAPE_LETTER = 's';
+export const OBJECT_LETTER = 'o';
+export const STRING_ID_PATTERN = /^([a-z])([1-9][0-9]*)$/;
 
 // An object with no name shows as "Object 4", from its id.
 const UNNAMED_OBJECT_START = 'Object';
 
-const IDENTITY_TRANSFORM = Object.freeze({ translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+// The transform of an object that is not moved, turned or scaled.
+export const IDENTITY_TRANSFORM = Object.freeze({ translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
 const EMPTY_MODEL = Object.freeze({ shapes: [], objects: [] });
 
 // A scene made from the `model` part of plain scene data (see the top of
@@ -209,9 +208,10 @@ export function createScene(model = EMPTY_MODEL) {
   };
 }
 
-// The number in a string id such as "o4".
+// The number in a string id such as "o4". A point, line or face id is a
+// number already and comes back as it is.
 export function idNumber(id) {
-  return Number(id.slice(1));
+  return typeof id === 'number' ? id : Number(id.slice(1));
 }
 
 // The name to show for an object: its own name, or "Object 4" from its id
@@ -222,9 +222,4 @@ export function objectName(object) {
 
 function byIdNumber(first, second) {
   return idNumber(first.id) - idNumber(second.id);
-}
-
-function deepFreeze(value) {
-  if (value && typeof value === 'object') Object.values(value).forEach(deepFreeze);
-  return Object.freeze(value);
 }

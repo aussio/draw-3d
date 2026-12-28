@@ -1,8 +1,8 @@
 // Meshing: each face of a shape as plain triangles in shape space. Every line
 // is sampled once, and each face that uses it builds its edge from those exact
 // samples, so two faces that share a line meet with no crack.
-import { curves } from '../core/curves.js';
-import { newellNormal, planeFrame, toFlat, triangulateFlat } from '../core/planar.js';
+import { distance, mix, newellNormal, planeFrame, toFlat, triangulateFlat } from '../core/planar.js';
+import { entryPath, linePoints, loopPath } from '../doc/linePath.js';
 
 // The fill of a face follows "Fill and detail" in docs/format-v3.md: an
 // outline of 4 entries is a patch, 3 entries a fan, and anything else, or any
@@ -20,25 +20,7 @@ const FAN_CORNER = 0;
 // point `b`, keyed by line id. Each line becomes `segments` pieces of equal
 // length along its curve. Faces read their edges from this one table.
 export function sampleLines(shape) {
-  return new Map(shape.edges().map((edge) => [edge.id, sampleLine(shape, edge)]));
-}
-
-function sampleLine(shape, edge) {
-  const a = shape.pointPosition(edge.a);
-  const b = shape.pointPosition(edge.b);
-  return curves[edge.curve.type].sample(edge.curve, a, b, edge.segments).map((sample) => sample.point);
-}
-
-// The samples of one loop entry, in the direction the loop runs it.
-function entrySamples(lineSamples, entry) {
-  const samples = lineSamples.get(Math.abs(entry));
-  return entry > 0 ? samples : [...samples].reverse();
-}
-
-// The points around a loop, each entry's samples without its last point,
-// because that point starts the next entry.
-function loopPath(lineSamples, loop) {
-  return loop.flatMap((entry) => entrySamples(lineSamples, entry).slice(0, -1));
+  return new Map(shape.edges().map((edge) => [edge.id, linePoints(shape, edge)]));
 }
 
 // --- faces ------------------------------------------------------------------
@@ -51,10 +33,10 @@ function loopPath(lineSamples, loop) {
 export function meshFace(shape, face, lineSamples = sampleLines(shape)) {
   const [outline, ...holes] = face.loops;
   if (!holes.length && outline.length === PATCH_ENTRY_COUNT) {
-    return patchMesh(outline.map((entry) => entrySamples(lineSamples, entry)), face.detail);
+    return patchMesh(outline.map((entry) => entryPath(shape, entry, lineSamples)), face.detail);
   }
-  if (!holes.length && outline.length === FAN_ENTRY_COUNT) return fanMesh(loopPath(lineSamples, outline));
-  return flatMesh(face.loops.map((loop) => loopPath(lineSamples, loop)));
+  if (!holes.length && outline.length === FAN_ENTRY_COUNT) return fanMesh(loopPath(shape, outline, lineSamples));
+  return flatMesh(face.loops.map((loop) => loopPath(shape, loop, lineSamples)));
 }
 
 // Every face of the shape, keyed by face id.
@@ -182,12 +164,4 @@ function flatMesh(paths) {
 // work on exact points. The view copies them into its own buffers.
 function toMesh(points, triangles) {
   return Object.freeze({ positions: Object.freeze(points.flat()), indices: Object.freeze(triangles.flat()) });
-}
-
-function mix(start, end, fraction) {
-  return start.map((value, axis) => value + (end[axis] - value) * fraction);
-}
-
-function distance(start, end) {
-  return Math.hypot(...start.map((value, axis) => end[axis] - value));
 }

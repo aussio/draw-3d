@@ -2,11 +2,12 @@
 // back into points, lines and faces of that shape. `cutEdit` gives the doc/
 // edit that writes a cut plan into the scene.
 import { Vector3 } from 'three';
-import { curves, isClosedPath } from '../core/curves.js';
-import { newellNormal, planeFrame, pointInLoops, signedArea, toFlat, triangulateFlat, closestOnSegment } from '../core/planar.js';
-import { NEAR_ZERO, ON_SURFACE_TOLERANCE, POINT_DECIMALS, POINT_JOIN_DISTANCE, roundToDecimals } from '../core/tolerances.js';
+import { STRAIGHT_CURVE, curves, isClosedPath, segmentsForNewLine } from '../core/curves.js';
+import { TRIPLE_PRODUCT_PER_VOLUME, closestOnSegment, newellNormal, planeFrame, pointInLoops, positiveModulo, signedArea, toFlat, triangulateFlat } from '../core/planar.js';
+import { NEAR_ZERO, ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE, roundPosition } from '../core/tolerances.js';
 import { cleanUp as cleanUpShape } from '../doc/cleanUp.js';
-import { faceFields } from '../doc/shape.js';
+import { linePoints, loopPath } from '../doc/linePath.js';
+import { edgeIdsOf, faceFields } from '../doc/shape.js';
 import { sampleLines } from '../mesh/meshing.js';
 
 // The Manifold face id of every triangle that the cutter adds. Face ids in a
@@ -14,19 +15,13 @@ import { sampleLines } from '../mesh/meshing.js';
 const WALL_FACE_ID = 0;
 // Manifold's status for a good solid.
 export const SOLID_OK = 'NoError';
-// Two wall triangles lie in one plane when their normals agree this closely.
-const SAME_PLANE_COSINE = 0.999;
 // A face loop needs at least this many points.
 const MIN_LOOP_POINTS = 3;
 // A point is a corner where this many faces meet. Where only two faces meet,
 // the point sits in the middle of the line between them.
 const CORNER_FACE_COUNT = 3;
-// A new straight line has only its two ends.
-const STRAIGHT_SEGMENTS = 1;
 // A piece of a line shorter than this share of the line counts as no piece.
 const MIN_PIECE_SHARE = 1e-6;
-// A tetrahedron's volume is its triple product over 6.
-const TRIPLE_PRODUCT_PER_VOLUME = 6;
 // The positions in a Manifold mesh have three numbers per point.
 const POSITION_PROPERTIES = 3;
 
@@ -62,7 +57,7 @@ function closedMesh(shape, faceIds) {
   const triangles = [];
   const triangleFaces = [];
   for (const faceId of faceIds) {
-    const faceTriangles = flatTriangles(shape.face(faceId), lineSamples);
+    const faceTriangles = flatTriangles(shape, shape.face(faceId), lineSamples);
     if (!faceTriangles) return null;
     for (const corners of faceTriangles) {
       triangles.push(...corners.map(pointIndex));
@@ -80,19 +75,14 @@ function closedMesh(shape, faceIds) {
 
 // The face's triangles as corner positions, counterclockwise from the front,
 // or null for a face with no area.
-function flatTriangles(face, lineSamples) {
-  const paths = face.loops.map((loop) => loop.flatMap((entry) => entrySamples(lineSamples, entry).slice(0, -1)));
+function flatTriangles(shape, face, lineSamples) {
+  const paths = face.loops.map((loop) => loopPath(shape, loop, lineSamples));
   const normal = newellNormal(paths[0]);
   if (!normal) return null;
   const frame = planeFrame(normal, paths[0][0]);
   const flat = paths.map((path) => path.map((position) => toFlat(position, frame)));
   const all = paths.flat();
   return triangulateFlat(flat[0], flat.slice(1)).map((triangle) => triangle.map((index) => all[index]));
-}
-
-function entrySamples(lineSamples, entry) {
-  const samples = lineSamples.get(Math.abs(entry));
-  return entry > 0 ? samples : [...samples].reverse();
 }
 
 function meshVolume(positions, triangles) {
@@ -200,7 +190,7 @@ function mergedMesh(result, shape, pointIds) {
     const key = joinKey(position);
     if (!vertexOfKey.has(key)) {
       vertexOfKey.set(key, vertices.length);
-      vertices.push({ position: position.map((value) => roundToDecimals(value, POINT_DECIMALS)), pointId: null });
+      vertices.push({ position: roundPosition(position), pointId: null });
     }
     vertexOfIndex.push(vertexOfKey.get(key));
   }
@@ -291,7 +281,7 @@ function belongTogether(first, second, side, joinable) {
   if (!wallAndJoinable(first, second) && !wallAndJoinable(second, first)) return false;
   if (!first.normal) return first.faceId === null && side === first.longestSide;
   if (!second.normal) return false;
-  return first.normal.dot(second.normal) > SAME_PLANE_COSINE && Math.abs(first.offset - second.offset) < ON_SURFACE_TOLERANCE;
+  return first.normal.dot(second.normal) > SAME_DIRECTION_COSINE && Math.abs(first.offset - second.offset) < ON_SURFACE_TOLERANCE;
 }
 
 // The faces of one group: each outline with the holes inside it, as loops of
@@ -423,18 +413,19 @@ function chainLine(shape, plan, mesh, vertices, strokeSegments) {
   return (
     oldEdgePiece(shape, oldEdges, positions) ??
     cutLinePiece(plan.cutLines, positions, strokeSegments) ??
-    movedCutLinePiece(plan, positions, strokeSegments) ?? { curve: { type: 'line' }, segments: STRAIGHT_SEGMENTS, smooth: false }
+    movedCutLinePiece(plan, positions, strokeSegments) ??
+    newLine(STRAIGHT_CURVE, strokeSegments)
   );
 }
 
 function coversWholeEdge(shape, edge, startPoint, endPoint, positions) {
   const sameEnds = (edge.a === startPoint && edge.b === endPoint) || (edge.a === endPoint && edge.b === startPoint);
-  return sameEnds && positions.every((position) => distanceToPath(position, edgePath(shape, edge)) <= ON_SURFACE_TOLERANCE);
+  return sameEnds && positions.every((position) => distanceToPath(position, linePoints(shape, edge)) <= ON_SURFACE_TOLERANCE);
 }
 
 function oldEdgePiece(shape, edges, positions) {
   for (const edge of edges) {
-    const path = edgePath(shape, edge);
+    const path = linePoints(shape, edge);
     if (!positions.every((position) => distanceToPath(position, path) <= ON_SURFACE_TOLERANCE)) continue;
     const a = shape.pointPosition(edge.a);
     const b = shape.pointPosition(edge.b);
@@ -481,21 +472,21 @@ function shiftFromLine(spot, cutLine) {
 }
 
 function newLine(curve, strokeSegments) {
-  return { curve, segments: curve.type === 'line' ? STRAIGHT_SEGMENTS : strokeSegments, smooth: false };
+  return { curve, segments: segmentsForNewLine(curve, strokeSegments), smooth: false };
 }
 
 // The part of a curve from a to b that runs from `from` to `to`, as a curve
 // from `from` to `to`, or null when the two spots are one. A piece of a
 // stroke with none of its bend points inside comes back as a straight line,
 // so the piece turns around through its own curve type.
-function curvePiece(curve = { type: 'line' }, a, b, from, to) {
+function curvePiece(curve = STRAIGHT_CURVE, a, b, from, to) {
   const table = curves[curve.type];
   const startT = table.closestT(curve, a, b, from);
   const endT = table.closestT(curve, a, b, to);
   if (Math.abs(endT - startT) < MIN_PIECE_SHARE) return null;
   const forward = table.piece(curve, a, b, Math.min(startT, endT), Math.max(startT, endT));
   const piece = startT < endT ? forward : curves[forward.type].reversed(forward);
-  return curves[piece.type].check(piece, from, to) ? { type: 'line' } : piece;
+  return curves[piece.type].check(piece, from, to) ? STRAIGHT_CURVE : piece;
 }
 
 // The part of a closed line that a chain runs along, as a curve from the
@@ -518,17 +509,7 @@ function closedCurvePiece(curve, a, positions) {
   const forward = roundTrip(middleT) < roundTrip(endT);
   const backward = forward ? null : table.piece(curve, a, a, endT, startT);
   const piece = forward ? table.piece(curve, a, a, startT, endT) : curves[backward.type].reversed(backward);
-  return curves[piece.type].check(piece, from, to) ? { type: 'line' } : piece;
-}
-
-function positiveModulo(value, size) {
-  return ((value % size) + size) % size;
-}
-
-function edgePath(shape, edge) {
-  const a = shape.pointPosition(edge.a);
-  const b = shape.pointPosition(edge.b);
-  return curves[edge.curve.type].sample(edge.curve, a, b, edge.segments).map((sample) => sample.point);
+  return curves[piece.type].check(piece, from, to) ? STRAIGHT_CURVE : piece;
 }
 
 function distanceToPath(position, path) {
@@ -553,7 +534,7 @@ function writePiece(shape, plan, { mesh, faces, chains, lineSpecs }) {
     lineOf.set(chain.key, spec.edgeId ?? shape.addEdge({ a, b, curve: spec.curve, segments: spec.segments, smooth: spec.smooth }));
   }
   const loopsOf = (face) => face.chains.map((loopChains) => loopChains.map(({ key, start }) => entryFor(shape, lineOf.get(key), pointFor(start))));
-  const oldEdgeIds = new Set(plan.faceIds.flatMap((faceId) => shape.face(faceId).loops.flat().map(Math.abs)));
+  const oldEdgeIds = new Set(plan.faceIds.flatMap((faceId) => edgeIdsOf(shape.face(faceId))));
   replaceFaces(shape, plan.faceIds, faces, loopsOf);
   for (const edgeId of oldEdgeIds) if (shape.hasEdge(edgeId) && !shape.facesUsingEdge(edgeId).length) shape.removeEdge(edgeId);
   for (const pointId of plan.pointIds) if (shape.hasPoint(pointId) && !shape.edgesAt(pointId).length) shape.removePoint(pointId);

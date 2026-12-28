@@ -10,6 +10,7 @@
 // A snap to a point of that object reads "point" in orange: the ends join.
 // A snap to a point of another object reads "point · Table" in grey: the
 // line only lines up with it. Without `joins`, every point joins.
+import { distance } from '../core/planar.js';
 import { objectName } from '../doc/scene.js';
 
 // Lengths in the status line show this many decimals, as in the old app.
@@ -71,8 +72,4 @@ export function dragStatus(verb, start, end, lineDirection, joins = null) {
   const owner = lineUpOwner(end, joins);
   const snapText = owner !== null ? `${LINE_UP_TEXT_START} ${owner}` : (SNAP_TEXTS[end.snap] ?? NO_SNAP_TEXT);
   return `${verb} ${direction} · ${length} long · ${snapText}`;
-}
-
-function distance(first, second) {
-  return Math.hypot(...first.map((value, axis) => value - second[axis]));
 }

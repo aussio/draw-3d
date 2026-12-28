@@ -2,21 +2,25 @@
 // Every function works from the curve and positions, such as the two end
 // positions, and never from ids.
 import { Vector3 } from 'three';
-import { closestOnSegment, planeFrame } from './planar.js';
+import { closestOnSegment, mix, planeFrame, sameSpot } from './planar.js';
 import { NEAR_ZERO, PARALLEL_SINE, POINT_DECIMALS, STROKE_DECIMALS, roundToDecimals } from './tolerances.js';
 
 // The most points one path can hold. The file reader has the same limit.
 // The settings table imports it under this older name.
 export const STROKE_POINT_LIMIT = 1024;
 
-// The `segments` a new closed line gets, such as a drawn circle. An open
-// line gets the strokeSegments setting.
+// The `segments` a new line gets (see `segmentsForNewLine`). A straight line
+// is one piece. A closed line, such as a drawn circle, gets more, so it looks
+// round.
+const STRAIGHT_SEGMENTS = 1;
 export const CLOSED_LINE_SEGMENTS = 32;
 
-const STRAIGHT_TYPE = 'line';
+export const STRAIGHT_TYPE = 'line';
 const PATH_TYPE = 'path';
+// The curve of a straight line, and of a line with no curve in the file.
+export const STRAIGHT_CURVE = Object.freeze({ type: STRAIGHT_TYPE });
 // A closed path needs two points besides its start, or it has no inside.
-const CLOSED_POINT_MINIMUM = 2;
+export const CLOSED_POINT_MINIMUM = 2;
 const OPEN_POINT_MINIMUM = 1;
 
 const line = {
@@ -178,6 +182,21 @@ export function isClosedPath(curve) {
   return curve.type === PATH_TYPE && curve.u !== undefined;
 }
 
+// Where a line with this curve runs from a to b: segments + 1 positions,
+// with the exact ends first and last. A closed curve has a and b the same.
+// For a line that is already in a shape, use `linePoints` in
+// doc/linePath.js.
+export function curvePoints(curve, a, b, segments) {
+  return curves[curve.type].sample(curve, a, b, segments).map((sample) => sample.point);
+}
+
+// How many pieces (`segments`) a new line with this curve gets. An open drawn
+// line gets `strokeSegments`, the setting, which the caller passes in.
+export function segmentsForNewLine(curve, strokeSegments) {
+  if (curve.type === STRAIGHT_TYPE) return STRAIGHT_SEGMENTS;
+  return isClosedPath(curve) ? CLOSED_LINE_SEGMENTS : strokeSegments;
+}
+
 // The curve after its line moved to another space by a turn and a uniform
 // scale, as Join does when it copies a line into another object. Its
 // directions turn and a closed path's meters scale; fractions stay.
@@ -274,7 +293,7 @@ function pathCorners(curve, a, b) {
   const points = worldPoints(curve, a, b);
   const all = [[...a], ...points, [...b]];
   const lengths = [0];
-  for (let index = 1; index < all.length; index++) lengths.push(lengths[index - 1] + distance(all[index - 1], all[index]));
+  for (let index = 1; index < all.length; index++) lengths.push(lengths[index - 1] + lengthBetween(all[index - 1], all[index]));
   const total = lengths[lengths.length - 1];
   return all.map((point, index) => ({ t: total < NEAR_ZERO ? index / (all.length - 1) : lengths[index] / total, point }));
 }
@@ -320,7 +339,7 @@ function cornersRound(corners, t) {
 // segments + 1 points spaced evenly by length along a path of corners.
 function sampleByLength(corners, segments) {
   const lengths = [0];
-  for (let index = 1; index < corners.length; index++) lengths.push(lengths[index - 1] + distance(corners[index].point, corners[index - 1].point));
+  for (let index = 1; index < corners.length; index++) lengths.push(lengths[index - 1] + lengthBetween(corners[index].point, corners[index - 1].point));
   const total = lengths[lengths.length - 1];
   if (total < NEAR_ZERO) return evenTs(segments).map((t) => ({ t, point: [...corners[0].point] }));
   const samples = [];
@@ -344,18 +363,11 @@ function evenTs(segments) {
   return Array.from({ length: segments + 1 }, (unused, step) => step / segments);
 }
 
-function mix(start, end, fraction) {
-  return new Vector3(...start).lerp(new Vector3(...end), fraction).toArray();
-}
-
-function distance(first, second) {
+// The same length as `distance` in planar.js, but its last bit can differ.
+// It stays apart because these lengths place every point of a curved line,
+// and a new last bit would move the points of lines that are already saved.
+function lengthBetween(first, second) {
   return new Vector3(...first).distanceTo(new Vector3(...second));
-}
-
-// Two positions are one spot when every coordinate is the same. A closed
-// line's ends are one point, so they match bit for bit.
-function sameSpot(a, b) {
-  return a.every((coordinate, axis) => coordinate === b[axis]);
 }
 
 function roundPathValue(value) {

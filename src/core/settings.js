@@ -1,6 +1,7 @@
 // The settings table: every panel and drawing setting with its default, type
 // and range. The panel, the saved preferences and the file reader all use it.
 import { STROKE_POINT_LIMIT } from './curves.js';
+import { deepFreeze } from './freeze.js';
 import { ON_SURFACE_TOLERANCE } from './tolerances.js';
 
 // The file allows 1 to 256 for a line's `segments` and a face's `detail`.
@@ -79,9 +80,4 @@ export function checkSettings(values) {
 function inRange(setting, value) {
   const [lowest, highest] = setting.range;
   return value >= lowest && value <= highest;
-}
-
-function deepFreeze(value) {
-  if (value && typeof value === 'object') Object.values(value).forEach(deepFreeze);
-  return Object.freeze(value);
 }

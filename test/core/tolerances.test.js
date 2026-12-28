@@ -7,6 +7,7 @@ import {
   ROUND_STEP,
   STROKE_DECIMALS,
   STROKE_ROUND_STEP,
+  roundPosition,
   roundToDecimals,
 } from '../../src/core/tolerances.js';
 
@@ -25,6 +26,10 @@ describe('tolerances', () => {
     expect(ROUND_STEP).toBe(0.000001);
     expect(STROKE_DECIMALS).toBe(4);
     expect(STROKE_ROUND_STEP).toBe(0.0001);
+  });
+
+  it('rounds a position to the 6 decimals of the file', () => {
+    expect(roundPosition([0.1234564, 1.0000004, -0.0000001])).toEqual([0.123456, 1, 0]);
   });
 
   it('rounds to the shortest number and never gives -0', () => {

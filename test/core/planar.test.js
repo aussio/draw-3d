@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   closestOnSegment,
+  distance,
+  flatDistance,
+  mix,
   newellNormal,
   planeFrame,
   pointInLoops,
+  positiveModulo,
+  sameSpot,
   segmentCrossings,
   signedArea,
   toFlat,
@@ -120,5 +125,26 @@ describe('triangulateFlat', () => {
   it('makes counterclockwise triangles from a clockwise outline too', () => {
     const outline = [...SQUARE].reverse();
     expect(totalArea(triangulateFlat(outline), outline)).toBeCloseTo(4);
+  });
+});
+
+describe('small math on positions', () => {
+  it('measures the distance between two positions, in space and flat', () => {
+    expect(distance([1, 2, 3], [3, 5, 9])).toBe(7);
+    expect(flatDistance([1, 1], [4, 5])).toBe(5);
+  });
+
+  it('mixes two positions, in space and flat', () => {
+    expect(mix([0, 2, 4], [4, 2, 0], 0.25)).toEqual([1, 2, 3]);
+    expect(mix([0, 2], [4, 0], 0.5)).toEqual([2, 1]);
+  });
+
+  it('calls two positions one spot only when every number is the same', () => {
+    expect(sameSpot([1, 2, 3], [1, 2, 3])).toBe(true);
+    expect(sameSpot([1, 2, 3], [1, 2, 3.0000001])).toBe(false);
+  });
+
+  it('counts round a ring, also from below 0', () => {
+    expect([-1, 0, 4, 5].map((value) => positiveModulo(value, 4))).toEqual([3, 0, 0, 1]);
   });
 });

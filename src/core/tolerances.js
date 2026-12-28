@@ -27,10 +27,19 @@ export const NEAR_ZERO = 1e-12;
 // parallel to the line. The side direction then has no stable meaning.
 export const PARALLEL_SINE = 0.001;
 
+// Two unit directions whose dot product is above this point the same way.
+// The angle between them is then below about 2.6 degrees.
+export const SAME_DIRECTION_COSINE = 0.999;
+
 // Rounds to a number of decimals. It never returns -0, because the file
 // writes -0 as 0 and the two must compare equal.
 export function roundToDecimals(value, decimals) {
   const scale = DECIMAL_BASE ** decimals;
   const rounded = Math.round(value * scale) / scale;
   return rounded === 0 ? 0 : rounded;
+}
+
+// A position on the file's 6-decimal grid, where every new point goes.
+export function roundPosition(position) {
+  return position.map((value) => roundToDecimals(value, POINT_DECIMALS));
 }

@@ -2,10 +2,10 @@
 // only what its caller needs. Edits never read settings: values such as
 // `segments` and `detail` come in as arguments. Positions are in object space.
 import { Vector3 } from 'three';
-import { curveInSpace, curves, isClosedPath } from '../core/curves.js';
-import { closestOnSegment } from '../core/planar.js';
+import { STRAIGHT_CURVE, curveInSpace, curves, isClosedPath } from '../core/curves.js';
+import { closestOnSegment, distance } from '../core/planar.js';
 import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
-import { POINT_DECIMALS, POINT_JOIN_DISTANCE, roundToDecimals } from '../core/tolerances.js';
+import { POINT_JOIN_DISTANCE, roundPosition } from '../core/tolerances.js';
 import {
   facePlane,
   facesForNewEdge,
@@ -13,17 +13,14 @@ import {
   isOnPlane,
   isSimpleLoop,
   loopKey,
-  loopPath,
   orientClosedSurfaces,
   reversedLoop,
 } from './faceFinding.js';
 import { closedInByDrawing, closedInByJoin, openLines, removeInsideFaces } from './insideFaces.js';
+import { loopPath } from './linePath.js';
 import { idNumber } from './scene.js';
-import { faceFields } from './shape.js';
+import { EDGE_DEFAULTS, FACE_DEFAULTS, byNumber, faceFields, facesAtPoint, otherEnd } from './shape.js';
 
-const STRAIGHT_CURVE = Object.freeze({ type: 'line' });
-const DEFAULT_SEGMENTS = 1;
-const DEFAULT_DETAIL = 1;
 const NO_OFFSET = Object.freeze([0, 0, 0]);
 
 // Box from three lines starts at a point with exactly this many lines.
@@ -48,7 +45,7 @@ const LOWEST_COUNT = 1;
 // Returns { objectId, edgeId }, or null for a line with no length or a
 // closed line that is not a good closed path, which changes nothing.
 export function drawLine(scene, args) {
-  const { objectId = null, start, end, curve = STRAIGHT_CURVE, segments = DEFAULT_SEGMENTS, smooth = false, detail = DEFAULT_DETAIL } = args;
+  const { objectId = null, start, end, curve = EDGE_DEFAULTS.curve, segments = EDGE_DEFAULTS.segments, smooth = EDGE_DEFAULTS.smooth, detail = FACE_DEFAULTS.detail } = args;
   checkCount('segments', segments, SEGMENTS_LIMIT);
   checkCount('detail', detail, DETAIL_LIMIT);
   if (!curves[curve.type]) throw new Error(`curve type ${curve.type} does not exist`);
@@ -162,7 +159,7 @@ function erasePoint(shape, pointId, leftAlone) {
     const edge = shape.edge(edgeId);
     shape.facesUsingEdge(edgeId).forEach((faceId) => shape.removeFace(faceId));
     shape.removeEdge(edgeId);
-    leftAlone.add(edge.a === pointId ? edge.b : edge.a);
+    leftAlone.add(otherEnd(edge, pointId));
   }
   shape.removePoint(pointId);
 }
@@ -217,7 +214,7 @@ function removeEmptyObject(scene, objectId, shapeId) {
 // except loops inside a closed solid (see fillFacesAround). Faces that the
 // join closes inside a solid then go, by the same rule as drawing (see
 // insideFaces.js), in the same edit.
-export function joinPoints(scene, { objectId, from, into, detail = DEFAULT_DETAIL }) {
+export function joinPoints(scene, { objectId, from, into, detail = FACE_DEFAULTS.detail }) {
   checkCount('detail', detail, DETAIL_LIMIT);
   const shape = scene.shapeOfObject(objectId);
   const openBefore = openLines(shape);
@@ -240,11 +237,11 @@ function joinPointsInShape(shape, from, into, detail) {
   const replaced = new Map();
   if (from === into) return replaced;
   replaced.set(from, into);
-  const facesBefore = [...new Set(shape.edgesAt(from).flatMap((edgeId) => shape.facesUsingEdge(edgeId)))].sort(byNumber);
+  const facesBefore = facesAtPoint(shape, from);
   const doubled = new Map();
   for (const edgeId of shape.edgesAt(from)) {
     const edge = shape.edge(edgeId);
-    const other = edge.a === from ? edge.b : edge.a;
+    const other = otherEnd(edge, from);
     // A closed line moves with its point as a whole.
     if (edge.a === edge.b) moveEnd(shape, edgeId, from, into);
     else if (other === into) replaced.set(edgeId, null);
@@ -371,7 +368,7 @@ function splitEdge(shape, edgeId, t) {
 // other line, and the lines point in three clearly different directions,
 // adds the other 9 lines of the box and its faces. Each new line copies the
 // drawn line it runs alongside, wobble included. Returns whether it made a box.
-export function boxFromThreeLines(scene, { objectId, pointId, detail = DEFAULT_DETAIL }) {
+export function boxFromThreeLines(scene, { objectId, pointId, detail = FACE_DEFAULTS.detail }) {
   checkCount('detail', detail, DETAIL_LIMIT);
   const shape = scene.shapeOfObject(objectId);
   const edgeIds = shape.edgesAt(pointId);
@@ -446,7 +443,7 @@ function newIdsForClashes(scene, ids) {
 }
 
 function addOffset(translation, offset) {
-  return translation.map((value, axis) => roundToDecimals(value + offset[axis], POINT_DECIMALS));
+  return roundPosition(translation.map((value, axis) => value + offset[axis]));
 }
 
 // ---------------------------------------------------------------------------
@@ -461,7 +458,7 @@ function addOffset(translation, offset) {
 // (see insideFaces.js). The other objects and their shapes go. Returns
 // { objectId, moved }: for each old object, a map from its old ids to
 // { objectId, id }, or to null for an item that the join removed.
-export function joinObjects(scene, { objectIds, detail = DEFAULT_DETAIL }) {
+export function joinObjects(scene, { objectIds, detail = FACE_DEFAULTS.detail }) {
   checkCount('detail', detail, DETAIL_LIMIT);
   const [objectId, ...others] = [...new Set(objectIds)];
   checkOwnShapes(scene, [objectId, ...others]);
@@ -717,24 +714,8 @@ function straightenIfBroken(shape, edgeId) {
   if (curve !== edge.curve) shape.updateEdge(edgeId, { curve });
 }
 
-function otherEnd(edge, pointId) {
-  return edge.a === pointId ? edge.b : edge.a;
-}
-
 function checkCount(name, value, limit) {
   if (!Number.isInteger(value) || value < LOWEST_COUNT || value > limit) {
     throw new Error(`${name} must be a whole number from ${LOWEST_COUNT} to ${limit}, not ${value}`);
   }
-}
-
-function roundPosition(position) {
-  return position.map((value) => roundToDecimals(value, POINT_DECIMALS));
-}
-
-function distance(first, second) {
-  return Math.hypot(first[0] - second[0], first[1] - second[1], first[2] - second[2]);
-}
-
-function byNumber(first, second) {
-  return first - second;
 }

@@ -10,6 +10,8 @@ Imports from: `mesh/`, `doc/` and `core/`, and math types from Three.js. The lay
 | `apply.js` | `cutEdit(plan, { strokeSegments, cleanUp })` returns the edit function for `doc.edit`. It turns the solid that stays back into points, lines and faces, and removes the cut lines it used. With `cleanUp`, it also joins walls to old faces and cleans up the piece (see step 6 below). The Cut tool passes the Clean up after cut setting. Also `pieceSolid`, which builds a closed Manifold solid from a piece. |
 | `cutPlans.js` | `createCutPlans({ doc, loadManifold })` keeps the plans for the document's cut lines. `current()` returns `{ plans, problem, loading }` at once. `find()` waits for Manifold first. A piece keeps its plan while its shape version, its object's place and the cut lines near it stay the same. A cut line is near a piece when it touches the piece's box. The box holds the piece's lines as they bend and grows by two times the most any of its faces bends, so a cut line on a bent face's flat plane counts. |
 
+Cut shares these rules with the rest of the app. `doc/linePath.js` says where a line of the shape runs. `core/curves.js` says how many pieces a new line gets. `SOLID_FACE_COUNT` in `doc/openings.js` says how many faces each line of a solid has.
+
 ## How a cut works
 
 1. Cut lines on one face that close off an area make an outline. The outline cuts straight through the shape, along the face's normal.

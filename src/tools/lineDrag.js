@@ -5,7 +5,7 @@
 // face's plane. A hand-drawn line in Draw gets its plane at pen-down, and
 // keeps it whether it ends open or closed.
 import { Vector3 } from 'three';
-import { planeFrame } from '../core/planar.js';
+import { distance, planeFrame } from '../core/planar.js';
 import { PARALLEL_SINE, POINT_JOIN_DISTANCE } from '../core/tolerances.js';
 import { screenDistance } from '../query/viewport.js';
 
@@ -329,10 +329,6 @@ function axisDrawingPlane(planeAxis) {
 function drawingPlaneOnFace(facePlane, axisNames) {
   const frame = planeFrame(facePlane.normal, facePlane.origin, axisNames.length ? AXES[axisNames[0]] : null);
   return { normal: frame.normal, u: frame.u, v: frame.v };
-}
-
-function distance(first, second) {
-  return new Vector3(...first).distanceTo(new Vector3(...second));
 }
 
 // The pixels from a screen spot to the screen segment from `first` to `last`.

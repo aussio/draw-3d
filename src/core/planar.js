@@ -1,5 +1,7 @@
 // Flat geometry: the plane of a loop, 2D positions on that plane, areas,
-// inside tests, crossings and triangles. Points are plain [x, y, z] or [x, y].
+// inside tests, crossings and triangles. It also holds the small math on
+// positions, such as the distance between two. Points are plain [x, y, z] or
+// [x, y].
 import { ShapeUtils, Vector2, Vector3 } from 'three';
 import { NEAR_ZERO } from './tolerances.js';
 
@@ -10,6 +12,37 @@ const UP_AXIS_LIMIT = 0.9;
 const UP_AXIS = [0, 1, 0];
 const SIDE_AXIS = [1, 0, 0];
 const ORIGIN = [0, 0, 0];
+
+// A tetrahedron's volume is the triple product of its sides over 6.
+export const TRIPLE_PRODUCT_PER_VOLUME = 6;
+
+// The distance between two [x, y, z] positions.
+export function distance(first, second) {
+  return Math.hypot(first[0] - second[0], first[1] - second[1], first[2] - second[2]);
+}
+
+// The distance between two flat [x, y] positions.
+export function flatDistance(first, second) {
+  return Math.hypot(first[0] - second[0], first[1] - second[1]);
+}
+
+// The position at `fraction` of the way from `start` to `end`. It works for
+// [x, y, z] and for flat [x, y] positions.
+export function mix(start, end, fraction) {
+  return start.map((value, axis) => value + (end[axis] - value) * fraction);
+}
+
+// Two positions are one spot when every coordinate is the same. A closed
+// line's ends are one point, so they match bit for bit.
+export function sameSpot(first, second) {
+  return first.every((coordinate, axis) => coordinate === second[axis]);
+}
+
+// `value` counted round a ring of `size` places, such as a loop's entries. A
+// value below 0 counts back from the end.
+export function positiveModulo(value, size) {
+  return ((value % size) + size) % size;
+}
 
 // The average facing direction of a loop, which also works for a bent loop.
 // Returns null when the loop has no area, so it has no direction.

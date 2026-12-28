@@ -3,6 +3,7 @@
 // end of a line go through the same `snap` call with the same rules. The
 // snapping code never knows which tool called it.
 import { Plane, Vector3 } from 'three';
+import { distance } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, PARALLEL_SINE, POINT_JOIN_DISTANCE } from '../core/tolerances.js';
 import { screenDistance } from './viewport.js';
 
@@ -289,8 +290,4 @@ function isOnPlane(position, plane) {
 function mainAxis(direction) {
   const sizes = direction.map(Math.abs);
   return sizes.indexOf(Math.max(...sizes));
-}
-
-function distance(first, second) {
-  return new Vector3(...first).distanceTo(new Vector3(...second));
 }

@@ -15,7 +15,7 @@
 // closed: the chosen face, else the face under the pen, else the plane
 // square to the camera's view through the start.
 import { Vector3 } from 'three';
-import { CLOSED_LINE_SEGMENTS, curves, isClosedPath } from '../core/curves.js';
+import { STRAIGHT_CURVE, curvePoints, segmentsForNewLine } from '../core/curves.js';
 import { errorText } from '../core/statusText.js';
 import { pathFromWorldPoints } from '../core/strokeFit.js';
 import { createScene } from '../doc/scene.js';
@@ -38,8 +38,6 @@ const GROUND_VIEW_MINIMUM_SINE = Math.sin((GROUND_VIEW_MINIMUM_DEGREES * Math.PI
 // exactly on the floor.
 const VIEW_AXIS_SINE = 0.001;
 const AXIS_DIRECTIONS = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
-// A straight line needs only its two ends.
-const STRAIGHT_SEGMENTS = 1;
 
 const DRAW_LABEL = 'Draw line';
 const BOX_LABEL = 'Finished the box from three lines';
@@ -193,7 +191,7 @@ export function createDrawTool({ document, session, viewport, picking, snapping 
     const startEnd = lineEnd(start, objectId, toObject);
     const endEnd = lineEnd(end, objectId, toObject);
     const curve = lineCurve(finished, lineSettings, space, toObject(start.position), toObject(end.position));
-    return { objectId, start: startEnd, end: endEnd, curve, segments: segmentsFor(curve, lineSettings), detail: lineSettings.patchDetail };
+    return { objectId, start: startEnd, end: endEnd, curve, segments: segmentsForNewLine(curve, lineSettings.strokeSegments), detail: lineSettings.patchDetail };
   }
 
   // An end on a point of the object the line goes into joins it. An end
@@ -211,7 +209,7 @@ export function createDrawTool({ document, session, viewport, picking, snapping 
   function lineCurve(finished, lineSettings, space, a, b) {
     const planeNormal = finished.curvePlane?.normal ?? finished.facePlane?.normal ?? null;
     const path = finished.strokePath(lineSettings.handWobble, planeNormal);
-    if (!path) return { type: 'line' };
+    if (!path) return STRAIGHT_CURVE;
     const toObject = (position) => (space ? space.toObject(position) : position);
     const normal = space ? space.directionToObject(path.normal) : path.normal;
     return pathFromWorldPoints(path.points.map(toObject), a, finished.end.closed ? a : b, {
@@ -219,12 +217,6 @@ export function createDrawTool({ document, session, viewport, picking, snapping 
       tolerance: lineSettings.strokeTolerance,
       maximumPoints: lineSettings.maximumStrokePoints,
     });
-  }
-
-  // A closed line gets more pieces, so a circle looks round.
-  function segmentsFor(curve, lineSettings) {
-    if (curve.type === 'line') return STRAIGHT_SEGMENTS;
-    return isClosedPath(curve) ? CLOSED_LINE_SEGMENTS : lineSettings.strokeSegments;
   }
 
   // Tries the line on a copy of the scene, so the undo step can carry the
@@ -278,7 +270,7 @@ export function createDrawTool({ document, session, viewport, picking, snapping 
     const a = current.start.position;
     const b = current.end.position;
     const curve = lineCurve(current, settings, null, a, b);
-    return curves[curve.type].sample(curve, a, current.end.closed ? a : b, segmentsFor(curve, settings)).map((sample) => sample.point);
+    return curvePoints(curve, a, current.end.closed ? a : b, segmentsForNewLine(curve, settings.strokeSegments));
   }
 
   function onFacePlane(position, face) {

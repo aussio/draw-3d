@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   CLOSED_LINE_SEGMENTS,
+  STRAIGHT_CURVE,
   STROKE_POINT_LIMIT,
   curveInSpace,
+  curvePoints,
   curves,
   isClosedPath,
   pathNormal,
+  segmentsForNewLine,
   toClosedPathPoints,
   toPathPoints,
 } from '../../src/core/curves.js';
@@ -460,5 +463,38 @@ describe('path helpers', () => {
     expect(pathNormal([0, 3, 4])).toEqual([0, 0.6, 0.8]);
     expect(pathNormal([1, 1, 0])).toEqual([0.7071, 0.7071, 0]);
     expect(pathNormal([0, 0, 0])).toBeNull();
+  });
+});
+
+describe('curvePoints', () => {
+  it('gives only the two ends for a straight line of one piece', () => {
+    expect(curvePoints(STRAIGHT_CURVE, A, B, 1)).toEqual([A, B]);
+  });
+
+  it('follows an open path and keeps its ends exact', () => {
+    const points = curvePoints(PATH, A, B, 16);
+    expect(points).toEqual(curves.path.sample(PATH, A, B, 16).map((sample) => sample.point));
+    expect(points).toHaveLength(17);
+    expect([points[0], points[16]]).toEqual([A, B]);
+  });
+
+  it('runs a closed path round from its start back to its start', () => {
+    curvePoints(SQUARE, A, A, 4).forEach((point, index) => expectPoint(point, SQUARE_CORNERS[index]));
+  });
+});
+
+describe('segmentsForNewLine', () => {
+  const STROKE_SEGMENTS = 16;
+
+  it('gives a straight line one piece', () => {
+    expect(segmentsForNewLine(STRAIGHT_CURVE, STROKE_SEGMENTS)).toBe(1);
+  });
+
+  it('gives an open drawn line the number from the setting', () => {
+    expect(segmentsForNewLine(PATH, STROKE_SEGMENTS)).toBe(STROKE_SEGMENTS);
+  });
+
+  it('gives a closed line its own number', () => {
+    expect(segmentsForNewLine(SQUARE, STROKE_SEGMENTS)).toBe(CLOSED_LINE_SEGMENTS);
   });
 });

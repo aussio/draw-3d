@@ -5,7 +5,7 @@ import { BufferGeometry, Color, DoubleSide, EdgesGeometry, Float32BufferAttribut
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { curves } from '../core/curves.js';
+import { STRAIGHT_CURVE, curvePoints, segmentsForNewLine } from '../core/curves.js';
 
 // Cut lines in screen pixels, as wide as the shape's lines, with a dot of
 // this radius in meters at each end.
@@ -13,8 +13,6 @@ const CUT_LINE_WIDTH = 3;
 const END_DOT_RADIUS = 0.035;
 const END_DOT_WIDTH_SEGMENTS = 12;
 const END_DOT_HEIGHT_SEGMENTS = 8;
-// A straight cut line needs only its two ends.
-const STRAIGHT_SEGMENTS = 1;
 // How see-through the removed piece is: normal, under the pen, the faint
 // copy over everything, and its outline.
 const PIECE_OPACITY = 0.35;
@@ -70,11 +68,11 @@ export function createCutPreview({ stage, palette, document, session, cutPlans }
     pieces = [];
   }
 
-  function addCutLine({ a, b, curve = { type: 'line' } }) {
+  function addCutLine({ a, b, curve = STRAIGHT_CURVE }) {
     // A stroke cut line is drawn as finely as the lines the cut will make.
-    const segments = curve.type === 'line' ? STRAIGHT_SEGMENTS : session.settings.strokeSegments;
+    const segments = segmentsForNewLine(curve, session.settings.strokeSegments);
     const geometry = new LineGeometry();
-    geometry.setPositions(curves[curve.type].sample(curve, a, b, segments).flatMap((sample) => sample.point));
+    geometry.setPositions(curvePoints(curve, a, b, segments).flat());
     lineMaterial.resolution.set(stage.size.width, stage.size.height);
     root.add(new Line2(geometry, lineMaterial));
     for (const end of [a, b]) {
