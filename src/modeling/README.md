@@ -22,13 +22,13 @@ Imports from: `mesh/`, `doc/` and `core/`. The layer rules also allow `format/` 
 | File | Job |
 |---|---|
 | `solid.js` | `pieceSolid` builds a closed Manifold solid from a piece. `solidData` gives a solid back as plain data. Every triangle carries the id of the face or the wall that it came from. `isCrumb` says whether a solid is too thin to keep. |
-| `sweep.js` | `sweptSolid(manifold, { frame, loops, walls }, reach)` pushes flat loops straight out into a solid, `reach` both ways. `wallsOfLine(points, frame)` gives the curved walls that a line makes when it is pushed out. |
+| `sweep.js` | `sweptSolid(manifold, { frame, loops, walls }, reach)` pushes flat loops straight out into a solid, `reach` both ways. `wallsOfLine(points, frame)` gives the curved walls that a line makes when it is pushed out. `reachThrough(size)` says how far to push to pass all the way through a piece. |
 | `faces.js` | `resultFaces(shape, { solid, piece, walls, joinWalls })` turns a solid that came from a piece into faces, corners and the lines between them. A part of an old face keeps the link to that face. With `joinWalls`, a flat new wall joins an old face next to it on the same plane. |
 | `chainLines.js` | `lineOfChain` picks the line between two corners: an old line, a part of one, a straight line or a bent line. `lineThrough` makes the new line through a list of positions. |
 | `sheets.js` | Sheets: bent faces that run straight in one direction, such as half of a tube. `sheetOfFace` finds one, and `splitSheet` splits it into parts that the screen can draw. |
 | `writePiece.js` | `writePiece(shape, piece, { vertices, faces, chains })` puts what `resultFaces` gives in the place of the old piece. An old face that comes back as one part keeps its id and its fields. |
 | `wallLines.js` | Lines drawn on a flat wall, which does not have to be a side of a closed solid. `linesOnWall` splits lines where they meet the wall's lines or each other. `drawOnWall` draws them and says which faces they make. |
-| `measure.js` | Measures: how much a face bends (`faceBend`), a face's plane in world space (`worldFacePlane`), the size of a piece (`pieceSize`), the outline around several faces (`outerLoops`), and whether a line is apart from the rest (`isLoose`). |
+| `measure.js` | Measures: how much a face bends (`faceBend`), a face's plane in world space (`worldFacePlane`), the faces that touch on one plane (`touchingOnPlane`), the size of a piece (`pieceSize`), its box in world space (`pieceWorldBox`), the points of whole pieces (`pointsOfPieces`), the triangles of a mesh in world space (`worldTriangles`), the outline around several faces (`outerLoops`), and whether a line is apart from the rest (`isLoose`). |
 
 To rebuild part of a shape with solid math, use these files in this order:
 

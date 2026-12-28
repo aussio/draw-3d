@@ -89,7 +89,7 @@ If a lower layer needs something that a higher layer owns, `main.js` passes it i
 - `strokeFit.js`. Turns world-space pen points into a path curve, open or closed. The tool projects the pen samples onto the drawing plane first, because that needs the camera. Path fit converts them to `[along, side]`, or to `[x, y]` meters for a closed loop, and drops repeats. Next it simplifies to a tolerance, a fraction of the line length. If the point count is over the maximum, it raises the tolerance until the count fits. Last, it rounds. Points may turn back and cross, so a rainbow or a figure 8 keeps its shape. There is no smoothing, so deliberate zigzags stay.
 - `planar.js`. `newellNormal`, `planeFrame`, `toFlat`, `fromFlat`, `signedArea`, `pointInLoops`, `segmentCrossings`, `closestOnSegment`, `triangulateFlat`, and the small math on positions: `distance`, `flatDistance`, `mix`, `sameSpot`, `positiveModulo`.
 - `paths.js`. Lines as lists of points: the distance to a line, the nearest spot on it, where lines cross, and the parts of a line inside an outline.
-- `flatAreas.js`. The areas that a drawing of flat lines closes off, and a spot inside each one.
+- `flatAreas.js`. The areas that a drawing of flat lines closes off, a spot inside each one, a loop grown outward, and the side of a line.
 - `freeze.js`. `deepFreeze`, which stops any later change to a value and to everything inside it.
 - `statusText.js`. `errorText(text)`, a status line text that says the user's action did not happen or failed. The app, the tools and the panel return it, and the status line flashes orange for it. Every other status text is a plain string.
 - `settings.js`. The settings table: each setting has a name, default, type and range, plus one check function. The panel, the saved preferences and the file reader all read this table. New settings: stroke tolerance, maximum stroke points, stroke segments (default 16) and patch detail (default 16).
@@ -122,13 +122,13 @@ Almost every tool builds or changes shapes, so that code has one home. Nothing i
 - `solid.js` turns a piece into a Manifold solid, and `sweep.js` pushes a flat loop out into one. Face fields carry through Manifold's face ids, and so do the walls that a curved line makes.
 - `faces.js` turns a solid back into faces and lines. `chainLines.js` picks each line, `sheets.js` splits bent walls into parts that the screen can draw, and `writePiece.js` writes the result into the shape.
 - `wallLines.js` draws lines on a flat wall and says which faces they make.
-- `measure.js` says how much a face bends, where its plane is in the world, and how big a piece is.
+- `measure.js` says how much a face bends, where its plane is in the world, which faces touch on one plane, how big a piece is and where its box is in the world.
 
 ### cut/: the rules of cutting
 
 Every cut line cuts as the user drew it, pushed straight through a closed piece. In a wall that is not part of a closed solid, it cuts only that wall. The folder holds only the choices of a cut, and calls `modeling/` to build the result. `src/cut/README.md` has the steps.
 
-- `plan.js` finds the cut that the cut lines make on one piece. `surfaces.js` finds the flat surfaces that the lines lie on, `areas.js` chooses which of the areas that they close off go, and `cutter.js` says how far the cutter reaches and which side of a line it keeps.
+- `plan.js` finds the cut that the cut lines make on one piece. `surfaces.js` finds the flat surfaces that the lines lie on, and `areas.js` chooses which of the areas that they close off go.
 - `wallCut.js` cuts one wall of an open or flat shape. It draws the cut lines on the wall and picks the faces that go.
 - `apply.js` gives the edit that puts the result into the shape and removes the cut lines that it used.
 - `cutPlans.js` keeps the plan and the removed-piece triangles for each piece. It reuses a plan while the cut lines near the piece, the "Line pieces" setting and the version of the shape stay the same. The Cut tool, picking, the preview drawing and the status line all read the same plans. The first answer waits for Manifold to load.

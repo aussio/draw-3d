@@ -52,6 +52,11 @@ export function byNumber(first, second) {
   return first - second;
 }
 
+// The smallest and the largest of some numbers.
+export function rangeOf(values) {
+  return [Math.min(...values), Math.max(...values)];
+}
+
 // The average facing direction of a loop, which also works for a bent loop.
 // Returns null when the loop has no area, so it has no direction.
 export function newellNormal(points) {

@@ -10,16 +10,15 @@
 // the side of it that holds the middle of the outline.
 import { Vector3 } from 'three';
 import { STRAIGHT_CURVE, curvePoints, isClosedPath, segmentsForNewLine } from '../core/curves.js';
-import { centerOf, ringsOf } from '../core/flatAreas.js';
-import { distanceToLine, isStraight, lineMeeting, loopSides } from '../core/paths.js';
-import { byNumber, flatDistance, fromFlat, heightAbove, mix, planeFrame, signedArea, toFlat } from '../core/planar.js';
-import { NEAR_ZERO, ON_SURFACE_TOLERANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
+import { centerOf, grownLoop, ringsOf, sideOfLine } from '../core/flatAreas.js';
+import { distanceToLine, isStraight } from '../core/paths.js';
+import { byNumber, fromFlat, heightAbove, mix, planeFrame, rangeOf, signedArea, toFlat } from '../core/planar.js';
+import { ON_SURFACE_TOLERANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
 import { closedPart } from '../modeling/faceFinding.js';
-import { pieceSize } from '../modeling/measure.js';
+import { pieceSize, worldTriangles } from '../modeling/measure.js';
 import { SOLID_OK, isCrumb, pieceSolid, solidData } from '../modeling/solid.js';
-import { sweptSolid, wallsOfLine } from '../modeling/sweep.js';
+import { reachThrough, sweptSolid, wallsOfLine } from '../modeling/sweep.js';
 import { cutAreas, ringAreas } from './areas.js';
-import { cutterReach, sideOfLine } from './cutter.js';
 import { pieceSurfaces, placeCutLines } from './surfaces.js';
 import { wallCut } from './wallCut.js';
 
@@ -66,7 +65,7 @@ export function planCut({ manifold, scene, objectId, piece: wholePiece, cutLines
 function solidPlan({ manifold, shape, objectId, piece, surfaces, space, strokeSegments }) {
   const outline = cutOutline(surfaces);
   if (!outline) return null;
-  const reach = cutterReach(pieceSize(shape, piece));
+  const reach = reachThrough(pieceSize(shape, piece));
   const trims = cutTrims(surfaces, outline, reach);
   if (trims.problem) return trims;
   const sweeps = withWallIds([outline, ...trims], shape.nextId);
@@ -157,7 +156,7 @@ function cutOutline(surfaces) {
   return {
     frame,
     loops: bases.flatMap(({ surface, areas }) => areas.map(({ loop }) => toOutline(surface, loop))),
-    cutLoops: bases.flatMap(({ surface, areas }) => areas.map(({ loop }) => toOutline(surface, grownLoop(loop, surface)))),
+    cutLoops: bases.flatMap(({ surface, areas }) => areas.map(({ loop }) => toOutline(surface, cutterLoop(loop, surface)))),
     walls: bases.flatMap(({ surface }) => surfaceWalls(surface, frame)),
     surfaces: bases.map(({ surface }) => surface),
   };
@@ -183,25 +182,11 @@ function surfaceWalls(surface, frame) {
   return lines.flatMap((points) => wallsOfLine(points, frame));
 }
 
-// A counterclockwise area loop with each side that runs along the surface's
-// edge, and not along a cut line, moved outward by that edge's growth. Each
-// corner moves to where its two sides meet after the move, so sides on cut
-// lines stay on their lines.
-function grownLoop(loop, surface) {
+// An area loop as the cutter takes it: each side that runs along the surface's
+// edge, and not along a cut line, moves outward by that edge's growth.
+function cutterLoop(loop, surface) {
   if (surface.edges.every((edge) => !edge.growth)) return loop;
-  const sides = loopSides(loop).map(([start, end]) => {
-    const length = flatDistance(start, end);
-    if (length < NEAR_ZERO) return null;
-    const along = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
-    const shift = sideGrowth(mix(start, end, 1 / 2), surface);
-    return { point: [start[0] + along[1] * shift, start[1] - along[0] * shift], along };
-  });
-  return loop.map((corner, index) => {
-    const before = sides[(index - 1 + loop.length) % loop.length];
-    const after = sides[index];
-    if (!before || !after) return corner;
-    return lineMeeting(before, after) ?? after.point;
-  });
+  return grownLoop(loop, (middle) => sideGrowth(middle, surface));
 }
 
 function sideGrowth(middle, surface) {
@@ -238,7 +223,7 @@ function cutTrims(surfaces, outline, reach) {
     }
     const rings = [...others.flatMap(({ ring }) => (ring ? [ring] : [])), ...ringsOf(open.flatMap(({ line }) => line.parts))];
     const loops = rings.length ? ringAreas(surface.loops, others.flatMap((line) => line.parts), rings) : [];
-    if (loops.length) trims.push({ frame, cutLoops: loops.map((loop) => grownLoop(loop, surface)), walls: surfaceWalls(surface, frame) });
+    if (loops.length) trims.push({ frame, cutLoops: loops.map((loop) => cutterLoop(loop, surface)), walls: surfaceWalls(surface, frame) });
     for (const { line, loop } of open) if (loop && !isOnRing(line, rings)) trims.push({ frame, cutLoops: [loop], walls: wallsOfLine(line.span, frame) });
   }
   return trims;
@@ -327,16 +312,4 @@ function cutSolids(manifold, shape, piece, [outline, ...trims], reach) {
   } finally {
     for (const solid of made) solid.delete();
   }
-}
-
-// The removed piece's triangles in world space, three points each, for the
-// preview and for tapping it.
-function worldTriangles(data, space) {
-  const triangles = [];
-  for (const index of data.triangles) triangles.push(...space.toWorld(data.positions.slice(index * 3, index * 3 + 3)));
-  return triangles;
-}
-
-function rangeOf(values) {
-  return [Math.min(...values), Math.max(...values)];
 }

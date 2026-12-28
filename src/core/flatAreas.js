@@ -1,9 +1,9 @@
 // Flat areas: the areas that a drawing of flat lines closes off, a spot inside
-// each one, and their middle.
+// each one, their middle, a loop grown outward, and the side of a line.
 import { Vector2 } from 'three';
-import { crossings, loopSides, pathSides } from './paths.js';
+import { crossings, distanceToLine, lineMeeting, loopSides, ownCrossings, pathSides } from './paths.js';
 import { byNumber, flatDistance, mix, pointInLoops, signedArea, triangulateFlat } from './planar.js';
-import { ON_SURFACE_TOLERANCE } from './tolerances.js';
+import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from './tolerances.js';
 
 // Flat areas smaller than this, in square meters, are not areas.
 const MIN_AREA = 1e-9;
@@ -55,6 +55,44 @@ export function centerOf(loops) {
   }
   const area = loops.reduce((total, loop) => total + signedArea(loop), 0);
   return sum.map((value) => value / (CENTER_SUM_PER_AREA * area));
+}
+
+// The side of an open flat line that holds the spot `keep`, as one big loop.
+// The line's ends run on straight for `reach`, in the direction from its start
+// to its end. Returns { loop }, or { loop: null } when `keep` sits on the line,
+// or { crossed: true } when the line crosses itself and so has no two sides.
+export function sideOfLine(flat, keep, reach) {
+  const [start, end] = [new Vector2(...flat[0]), new Vector2(...flat[flat.length - 1])];
+  const along = end.clone().sub(start);
+  if (along.length() < ON_SURFACE_TOLERANCE) return { crossed: true };
+  along.setLength(reach);
+  const left = new Vector2(-along.y, along.x);
+  const path = [start.clone().sub(along).toArray(), ...flat, end.clone().add(along).toArray()];
+  if (flat.length > 2 && ownCrossings(path, false).length) return { crossed: true };
+  if (distanceToLine(keep, path) < ON_SURFACE_TOLERANCE) return { loop: null };
+  const corners = (side) => [end.clone().add(along).add(side).toArray(), start.clone().sub(along).add(side).toArray()];
+  const onLeft = [...path, ...corners(left)];
+  if (pointInLoops(keep, [onLeft])) return { loop: onLeft };
+  return { loop: [...path, ...corners(left.negate())].reverse() };
+}
+
+// A counterclockwise loop with each side moved outward by `growthOf(middle)`,
+// where `middle` is the middle of that side. Each corner moves to where its two
+// sides meet after the move, so a side with no growth stays on its line.
+export function grownLoop(loop, growthOf) {
+  const sides = loopSides(loop).map(([start, end]) => {
+    const length = flatDistance(start, end);
+    if (length < NEAR_ZERO) return null;
+    const along = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
+    const shift = growthOf(mix(start, end, 1 / 2));
+    return { point: [start[0] + along[1] * shift, start[1] - along[0] * shift], along };
+  });
+  return loop.map((corner, index) => {
+    const before = sides[(index - 1 + loop.length) % loop.length];
+    const after = sides[index];
+    if (!before || !after) return corner;
+    return lineMeeting(before, after) ?? after.point;
+  });
 }
 
 // The drawing's points, joined when close, and its lines in pieces that meet

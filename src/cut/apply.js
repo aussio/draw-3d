@@ -4,6 +4,7 @@
 import { edgeIdsOf, removeUnused } from '../doc/shape.js';
 import { cleanUp as cleanUpShape } from '../modeling/cleanUp.js';
 import { resultFaces } from '../modeling/faces.js';
+import { pointsOfPieces } from '../modeling/measure.js';
 import { writePiece } from '../modeling/writePiece.js';
 import { drawWallCut } from './wallCut.js';
 
@@ -21,7 +22,9 @@ export function cutEdit(plan, { cleanUp = false } = {}) {
       const firstNewId = shape.nextId;
       if (plan.wall) cutOutWall(scene, shape, plan);
       else replaceWithResult(shape, plan, cleanUp);
-      if (cleanUp) cleanUpShape(scene, { objectId: plan.objectId, pointIds: cutPiecePoints(shape, plan, firstNewId) });
+      // The cut wrote the old faces that it kept, and every face with a new id.
+      const isWritten = (faceId) => faceId >= firstNewId || plan.faceIds.includes(faceId);
+      if (cleanUp) cleanUpShape(scene, { objectId: plan.objectId, pointIds: pointsOfPieces(shape, isWritten) });
     } catch (error) {
       throw new Error(FAILED_MESSAGE, { cause: error });
     }
@@ -35,16 +38,6 @@ export function cutEdit(plan, { cleanUp = false } = {}) {
 function replaceWithResult(shape, { pointIds, edgeIds, faceIds, result, walls }, joinWalls) {
   const piece = { pointIds, edgeIds, faceIds };
   writePiece(shape, piece, resultFaces(shape, { solid: result, piece, walls, joinWalls }));
-}
-
-// The points of every piece that holds a face the cut wrote: an old face
-// it kept, or a face with an id from `firstNewId` on.
-function cutPiecePoints(shape, plan, firstNewId) {
-  const written = (faceId) => faceId >= firstNewId || plan.faceIds.includes(faceId);
-  return shape
-    .connectedPieces()
-    .filter((piece) => piece.faceIds.some(written))
-    .flatMap((piece) => piece.pointIds);
 }
 
 // Draws the cut lines on the wall, and then the faces inside the outline go.

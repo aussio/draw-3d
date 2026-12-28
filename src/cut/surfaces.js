@@ -7,8 +7,7 @@ import { heightAbove, planeFrame, pointInLoops, toFlat } from '../core/planar.js
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
 import { entryPath, loopPath } from '../doc/linePath.js';
 import { BEND_SLACK_FACTOR } from '../modeling/chainLines.js';
-import { isOnPlane } from '../modeling/faceFinding.js';
-import { faceBend, outerLoops } from '../modeling/measure.js';
+import { faceBend, outerLoops, touchingOnPlane } from '../modeling/measure.js';
 import { sheetOfFace } from '../modeling/sheets.js';
 
 // A face that bends by more than this share of its width is round, such as
@@ -37,7 +36,7 @@ export function pieceSurfaces(shape, faceIds) {
   const surfaces = [];
   for (const face of faces) {
     if (face.round || grouped.has(face.faceId)) continue;
-    const members = touchingFaces(shape, face, faceOf).filter((member) => !grouped.has(member.faceId));
+    const members = touchingOnPlane(shape, face.faceId, faceOf).filter((faceId) => !grouped.has(faceId)).map((faceId) => faceOf.get(faceId));
     members.forEach((member) => grouped.add(member.faceId));
     surfaces.push(surfaceOf(shape, members, faceOf));
   }
@@ -49,22 +48,6 @@ function bentFace(shape, faceId) {
   if (!found) return null;
   const { bend, share } = found;
   return { ...found, faceId, entries: shape.face(faceId).loops.flat(), bent: bend > 0, round: share > ROUND_BEND_SHARE, sheet: bend ? sheetOfFace(shape, faceId) : null };
-}
-
-// The face, and every flat face on its plane that a line joins to it, one
-// after another.
-function touchingFaces(shape, face, faceOf) {
-  if (face.bent) return [face];
-  const normal = new Vector3(...face.plane.normal);
-  const found = new Set([face]);
-  for (const member of found) {
-    for (const edgeId of member.entries.map(Math.abs)) {
-      for (const other of shape.facesUsingEdge(edgeId).map((faceId) => faceOf.get(faceId))) {
-        if (other && !other.bent && normal.dot(new Vector3(...other.plane.normal)) > SAME_DIRECTION_COSINE && isOnPlane(other.points, face.plane)) found.add(other);
-      }
-    }
-  }
-  return [...found];
 }
 
 function surfaceOf(shape, members, faceOf) {

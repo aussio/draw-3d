@@ -8,6 +8,17 @@ import { byNumber, distance, flatDistance, mix, toFlat } from '../core/planar.js
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { FLAT_WALL_ID, markedSolid } from './solid.js';
 
+// A push through a piece goes this many times the piece's size past it on each
+// side, plus a margin in meters, so it always comes out the other side.
+const REACH_FACTOR = 2;
+const REACH_MARGIN = 1;
+
+// How far to push loops so that they pass all the way through a piece whose
+// box is `size` long from corner to corner.
+export function reachThrough(size) {
+  return size * REACH_FACTOR + REACH_MARGIN;
+}
+
 // The flat `loops` on `frame`, pushed along its normal, `reach` both
 // ways. `walls` are the curved walls that can lie on its sides, each as
 // { id, points, direction } from `wallsOfLine`. The caller deletes the solid.

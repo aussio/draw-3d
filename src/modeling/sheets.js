@@ -9,7 +9,7 @@
 import { Vector3 } from 'three';
 import { walkAreas } from '../core/flatAreas.js';
 import { isStraight, loopSides, nearestOnPath, pathSides, samePath } from '../core/paths.js';
-import { byNumber, flatDistance, mix, planeFrame, pointInLoops, toFlat } from '../core/planar.js';
+import { byNumber, flatDistance, mix, planeFrame, pointInLoops, rangeOf, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE, roundPosition } from '../core/tolerances.js';
 import { entryPath } from '../doc/linePath.js';
 import { isPatch } from '../mesh/meshing.js';
@@ -183,7 +183,7 @@ function partsBetween({ vertexLoops }, uprights, at) {
 function addMissingCorner(mesh, { sheet }, part, corners, at) {
   const spots = part.map(at);
   const places = spots.map(([place]) => place);
-  const [left, right] = [Math.min(...places), Math.max(...places)];
+  const [left, right] = rangeOf(places);
   const inside = sheet.bends.filter((bend) => bend > left + ON_SURFACE_TOLERANCE && bend < right - ON_SURFACE_TOLERANCE);
   if (!inside.length) return;
   for (const [end, bend] of [[left, inside[0]], [right, inside.at(-1)]]) {
