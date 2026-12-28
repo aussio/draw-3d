@@ -1,11 +1,15 @@
 // Helpers for the cut/ tests: the Manifold library as Node loads it, boxes
-// built through the document, and a cut done the way the Cut tool does it.
+// built through the document, a cut done the way the Cut tool does it, and
+// checks on the shape that is left.
 import Module from 'manifold-3d';
 import { Quaternion, Vector3 } from 'three';
-import { curves } from '../../src/core/curves.js';
+import { expect } from 'vitest';
+import { CLOSED_LINE_SEGMENTS, curves } from '../../src/core/curves.js';
 import { createDocument } from '../../src/app/document.js';
 import { cutEdit } from '../../src/cut/apply.js';
 import { createCutPlans } from '../../src/cut/cutPlans.js';
+import { pieceSolid } from '../../src/cut/solid.js';
+import { isClosedSurface, sharedLineSigns } from '../doc/shapeChecks.js';
 
 // The segment count for new lines that copy a stroke cut line, and for the
 // wobbly lines of a test box.
@@ -102,10 +106,51 @@ export function spotOnLine(shape, from, to, t) {
 export async function cutWith(document, cutPlans, cutLines, { cleanUp = false } = {}) {
   document.edit('Cut line', (scene, cuts) => cuts.push(...structuredClone(cutLines)));
   const found = await cutPlans.find();
-  if (found.plans.length) document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { strokeSegments: STROKE_SEGMENTS, cleanUp }));
+  if (found.plans.length) document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { cleanUp }));
   return found;
 }
 
-export function cutPlansFor(document) {
-  return createCutPlans({ doc: document, loadManifold });
+export function cutPlansFor(document, strokeSegments = () => STROKE_SEGMENTS) {
+  return createCutPlans({ doc: document, loadManifold, strokeSegments });
+}
+
+export function shapeOf(document) {
+  return document.scene.shapes()[0];
+}
+
+// How many points, lines and faces the shape has.
+export function counts(shape) {
+  return [shape.points().length, shape.edges().length, shape.faces().length];
+}
+
+// Every line has two faces, and those two run it in opposite directions.
+export function expectSoundShape(shape) {
+  expect(isClosedSurface(shape)).toBe(true);
+  for (const signs of sharedLineSigns(shape)) expect(signs).toEqual([-1, 1]);
+}
+
+// The volume of the shape with its lines and faces as they bend. It fails
+// when the faces do not make a clean solid.
+export async function solidVolume(shape) {
+  const solid = pieceSolid(await loadManifold(), shape, shape.faces().map((face) => face.id));
+  expect(solid).not.toBeNull();
+  const volume = solid.volume();
+  solid.delete();
+  return volume;
+}
+
+// A closed line round `center`, on the plane of `u` and `v`. Its corners are
+// the spots where a closed line gets its pieces, so nothing of it is lost.
+export function circleLine(center, radius, { u = [1, 0, 0], v = [0, 1, 0] } = {}) {
+  const start = center.map((value, axis) => value + radius * u[axis]);
+  const points = Array.from({ length: CLOSED_LINE_SEGMENTS - 1 }, (_, index) => {
+    const angle = (2 * Math.PI * (index + 1)) / CLOSED_LINE_SEGMENTS;
+    return [radius * (Math.cos(angle) - 1), radius * Math.sin(angle)];
+  });
+  return { a: start, b: start, curve: { type: 'path', n: new Vector3(...u).cross(new Vector3(...v)).toArray(), u, points } };
+}
+
+// The area inside `circleLine`.
+export function circleArea(radius) {
+  return (CLOSED_LINE_SEGMENTS / 2) * radius * radius * Math.sin((2 * Math.PI) / CLOSED_LINE_SEGMENTS);
 }

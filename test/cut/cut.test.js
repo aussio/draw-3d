@@ -9,8 +9,8 @@ import { cutEdit } from '../../src/cut/apply.js';
 import { planCut } from '../../src/cut/plan.js';
 import { facePlane } from '../../src/doc/faceFinding.js';
 import { loopPath } from '../../src/doc/linePath.js';
-import { enclosedVolume, isClosedSurface, readShapeFile, sharedLineSigns } from '../doc/shapeChecks.js';
-import { STROKE_SEGMENTS, boxDocument, cutPlansFor, cutWith, loadManifold, spotOnLine, turned } from './cutHelpers.js';
+import { enclosedVolume, readShapeFile } from '../doc/shapeChecks.js';
+import { boxDocument, counts, cutPlansFor, cutWith, expectSoundShape, loadManifold, shapeOf, spotOnLine, turned } from './cutHelpers.js';
 
 const VOLUME_DIGITS = 6;
 // Wobbly lines make the straight-line volume only roughly right.
@@ -108,15 +108,6 @@ const CUT_CORNER_WALLS = [
   [2, 2.5],
 ];
 
-function shapeOf(document) {
-  return document.scene.shapes()[0];
-}
-
-function expectSoundShape(shape) {
-  expect(isClosedSurface(shape)).toBe(true);
-  for (const signs of sharedLineSigns(shape)) expect(signs).toEqual([-1, 1]);
-}
-
 // Removes the stray faces of cut-corner.json, and the lines that only they
 // use.
 function removeStrayFaces(document) {
@@ -126,10 +117,6 @@ function removeStrayFaces(document) {
     for (const faceId of CUT_CORNER_STRAY_FACES) shape.removeFace(faceId);
     for (const edgeId of strayEdges) if (!shape.facesUsingEdge(edgeId).length) shape.removeEdge(edgeId);
   });
-}
-
-function counts(shape) {
-  return [shape.points().length, shape.edges().length, shape.faces().length];
 }
 
 // The farthest any sampled point of a face strays from the face's plane.
@@ -289,7 +276,7 @@ describe('cuts from bug reports', () => {
     expect(found.problem).toBeNull();
     expect(found.plans).toHaveLength(1);
     // The same edit the Cut tool runs on a tap.
-    document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { strokeSegments: STROKE_SEGMENTS }));
+    document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0]));
     expect(document.status.error).toBeNull();
     expect(document.cuts()).toEqual([]);
     expect(enclosedVolume(shapeOf(document))).toBeCloseTo(volumeBefore - found.plans[0].removedVolume, WOBBLY_VOLUME_DIGITS);
@@ -310,7 +297,7 @@ describe('cuts from bug reports', () => {
     const heights = plan.removed.positions.filter((value, index) => index % 3 === 1);
     expect(Math.min(...heights)).toBeLessThan(BENT_REACH_SLACK);
     expect(Math.max(...heights)).toBeGreaterThan(CUT_BENT_FACE_HEIGHT - BENT_REACH_SLACK);
-    document.edit('Cut it out. Undo puts it back.', cutEdit(plan, { strokeSegments: STROKE_SEGMENTS }));
+    document.edit('Cut it out. Undo puts it back.', cutEdit(plan));
     expect(document.status.error).toBeNull();
     expect(document.cuts()).toEqual([]);
     expect(enclosedVolume(shapeOf(document))).toBeCloseTo(volumeBefore - plan.removedVolume, WOBBLY_VOLUME_DIGITS);
@@ -338,7 +325,7 @@ describe('cuts from bug reports', () => {
       for (const z of plan.removed.positions.filter((value, index) => index % 3 === 2)) {
         expect(CUT_CORNER_WALLS.some(([near, far]) => z > near - BENT_REACH_SLACK && z < far + BENT_REACH_SLACK)).toBe(true);
       }
-      document.edit('Cut it out. Undo puts it back.', cutEdit(plan, { strokeSegments: STROKE_SEGMENTS, cleanUp }));
+      document.edit('Cut it out. Undo puts it back.', cutEdit(plan, { cleanUp }));
       expect(document.status.error).toBeNull();
       expect(document.cuts()).toEqual([]);
       // The cut leaves the stray faces as they were.
@@ -413,7 +400,7 @@ describe('cleaning up after a cut', () => {
     document.edit('Cut line', (scene, cuts) => cuts.push(...structuredClone(LEFT_NOTCH)));
     const before = document.toData();
     const found = await cutPlans.find();
-    document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { strokeSegments: STROKE_SEGMENTS, cleanUp: true }));
+    document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { cleanUp: true }));
     expect(counts(shapeOf(document))).toEqual(TWO_NOTCHES_CLEAN);
     document.undo();
     expect(document.toData()).toEqual(before);
@@ -443,7 +430,7 @@ describe('cleaning up after a cut', () => {
       const document = createDocument({ model, cuts: view.cuts });
       const volumeBefore = enclosedVolume(shapeOf(document));
       const found = await cutPlansFor(document).find();
-      document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { strokeSegments: STROKE_SEGMENTS, cleanUp: true }));
+      document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { cleanUp: true }));
       expect(document.status.error).toBeNull();
       expect(document.cuts()).toEqual([]);
       expect(enclosedVolume(shapeOf(document))).toBeCloseTo(volumeBefore - found.plans[0].removedVolume, WOBBLY_VOLUME_DIGITS);

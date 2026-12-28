@@ -63,7 +63,7 @@ function cutSetup(settingChanges = {}) {
   const parts = queryParts('box.json', CAMERA, TARGET);
   const session = createSession({ prefs: createPrefs({ openStorage: () => memoryStorage() }), document: parts.doc });
   for (const [name, value] of Object.entries({ handWobble: 0, gridSize: 0.25, ...settingChanges })) session.setSetting(name, value);
-  const cutPlans = createCutPlans({ doc: parts.doc, loadManifold });
+  const cutPlans = createCutPlans({ doc: parts.doc, loadManifold, strokeSegments: () => session.settings.strokeSegments });
   const tool = createCutTool({ document: parts.doc, session, viewport: parts.viewport, picking: parts.picking, snapping: parts.snapping, cutPlans });
   return { ...parts, session, cutPlans, tool };
 }
@@ -278,7 +278,7 @@ async function bugFileSetup() {
   const picking = createPicking({ document: doc, meshCache, viewport });
   const snapping = createSnapping({ picking, viewport });
   const session = createSession({ prefs: createPrefs({ openStorage: () => memoryStorage() }), document: doc });
-  const cutPlans = createCutPlans({ doc, loadManifold });
+  const cutPlans = createCutPlans({ doc, loadManifold, strokeSegments: () => session.settings.strokeSegments });
   const tool = createCutTool({ document: doc, session, viewport, picking, snapping, cutPlans });
   await cutPlans.find();
   return { doc, viewport, picking, session, cutPlans, tool };
