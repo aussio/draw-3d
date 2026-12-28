@@ -1,21 +1,22 @@
 // The Move tool: press on a point and drag it. The point follows a line drag
 // from where it started, so it snaps and locks to an axis as a new line end
 // does. The scene changes live, and the whole drag is one undo step. Let go
-// on another point of the same object to join the two.
+// on another point of the same object to join the two. The point's object
+// opens when the drag is done, by the shared rule in workObject.js.
 //
 // A drag that starts on a selected point, line or face of the open object
 // moves the whole selection in that object: its points, the ends of its
 // lines and the corners of its faces. The pen's spot snaps, and every point
 // moves by the same offset. Only a grabbed point joins a point it lands on.
 import { joinPoints, movePoints } from '../doc/edits.js';
+import { preferredAt } from '../query/snapping.js';
 import { createLineDrag } from './lineDrag.js';
-import { dragStatus, joinsOnly, snapMarkers } from './snapFeedback.js';
+import { EMPTY_FEEDBACK, directionText, dragStatus, joinsOnly, snapMarkers } from './snapFeedback.js';
+import { workObjectId } from './workObject.js';
 
 const MOVE_LABEL = 'Move point';
 const MOVE_SELECTION_LABEL = 'Move selection';
 const STATUS_VERB = 'Moved';
-
-const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [], highlight: [], status: '', cursor: 'default' });
 
 // context: { document, session, viewport, picking, snapping }.
 export function createMoveTool({ document, session, viewport, picking, snapping }) {
@@ -33,10 +34,11 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
   function down(event) {
     settings = event.settings;
     if (drag) return;
-    const picked = picking.pointNear(event.screen);
+    const picked = pointUnder(event.screen);
     hover = picked;
     if (picked && !isSelectedInOpen(picked.tag)) {
-      startDrag(event, picked.tag.objectId, picked.tag, [picked.tag.id], { position: picked.position, point: picked.tag, snap: 'point' }, MOVE_LABEL);
+      const start = { position: picked.position, point: picked.tag, snap: 'point' };
+      startDrag(event, workObjectId(session, start), picked.tag, [picked.tag.id], start, MOVE_LABEL);
       return;
     }
     const grab = picked ?? picking.edgeNear(event.screen) ?? picking.faceAt(event.screen);
@@ -44,6 +46,13 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
     const grabbed = grab.tag.kind === 'point' ? grab.tag : null;
     const start = grabbed ? { position: grab.position, point: grabbed, snap: 'point' } : { position: grab.position, point: null, snap: null };
     startDrag(event, grab.tag.objectId, grabbed, selectedPointIds(grab.tag.objectId), start, MOVE_SELECTION_LABEL);
+  }
+
+  // The point under the pen, or null. Where points of several objects share
+  // one spot, a point of the open object wins, as it does for a drawn line.
+  function pointUnder(screen) {
+    const picked = picking.pointNear(screen);
+    return picked && preferredAt(picking.worldPoints(), picked, session.openObjectId);
   }
 
   function startDrag(event, objectId, grabbed, pointIds, start, label) {
@@ -82,7 +91,7 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
   function move(event) {
     settings = event.settings;
     if (!drag) {
-      hover = picking.pointNear(event.screen);
+      hover = pointUnder(event.screen);
       return;
     }
     if (drag.lineDrag.move(event)) placePoint(drag);
@@ -111,6 +120,7 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
       document.update((scene) => joinPoints(scene, { objectId, from: grabbed.id, into: target.id, detail: event.settings.patchDetail }));
     }
     document.commit();
+    if (lineDrag.end && objectId !== session.openObjectId) session.setOpenObject(objectId);
   }
 
   // Puts the point back where it started; the document records no step.
@@ -137,12 +147,11 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
     const joins = joinsOnly(document.scene, drag.objectId);
     const lines = end.alignedWith ? [{ points: [end.alignedWith, end.position], style: 'guide' }] : [];
     return {
+      ...EMPTY_FEEDBACK,
       lines,
       plane: settings.showDrawingPlane ? lineDrag.plane() : null,
       markers: snapMarkers(end, joins),
-      highlight: [],
-      status: dragStatus(STATUS_VERB, start, end, settings.lineDirection, joins),
-      cursor: 'default',
+      status: dragStatus(directionText(STATUS_VERB, end, settings.lineDirection), start, end, joins),
     };
   }
 

@@ -10,13 +10,13 @@
 // are not part of undo.
 
 import { screenDistance } from '../query/viewport.js';
+import { EMPTY_FEEDBACK } from './snapFeedback.js';
+import { tagKey } from './tags.js';
 
 // A second tap on the same object within this many milliseconds, and this
 // many screen pixels of the first, is a double-tap.
 const DOUBLE_TAP_MILLISECONDS = 400;
 const DOUBLE_TAP_PIXELS = 12;
-
-const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [], highlight: [], status: '', cursor: 'default' });
 
 // context: { document, session, viewport, picking, snapping }. Only the
 // document, the session and picking are used; the context is the same for
@@ -102,10 +102,6 @@ export function createSelectTool({ document, session, picking }) {
   }
 
   return { name: 'select', down, move: () => {}, up: () => {}, cancel, clear, feedback: () => EMPTY_FEEDBACK };
-}
-
-function tagKey({ objectId, kind, id }) {
-  return `${objectId}/${kind}/${id}`;
 }
 
 function idsOfKind(piece, kind) {

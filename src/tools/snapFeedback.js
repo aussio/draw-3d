@@ -1,6 +1,6 @@
 // The feedback that every tool with a line drag shows: the marker where the
-// end snapped, and the status text with the direction, length and snap. Draw
-// and Move share it, so the two read the same on screen.
+// end snapped, and the status text with the direction, length and snap. Draw,
+// Cut and Move share it, so they read the same on screen.
 //
 // A tool whose line joins points of only one object passes `joins`:
 //   { objectId, objectName(objectId) }
@@ -12,6 +12,10 @@
 // line only lines up with it. Without `joins`, every point joins.
 import { distance } from '../core/planar.js';
 import { objectName } from '../doc/scene.js';
+
+// The feedback of a tool that shows nothing. Each tool changes only the parts
+// it uses.
+export const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [], highlight: [], status: '', cursor: 'default' });
 
 // Lengths in the status line show this many decimals, as in the old app.
 const LENGTH_DECIMALS = 2;
@@ -63,13 +67,19 @@ export function goesToPoint(end, lineDirection) {
   return end.snap === 'point' && lineDirection === 'auto';
 }
 
-// "<verb> along X · 1.00 long · on the grid", for a drag from `start` to the
-// snapped `end` of a line drag.
-// `joins` is the same as for snapMarkers.
-export function dragStatus(verb, start, end, lineDirection, joins = null) {
-  const direction = goesToPoint(end, lineDirection) ? 'to a point' : end.axis ? `along ${end.axis.toUpperCase()}` : 'freely';
+// "<verb> along X", "<verb> to a point" or "<verb> freely": the start of the
+// status text for a tool that shows the line's direction.
+export function directionText(verb, end, lineDirection) {
+  if (goesToPoint(end, lineDirection)) return `${verb} to a point`;
+  return end.axis ? `${verb} along ${end.axis.toUpperCase()}` : `${verb} freely`;
+}
+
+// "<lead> · 1.00 long · on the grid", for a drag from `start` to the snapped
+// `end` of a line drag. `lead` is what the tool says first, and `joins` is
+// the same as for snapMarkers.
+export function dragStatus(lead, start, end, joins = null) {
   const length = distance(start.position, end.position).toFixed(LENGTH_DECIMALS);
   const owner = lineUpOwner(end, joins);
   const snapText = owner !== null ? `${LINE_UP_TEXT_START} ${owner}` : (SNAP_TEXTS[end.snap] ?? NO_SNAP_TEXT);
-  return `${verb} ${direction} · ${length} long · ${snapText}`;
+  return `${lead} · ${length} long · ${snapText}`;
 }
