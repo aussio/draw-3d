@@ -1,9 +1,10 @@
 // Finds the faces a new line makes. A line that runs across a face splits it;
-// otherwise the loops the line closes become faces. New faces on a closed
+// otherwise the loops the line closes become faces. A loop inside a face
+// becomes a hole in it, with a new face in the hole. New faces on a closed
 // shape point outward, and faces that share a line use it in opposite directions.
 import { Vector3 } from 'three';
 import { STRAIGHT_TYPE } from '../core/curves.js';
-import { TRIPLE_PRODUCT_PER_VOLUME, flatDistance, loopCrossesItself, mix, newellNormal, planeFrame, pointInLoops, positiveModulo, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
+import { TRIPLE_PRODUCT_PER_VOLUME, closestOnSegment, flatDistance, loopCrossesItself, mix, newellNormal, planeFrame, pointInLoops, positiveModulo, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { entryPath, loopPath } from './linePath.js';
 import { SOLID_FACE_COUNT, faceUses } from './openings.js';
@@ -25,10 +26,13 @@ const FULL_TURN = 2 * Math.PI;
 const SAME_DIRECTION_ANGLE = 1e-9;
 
 // The faces a new line makes: the pieces of the face it splits, or else the
-// new faces around it. Returns the ids of the new faces.
+// new faces around it. A line from one side of a face to another that runs
+// over a hole on its way makes none, because they would lie on top of that
+// face. Returns the ids of the new faces.
 export function facesForNewEdge(shape, edgeId, { detail = FACE_DEFAULTS.detail } = {}) {
   const pieces = splitFaceByEdge(shape, edgeId);
   if (pieces.length) return pieces;
+  if (runsOverHole(shape, edgeId)) return [];
   const filled = fillFacesAround(shape, edgeId, { detail });
   orientClosedSurfaces(shape, filled);
   return filled;
@@ -45,6 +49,7 @@ function splitFaceByEdge(shape, edgeId) {
   if (edge.a === edge.b) return [];
   for (const faceId of facesAtPoint(shape, edge.a)) {
     const face = shape.face(faceId);
+    if (edgeIdsOf(face).includes(edgeId)) continue;
     const pieces = splitPieces(shape, face, edge);
     if (pieces) return replaceFace(shape, face, pieces);
   }
@@ -61,7 +66,7 @@ function splitPieces(shape, face, edge) {
   const frame = faceFrame(shape, face);
   if (!frame) return null;
   const flatLoops = face.loops.map((loop) => flatPath(shape, loop, frame));
-  if (!runsInside(shape, edge.id, frame, flatLoops)) return null;
+  if (!lineRunsInside(shape, edge.id, frame, flatLoops)) return null;
   const loop = face.loops[loopIndex];
   const points = shape.loopPoints(loop);
   const startIndex = points.indexOf(edge.a);
@@ -111,12 +116,31 @@ function replaceFace(shape, face, pieces) {
   return pieces.map((loops) => shape.addFace({ ...fields, loops }));
 }
 
-// Whether the line runs inside the face: every point along it is inside the
-// outline and outside the holes, and it crosses no loop except at its own
-// two ends. A bent face is judged on its best-fit plane.
-function runsInside(shape, edgeId, frame, flatLoops) {
-  const path = entryPath(shape, edgeId).map((point) => toFlat(point, frame));
-  const ends = [path[0], path[path.length - 1]];
+// Whether the line joins two points of a face's outline and runs inside that
+// outline, but over one of the face's holes.
+function runsOverHole(shape, edgeId) {
+  const edge = shape.edge(edgeId);
+  return facesAtPoint(shape, edge.a).some((faceId) => {
+    const face = shape.face(faceId);
+    const outlinePoints = shape.loopPoints(face.loops[0]);
+    if (!outlinePoints.includes(edge.a) || !outlinePoints.includes(edge.b)) return false;
+    const frame = faceFrame(shape, face);
+    if (!frame || !isOnPlane(entryPath(shape, edgeId), frame)) return false;
+    const flatLoops = face.loops.map((loop) => flatPath(shape, loop, frame));
+    return lineRunsInside(shape, edgeId, frame, [flatLoops[0]]) && !lineRunsInside(shape, edgeId, frame, flatLoops);
+  });
+}
+
+// Whether the line runs inside the loops and meets them only at its own two
+// ends. A bent face is judged on its best-fit plane.
+function lineRunsInside(shape, edgeId, frame, flatLoops) {
+  const path = flatEntry(shape, edgeId, frame);
+  return runsInside(path, flatLoops, [path[0], path[path.length - 1]]);
+}
+
+// Whether a flat path runs inside the first loop and outside the others, and
+// crosses no loop except at the spots in `ends`.
+function runsInside(path, flatLoops, ends = []) {
   const inner = [];
   for (let index = 1; index < path.length; index++) {
     inner.push(midpoint(path[index - 1], path[index]));
@@ -144,7 +168,8 @@ function runsInside(shape, edgeId, frame, flatLoops) {
 // loop whose every line already had 2 faces before this fill gets no face:
 // it sits inside a closed solid, and a face there would be a wall inside. A
 // newly drawn line has no face yet, so this never stops the faces of a
-// drawn line. Returns the ids of the new faces.
+// drawn line. A loop inside a face becomes a hole of that face as well.
+// Returns the ids of the new faces.
 export function fillFacesAround(shape, edgeId, { detail = FACE_DEFAULTS.detail } = {}) {
   const edge = shape.edge(edgeId);
   const found = edge.a === edge.b ? closedLineLoops(shape, edgeId) : [...flatLoopsAround(shape, edgeId), ...bentLoopsAround(shape, edgeId)];
@@ -155,6 +180,11 @@ export function fillFacesAround(shape, edgeId, { detail = FACE_DEFAULTS.detail }
     const key = loopKey(loop);
     if (known.has(key) || inside[index]) continue;
     known.add(key);
+    const inHole = fillAsHole(shape, loop);
+    if (inHole !== null) {
+      added.push(inHole);
+      continue;
+    }
     const oriented = orientLikeNeighbors(shape, loop);
     added.push(shape.addFace({ loops: [oriented], detail: oriented.length === PATCH_LOOP_LENGTH ? detail : FACE_DEFAULTS.detail }));
   }
@@ -267,7 +297,7 @@ function nextEntryLeft(shape, entry, frame, onPlane) {
 
 // The flat direction in which an entry leaves its start point.
 function leavingAngle(shape, entry, frame) {
-  const path = entryPath(shape, entry).map((point) => toFlat(point, frame));
+  const path = flatEntry(shape, entry, frame);
   const start = path[0];
   const next = path.find((point) => flatDistance(point, start) > NEAR_ZERO) ?? path[path.length - 1];
   return Math.atan2(next[1] - start[1], next[0] - start[0]);
@@ -333,6 +363,134 @@ function hasDiagonal(shape, loop) {
 }
 
 // ---------------------------------------------------------------------------
+// Holes.
+
+// If the loop lies inside a face, the face gets it as a hole, and a new face
+// with the same fields and the same front fills the hole. Holes of the face
+// that the loop goes round move to the new face. Returns the id of the new
+// face, or null when the loop lies inside no face.
+function fillAsHole(shape, loop) {
+  const face = faceAround(shape, loop);
+  if (!face) return null;
+  const frame = faceFrame(shape, face);
+  const filling = facingFrame(shape, [loop], frame)[0];
+  const [outline, ...holes] = face.loops;
+  const loopsOfEach = assignHoles(shape, [outline, filling], holes, frame);
+  if (!loopsOfEach) return null;
+  const [outerLoops, fillingLoops] = loopsOfEach;
+  shape.updateFace(face.id, { loops: [...outerLoops, reversedLoop(filling)] });
+  return shape.addFace({ ...faceFields(face), loops: fillingLoops });
+}
+
+// The flat face that a loop lies inside, or null. The whole loop must be on
+// the face's plane, inside its outline and outside its holes, and must touch
+// none of its lines. Of faces on top of each other, the smallest one counts.
+function faceAround(shape, loop) {
+  const path = loopPath(shape, loop);
+  let best = null;
+  let bestArea = Infinity;
+  for (const face of shape.faces()) {
+    const frame = faceFrame(shape, face);
+    if (!frame || !isOnPlane([path, ...face.loops.map((other) => loopPath(shape, other))].flat(), frame)) continue;
+    const flatLoop = flatPath(shape, loop, frame);
+    const flatLoops = face.loops.map((other) => flatPath(shape, other, frame));
+    const area = signedArea(flatLoops[0]);
+    if (area >= bestArea || !runsInside([...flatLoop, flatLoop[0]], flatLoops)) continue;
+    if (flatLoops.some((other) => loopsTouch(flatLoop, other))) continue;
+    best = face;
+    bestArea = area;
+  }
+  return best;
+}
+
+// Whether two flat loops that do not cross come within ON_SURFACE_TOLERANCE
+// of each other. The closest spot is always at a point of one of them.
+function loopsTouch(first, second) {
+  const comesNear = (points, loop) =>
+    points.some((point) => loop.some((start, index) => closestOnSegment(point, start, loop[(index + 1) % loop.length]).distance <= ON_SURFACE_TOLERANCE));
+  return comesNear(first, second) || comesNear(second, first);
+}
+
+// Closes each hole that the line bounds, so the face around the hole no
+// longer uses the line and keeps its id and fields. The face that fills the
+// hole joins the face around it, and hands over its own holes. If several
+// faces fill the hole, only the one at the line joins, and the hole shrinks
+// to the others. With no face in the hole at the line, the whole hole goes.
+export function closeHolesAlong(shape, edgeId) {
+  for (const faceId of shape.facesUsingEdge(edgeId)) {
+    if (!shape.hasFace(faceId)) continue;
+    const { loops } = shape.face(faceId);
+    const hole = loops.slice(1).find((loop) => loop.some((entry) => Math.abs(entry) === edgeId));
+    if (!hole) continue;
+    const entry = hole.find((other) => Math.abs(other) === edgeId);
+    let joined = loops.filter((loop) => loop !== hole);
+    for (const otherId of shape.facesUsingEdge(edgeId)) {
+      const loopsTogether = otherId === faceId ? null : loopsWithFilling(shape, faceId, otherId, entry);
+      if (!loopsTogether) continue;
+      shape.removeFace(otherId);
+      joined = loopsTogether;
+      break;
+    }
+    shape.updateFace(faceId, { loops: joined });
+  }
+}
+
+// The loops of a face joined with a face in its hole, where `entry` is an
+// entry of that hole that both use. Null when the other face is not flat in
+// the hole, such as a wall that stands on the line.
+function loopsWithFilling(shape, faceId, fillingId, entry) {
+  const outer = shape.face(faceId).loops;
+  const frame = faceFrame(shape, shape.face(faceId));
+  if (!frame || !isOnPlane(shape.face(fillingId).loops.flatMap((loop) => loopPath(shape, loop)), frame)) return null;
+  // With the same front, faces on the two sides of a line use it in opposite directions.
+  const inner = facingFrame(shape, shape.face(fillingId).loops, frame);
+  if (!inner.flat().includes(-entry)) return null;
+  // Lines that both faces use end up inside the joined face, so they leave
+  // its loops. What is left of the loops that used them closes into new holes.
+  const isShared = (others) => (other) => others.flat().includes(-other);
+  if (outer[0].some(isShared(inner))) return null;
+  const untouched = (loops, others) => loops.filter((loop) => !loop.some(isShared(others)));
+  const leftOver = (loops, others) => loops.filter((loop) => loop.some(isShared(others))).flat().filter((other) => !isShared(others)(other));
+  const holes = chainLoops(shape, [...leftOver(outer, inner), ...leftOver(inner, outer)]);
+  return holes && [...untouched(outer, inner), ...untouched(inner, outer), ...holes];
+}
+
+// The closed loops that the entries make, or null when two of them start at
+// one point, so that the way on is not clear.
+function chainLoops(shape, entries) {
+  const nextAt = new Map(entries.map((entry) => [shape.entryEnds(entry).start, entry]));
+  if (nextAt.size !== entries.length) return null;
+  const loops = [];
+  while (nextAt.size) {
+    const loop = [];
+    let [pointId] = nextAt.keys();
+    while (nextAt.has(pointId)) {
+      const entry = nextAt.get(pointId);
+      nextAt.delete(pointId);
+      loop.push(entry);
+      pointId = shape.entryEnds(entry).end;
+    }
+    loops.push(loop);
+  }
+  return loops;
+}
+
+// Whether the face fills a hole: its outline is a hole of another face.
+export function fillsHole(shape, faceId) {
+  const [outline] = shape.face(faceId).loops;
+  const key = loopKey(outline);
+  return shape
+    .facesUsingEdge(Math.abs(outline[0]))
+    .some((otherId) => otherId !== faceId && shape.face(otherId).loops.slice(1).some((hole) => loopKey(hole) === key));
+}
+
+// The loops of a face, turned so that its outline runs counterclockwise in
+// the frame. The face then has the same front as the frame.
+function facingFrame(shape, loops, frame) {
+  return signedArea(flatPath(shape, loops[0], frame)) > 0 ? loops : loops.map(reversedLoop);
+}
+
+// ---------------------------------------------------------------------------
 // Front and back.
 
 // A new face uses each line in the opposite direction to the face already
@@ -355,24 +513,51 @@ function orientLikeNeighbors(shape, loop) {
 // For each closed surface that holds one of the faces, turns faces so that
 // all of them agree, then turns the whole surface if it points inward. A
 // surface is closed when each of its lines is used by exactly two faces.
+// Faces with a loose side do not count, so a box that stands on an open
+// sheet still points outward, and the sheet stays as it is.
 export function orientClosedSurfaces(shape, faceIds) {
   const seen = new Set();
   for (const faceId of faceIds) {
     if (seen.has(faceId) || !shape.hasFace(faceId)) continue;
     const surface = surfaceOf(shape, faceId);
     surface.forEach((id) => seen.add(id));
-    if (isClosed(shape, surface)) orientOutward(shape, surface);
+    const waiting = withoutLooseFaces(shape, surface);
+    while (waiting.size) {
+      const [first] = waiting;
+      const part = surfaceOf(shape, first, waiting);
+      part.forEach((id) => waiting.delete(id));
+      if (isClosed(shape, part)) orientOutward(shape, part);
+    }
   }
 }
 
-// The faces joined to this one through shared lines, in id order.
-function surfaceOf(shape, faceId) {
+// The faces left, as a set, after each face with a line that no other face
+// left uses goes, again and again. Cut's closedPart in cut/plan.js does the
+// same for a whole piece.
+function withoutLooseFaces(shape, faceIds) {
+  const kept = new Set(faceIds);
+  let removedOne = true;
+  while (removedOne) {
+    removedOne = false;
+    const uses = faceUses([...kept].map((faceId) => shape.face(faceId)));
+    for (const faceId of kept) {
+      if (!edgeIdsOf(shape.face(faceId)).some((edgeId) => uses.get(edgeId) < SOLID_FACE_COUNT)) continue;
+      kept.delete(faceId);
+      removedOne = true;
+    }
+  }
+  return kept;
+}
+
+// The faces joined to this one through shared lines, in id order. With
+// `among`, only faces in that set count.
+function surfaceOf(shape, faceId, among = null) {
   const found = new Set([faceId]);
   const waiting = [faceId];
   while (waiting.length) {
     for (const edgeId of edgeIdsOf(shape.face(waiting.pop()))) {
       for (const neighbor of shape.facesUsingEdge(edgeId)) {
-        if (!found.has(neighbor)) {
+        if (!found.has(neighbor) && (!among || among.has(neighbor))) {
           found.add(neighbor);
           waiting.push(neighbor);
         }
@@ -395,6 +580,7 @@ function isClosed(shape, surface) {
 // surface pointing inward, every choice flips. A surface that cannot agree
 // (like a Möbius strip) is left as it is.
 function orientOutward(shape, surface) {
+  const inSurface = new Set(surface);
   const flips = new Map([[surface[0], false]]);
   const waiting = [surface[0]];
   while (waiting.length) {
@@ -402,7 +588,7 @@ function orientOutward(shape, surface) {
     const sign = flips.get(faceId) ? -1 : 1;
     for (const entry of shape.face(faceId).loops.flat()) {
       for (const neighbor of shape.facesUsingEdge(Math.abs(entry))) {
-        if (neighbor === faceId) continue;
+        if (neighbor === faceId || !inSurface.has(neighbor)) continue;
         const neighborUses = shape.face(neighbor).loops.flat().includes(entry) ? 1 : -1;
         const neighborFlip = neighborUses === sign;
         if (!flips.has(neighbor)) {
@@ -469,7 +655,8 @@ export function isSimpleLoop(shape, loop) {
   return !hasCurvedLine(shape, loop) || !crossesItself(shape, loop);
 }
 
-function holdsArea(shape, loop) {
+// Whether a loop has enough entries to hold an area.
+export function holdsArea(shape, loop) {
   return loop.length >= (hasCurvedLine(shape, loop) ? MIN_CURVED_LOOP_LENGTH : MIN_LOOP_LENGTH);
 }
 
@@ -503,6 +690,10 @@ function planeThrough(path) {
 function faceFrame(shape, face) {
   const plane = facePlane(shape, face.id);
   return plane && planeFrame(plane.normal, plane.origin);
+}
+
+function flatEntry(shape, entry, frame) {
+  return entryPath(shape, entry).map((point) => toFlat(point, frame));
 }
 
 function flatPath(shape, loop, frame) {

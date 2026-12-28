@@ -5,10 +5,12 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '../../src/app/document.js';
 import { POINT_DECIMALS, ON_SURFACE_TOLERANCE, roundToDecimals } from '../../src/core/tolerances.js';
-import { cutEdit } from '../../src/cut/apply.js';
+import { SOLID_OK, cutEdit, pieceSolid } from '../../src/cut/apply.js';
 import { planCut } from '../../src/cut/plan.js';
+import { drawLine } from '../../src/doc/edits.js';
 import { facePlane } from '../../src/doc/faceFinding.js';
 import { loopPath } from '../../src/doc/linePath.js';
+import { shapeOpenings } from '../../src/doc/openings.js';
 import { enclosedVolume, isClosedSurface, readShapeFile, sharedLineSigns } from '../doc/shapeChecks.js';
 import { STROKE_SEGMENTS, boxDocument, cutPlansFor, cutWith, loadManifold, spotOnLine, turned } from './cutHelpers.js';
 
@@ -258,6 +260,37 @@ describe('what new lines and faces carry', () => {
     expect(worstFlatness(shape)).toBeLessThan(ON_SURFACE_TOLERANCE);
     expectSoundShape(shape);
   });
+});
+
+describe('cuts on a face with a loop in it', () => {
+  // Both loops are the same square on the top of the unit box.
+  const CLOSED_SQUARE = { type: 'path', n: [0, 0, 1], u: [1, 0, 0], points: [[0.5, 0], [0.5, 0.5], [0, 0.5]] };
+  const CLOSED_SEGMENTS = 4;
+  const LOOPS = {
+    'one closed line': [{ start: { position: [0.25, 0.25, 1] }, end: { position: [0.25, 0.25, 1] }, curve: CLOSED_SQUARE, segments: CLOSED_SEGMENTS }],
+    'four lines': FIRST_TUNNEL.map(({ a, b }) => ({ start: { position: a }, end: { position: b } })),
+  };
+  for (const [name, lines] of Object.entries(LOOPS)) {
+    it(`cuts a box in half through a loop of ${name}`, async () => {
+      const document = boxDocument();
+      const objectId = document.scene.objects()[0].id;
+      document.edit('Loop', (scene) => lines.forEach((line) => drawLine(scene, { objectId, ...line })));
+      const drawn = shapeOf(document);
+      expect(drawn.faces().filter((face) => face.loops.length === 2)).toHaveLength(1);
+      expect(drawn.faces()).toHaveLength(7);
+      expect(shapeOpenings(drawn).openings).toBe(0);
+      expect(isClosedSurface(drawn)).toBe(true);
+      const solid = pieceSolid(await loadManifold(), drawn, drawn.faces().map((face) => face.id));
+      expect(solid.status()).toBe(SOLID_OK);
+      expect(solid.volume()).toBeCloseTo(1, VOLUME_DIGITS);
+      solid.delete();
+      const found = await cutWith(document, cutPlansFor(document), [{ a: [0.5, -0.5, 1], b: [0.5, 1.5, 1] }]);
+      expect(found.plans).toHaveLength(1);
+      expect(document.status.error).toBeNull();
+      expect(found.plans[0].removedVolume).toBeCloseTo(0.5, VOLUME_DIGITS);
+      expectSoundShape(shapeOf(document));
+    });
+  }
 });
 
 describe('cuts that do not happen', () => {

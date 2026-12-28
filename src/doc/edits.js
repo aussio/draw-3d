@@ -7,14 +7,18 @@ import { closestOnSegment, distance } from '../core/planar.js';
 import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
 import { POINT_JOIN_DISTANCE, roundPosition } from '../core/tolerances.js';
 import {
+  closeHolesAlong,
   facePlane,
   facesForNewEdge,
   fillFacesAround,
+  fillsHole,
+  holdsArea,
   isOnPlane,
   isSimpleLoop,
   loopKey,
   orientClosedSurfaces,
   reversedLoop,
+  withoutBackAndForth,
 } from './faceFinding.js';
 import { closedInByDrawing, closedInByJoin, openLines, removeInsideFaces } from './insideFaces.js';
 import { loopPath } from './linePath.js';
@@ -42,6 +46,7 @@ const LOWEST_COUNT = 1;
 // its id and faces. A line whose two ends are one point is closed, which
 // only a closed path can be, such as a drawn circle. A closed line never
 // replaces another; a flat one that does not cross itself becomes a face.
+// A loop inside a face becomes a hole in it with a new face in the hole.
 // Returns { objectId, edgeId }, or null for a line with no length or a
 // closed line that is not a good closed path, which changes nothing.
 export function drawLine(scene, args) {
@@ -68,7 +73,7 @@ export function drawLine(scene, args) {
   const edgeId = target.shape.addEdge({ a, b, curve: drawnCurve, segments, smooth });
   const openBefore = openLines(target.shape);
   const madeFaceIds = facesForNewEdge(target.shape, edgeId, { detail });
-  removeFacesClosedInByDrawing(target.shape, madeFaceIds, openBefore);
+  if (madeFaceIds.length) removeFacesClosedInByDrawing(target.shape, madeFaceIds, openBefore);
   return { objectId: target.objectId, edgeId };
 }
 
@@ -95,10 +100,16 @@ function isGoodClosedCurve(curve, position) {
 }
 
 // After drawing makes faces, faces that the new faces close inside a solid
-// go, in the same edit (see insideFaces.js).
+// go, in the same edit (see insideFaces.js). A new face that fills a hole goes
+// too when the edit also built walls on the hole's lines: a box drawn on a
+// face of a solid is part of that solid, with nothing between them.
 function removeFacesClosedInByDrawing(shape, madeFaceIds, openBefore) {
-  if (!madeFaceIds.length) return;
-  removeInsideFaces(shape, { madeFaceIds, closedIn: closedInByDrawing(shape, openBefore) });
+  const filling = new Set(madeFaceIds.filter((faceId) => fillsHole(shape, faceId)));
+  const closedIn = closedInByDrawing(shape, openBefore);
+  removeInsideFaces(shape, {
+    madeFaceIds: madeFaceIds.filter((faceId) => !filling.has(faceId)),
+    closedIn: (faceId) => filling.has(faceId) || closedIn(faceId),
+  });
 }
 
 // A new object for the first line: its shape takes an id first, then the object.
@@ -114,8 +125,10 @@ function newObject(scene) {
 // Erases faces, lines and points. A face goes alone, and its lines stay.
 // Faces go first, so a line erased with them goes on to the faces left. A
 // line between two faces on one plane joins the faces into one; any other
-// face that uses an erased line goes with it. Erasing a point erases its
-// lines and their faces with no join. Points that an erase leaves with no
+// face that uses an erased line goes with it. A face never goes with a line
+// or a point of its hole: the hole closes, and the face is whole there again
+// (see closeHolesAlong). Erasing any other point erases its lines and their
+// faces with no join. Points that an erase leaves with no
 // lines go too. An object left empty is removed, with its shape if no other
 // object uses it. Erasing never splits an object; see `separate`.
 export function erase(scene, { objectId, pointIds = [], edgeIds = [], faceIds = [] }) {
@@ -140,6 +153,7 @@ export function erase(scene, { objectId, pointIds = [], edgeIds = [], faceIds = 
 // Removes one line. `leftAlone` collects its end points, which may now have no lines.
 function eraseEdge(shape, edgeId, leftAlone) {
   const edge = shape.edge(edgeId);
+  closeHolesAlong(shape, edgeId);
   const faceIds = shape.facesUsingEdge(edgeId);
   const merged = faceIds.length === 2 ? mergedLoops(shape, edgeId, faceIds) : null;
   if (merged) {
@@ -157,6 +171,7 @@ function eraseEdge(shape, edgeId, leftAlone) {
 function erasePoint(shape, pointId, leftAlone) {
   for (const edgeId of shape.edgesAt(pointId)) {
     const edge = shape.edge(edgeId);
+    closeHolesAlong(shape, edgeId);
     shape.facesUsingEdge(edgeId).forEach((faceId) => shape.removeFace(faceId));
     shape.removeEdge(edgeId);
     leftAlone.add(otherEnd(edge, pointId));
@@ -226,7 +241,7 @@ export function joinPoints(scene, { objectId, from, into, detail = FACE_DEFAULTS
     .faces()
     .filter((face) => face.id >= firstNewId)
     .map((face) => face.id);
-  removeInsideFaces(shape, { madeFaceIds, closedIn: closedInByDrawing(shape, openNow) });
+  removeFacesClosedInByDrawing(shape, madeFaceIds, openNow);
 }
 
 // Returns what replaced each removed id: `from` maps to `into`, a doubled
@@ -271,8 +286,9 @@ function moveEnd(shape, edgeId, from, into) {
   straightenIfBroken(shape, edgeId);
 }
 
-// Rewrites a face's loops after a join, or removes the face when a loop no
-// longer bounds an area. Returns whether the face stays.
+// Rewrites a face's loops after a join. A hole that no longer bounds an area
+// goes, and so does the face when its outline no longer does, or when a loop
+// touches itself. Returns whether the face stays.
 function rewireFace(shape, faceId, { from, into, replaced, doubled }) {
   const atInto = (pointId) => (pointId === from ? into : pointId);
   const rewire = (entry) => {
@@ -283,7 +299,10 @@ function rewireFace(shape, faceId, { from, into, replaced, doubled }) {
     const start = atInto(shape.entryEnds(entry).start);
     return [shape.edge(twin).a === start ? twin : -twin];
   };
-  const loops = shape.face(faceId).loops.map((loop) => loop.flatMap(rewire));
+  const loops = shape
+    .face(faceId)
+    .loops.map((loop) => loop.flatMap(rewire))
+    .filter((loop, index) => index === 0 || holdsArea(shape, withoutBackAndForth(loop)));
   if (!loops.every((loop) => isSimpleLoop(shape, loop) && connects(shape, loop))) {
     shape.removeFace(faceId);
     replaced.set(faceId, null);
@@ -396,7 +415,8 @@ export function boxFromThreeLines(scene, { objectId, pointId, detail = FACE_DEFA
   // Faces wait until every line exists, so each face finds all four sides.
   const openBefore = openLines(shape);
   const madeFaceIds = added.flatMap((edgeId) => facesForNewEdge(shape, edgeId, { detail }));
-  removeFacesClosedInByDrawing(shape, madeFaceIds.filter((faceId) => shape.hasFace(faceId)), openBefore);
+  const leftFaceIds = madeFaceIds.filter((faceId) => shape.hasFace(faceId));
+  if (leftFaceIds.length) removeFacesClosedInByDrawing(shape, leftFaceIds, openBefore);
   return true;
 }
 
