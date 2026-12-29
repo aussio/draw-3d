@@ -183,7 +183,7 @@ describe('cuts that do not meet', () => {
     expect(plans.map((plan) => plan.cutLineIndexes)).toEqual([[0], [1]]);
     document.edit('Cut', cutEdit(plans[first]));
     expect(document.cuts()).toHaveLength(1);
-    const rest = cutPlans.current();
+    const rest = await cutPlans.find();
     expect(rest.plans).toHaveLength(1);
     expect(rest.plans[0].removedVolume).toBeCloseTo(circleArea(small), SAVED_HOLE_DIGITS);
     document.edit('Cut', cutEdit(rest.plans[0]));

@@ -36,4 +36,4 @@ Add one row to `STEPS` in `check.js`: `{ name, run(check) }`. `run` throws on a 
 
 ## window.lineCube
 
-`src/debug.js` builds it. It holds `doc`, `session`, `fileActions`, `objectActions`, `libraryPanel`, `viewport`, `picking`, `snapping`, `cutPlans` and `ready`, a promise that settles after `?scene=` loads. It also has `tool()`, `counts()`, `sceneText()`, `openText(text, name)`, `run(commandName)`, `drag(screenPoints, keys)` and `toScreen(worldPoint)`.
+`src/debug.js` builds it. It holds `doc`, `session`, `fileActions`, `objectActions`, `libraryPanel`, `viewport`, `picking`, `snapping`, `cutPlans`, `backgroundEdits` and `ready`, a promise that settles after `?scene=` loads. It also has `tool()`, `counts()`, `sceneText()`, `openText(text, name)`, `run(commandName)`, `drag(screenPoints, keys)` and `toScreen(worldPoint)`.

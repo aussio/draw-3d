@@ -1,15 +1,19 @@
 // Helpers for the cut/ tests: the Manifold library as Node loads it, boxes
 // built through the document, a cut done the way the Cut tool does it, and
 // checks on the shape that is left.
-import Module from 'manifold-3d';
 import { Quaternion, Vector3 } from 'three';
 import { expect } from 'vitest';
+import { createBackgroundEdits } from '../../src/app/backgroundEdits.js';
 import { createDocument } from '../../src/app/document.js';
 import { CLOSED_LINE_SEGMENTS, curves } from '../../src/core/curves.js';
 import { cutEdit } from '../../src/cut/apply.js';
+import { applyingJobs, findingJobs } from '../../src/cut/cutJobs.js';
 import { createCutPlans } from '../../src/cut/cutPlans.js';
 import { pieceSolid } from '../../src/modeling/solid.js';
 import { isClosedSurface, sharedLineSigns } from '../doc/shapeChecks.js';
+import { loadManifold } from './loadManifold.js';
+
+export { loadManifold };
 
 // The segment count for new lines that copy a stroke cut line, and for the
 // wobbly lines of a test box.
@@ -32,11 +36,22 @@ const STROKE_POINTS = [
   [0.7, 1],
 ];
 
-// Manifold, loaded the way plain Node loads it, with no file locator.
-export async function loadManifold() {
-  const wasm = await Module();
-  wasm.setup();
-  return wasm;
+// Runs jobs with no worker, on copies, as a worker gets and gives them. Its
+// jobs are the ones a worker runs, so a test with it checks the real code.
+export function directJobs(handlers) {
+  return {
+    run: (name, input) => ({
+      result: Promise.resolve(structuredClone(input))
+        .then(handlers[name])
+        .then((value) => ({ value: structuredClone(value) }))
+        .catch((error) => ({ stopped: 'failed', error })),
+      cancel: () => {},
+    }),
+  };
+}
+
+export function directEdits(document) {
+  return createBackgroundEdits({ document, jobs: directJobs(applyingJobs) });
 }
 
 // A document with one object holding a box from `min` to `max`. With
@@ -111,7 +126,7 @@ export async function cutWith(document, cutPlans, cutLines, { cleanUp = false } 
 }
 
 export function cutPlansFor(document, strokeSegments = () => STROKE_SEGMENTS) {
-  return createCutPlans({ doc: document, loadManifold, strokeSegments });
+  return createCutPlans({ doc: document, jobs: directJobs(findingJobs(loadManifold)), strokeSegments });
 }
 
 export function shapeOf(document) {

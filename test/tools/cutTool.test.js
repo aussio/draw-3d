@@ -3,7 +3,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '../../src/app/document.js';
 import { createSession } from '../../src/app/session.js';
-import { createCutPlans } from '../../src/cut/cutPlans.js';
 import { cutLinePoints } from '../../src/cut/plan.js';
 import { toolEvent } from '../../src/input/pointer.js';
 import { createPrefs } from '../../src/storage/prefs.js';
@@ -13,7 +12,7 @@ import { createMeshCache } from '../../src/mesh/meshCache.js';
 import { createPicking } from '../../src/query/picking.js';
 import { createSnapping } from '../../src/query/snapping.js';
 import { memoryStorage } from '../app/fakes.js';
-import { loadManifold } from '../cut/cutHelpers.js';
+import { cutPlansFor, directEdits } from '../cut/cutHelpers.js';
 import { readShapeFile } from '../doc/shapeChecks.js';
 import { queryParts, viewportLookingAt } from '../query/viewHelpers.js';
 import { errorText } from '../../src/core/statusText.js';
@@ -67,9 +66,10 @@ function cutSetup(settingChanges = {}) {
   const parts = queryParts('box.json', CAMERA, TARGET);
   const session = createSession({ prefs: createPrefs({ openStorage: () => memoryStorage() }), document: parts.doc });
   for (const [name, value] of Object.entries({ handWobble: 0, gridSize: 0.25, ...settingChanges })) session.setSetting(name, value);
-  const cutPlans = createCutPlans({ doc: parts.doc, loadManifold, strokeSegments: () => session.settings.strokeSegments });
-  const tool = createCutTool({ document: parts.doc, session, viewport: parts.viewport, picking: parts.picking, snapping: parts.snapping, cutPlans });
-  return { ...parts, session, cutPlans, tool };
+  const cutPlans = cutPlansFor(parts.doc, () => session.settings.strokeSegments);
+  const backgroundEdits = directEdits(parts.doc);
+  const tool = createCutTool({ document: parts.doc, session, viewport: parts.viewport, picking: parts.picking, snapping: parts.snapping, cutPlans, backgroundEdits });
+  return { ...parts, session, cutPlans, backgroundEdits, tool };
 }
 
 function event(setup, screen, pressed, keys = {}) {
@@ -171,6 +171,7 @@ describe('cut tool: cutting', () => {
     drawSquare(setup);
     await setup.cutPlans.find();
     tap(setup, SQUARE_MIDDLE);
+    await setup.backgroundEdits.settled();
     expect(counts(setup)).toEqual(TUNNEL_COUNTS);
     expect(setup.doc.status.message).toBe('Cut it out. Undo puts it back.');
     setup.doc.undo();
@@ -187,6 +188,7 @@ describe('cut tool: cutting', () => {
         half.lines.forEach(([from, to]) => drag(setup, from, to));
         await setup.cutPlans.find();
         tap(setup, half.middle);
+        await setup.backgroundEdits.settled();
       }
       expect(counts(setup), `cleanUpAfterCut ${cleanUpAfterCut}`).toEqual(expected);
     }
@@ -334,10 +336,11 @@ async function bugFileSetup(fileName) {
   const snapping = createSnapping({ picking, viewport });
   const session = createSession({ prefs: createPrefs({ openStorage: () => memoryStorage() }), document: doc });
   for (const [name, value] of Object.entries(view.settings)) session.setSetting(name, value);
-  const cutPlans = createCutPlans({ doc, loadManifold, strokeSegments: () => session.settings.strokeSegments });
-  const tool = createCutTool({ document: doc, session, viewport, picking, snapping, cutPlans });
+  const cutPlans = cutPlansFor(doc, () => session.settings.strokeSegments);
+  const backgroundEdits = directEdits(doc);
+  const tool = createCutTool({ document: doc, session, viewport, picking, snapping, cutPlans, backgroundEdits });
   await cutPlans.find();
-  return { doc, viewport, picking, session, cutPlans, tool };
+  return { doc, viewport, picking, session, cutPlans, backgroundEdits, tool };
 }
 
 describe('cut tool: the tap on a bent face', () => {
@@ -359,6 +362,7 @@ describe('cut tool: the tap on a bent face', () => {
     setup.session.setSelection([{ objectId: CUT_DID_NOT_WORK_OBJECT, kind: 'face', id: CUT_DID_NOT_WORK_FRONT_FACE }]);
     for (const spot of INSIDE_THE_U) expect(hover(setup, spot).highlight).toHaveLength(1);
     tap(setup, INSIDE_THE_U[0]);
+    await setup.backgroundEdits.settled();
     expect(setup.doc.status.message).toBe('Cut it out. Undo puts it back.');
     expect(setup.doc.cuts()).toEqual([]);
   });

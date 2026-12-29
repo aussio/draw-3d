@@ -9,6 +9,8 @@ Imports from: `modeling/`, `format/`, `doc/` and `core/`. The layer rules also a
 | `document.js` | The scene and the cut lines, with undo, shape versions and the `changed` notice. |
 | `session.js` | Live settings, the camera, the selection, the open object, the chosen face, the loose line and the library save frame. Undo leaves them alone. |
 | `fileActions.js` | Save, Open, adding a dropped file, and saving or adding a library tile. |
+| `workerJobs.js` | Runs one job at a time in a worker, with cancel and a time limit of 20 seconds. |
+| `backgroundEdits.js` | A slow edit that a worker makes while the page keeps drawing. |
 | `objectActions.js` | Done, Join, Separate, Clean up, Delete and "Make new object". `targets()` says what is selected and which of these actions can run now. |
 
 ## The document
@@ -22,7 +24,18 @@ Imports from: `modeling/`, `format/`, `doc/` and `core/`. The layer rules also a
 - `doc.undo()` and `doc.redo()` cancel any open drag first. `doc.replace(label, { model, cuts })` replaces everything as one undo step, for Open.
 - `doc.shapeVersion(shapeId)` rises each time that shape changes, also during a drag, after undo and after Open. It starts at 0 and is never saved. A cache keeps a result while the version stays the same.
 - `doc.onChanged(listener)` calls the listener with no arguments after every change, once per `edit`. It returns a function that stops the calls.
+- `doc.hold(reason)` stops every change until you call the function that it returns. An edit, a drag, Open, undo and redo then do nothing, and each one puts the reason in `doc.status` as an error.
 - `doc.scene` is for reading. Change it only through `edit` or `update`.
+
+## Slow work in a worker
+
+A worker is a second thread of the browser. The page keeps drawing while a worker computes. Only plain data goes in and out, as copies.
+
+`createWorkerJobs({ startWorker, timeLimit })` runs one job at a time. `run(name, input)` returns `{ result, cancel }`. `result` never rejects: it resolves to `{ value }`, or to `{ stopped, error }`, where `stopped` is `cancelled`, `timeLimit` or `failed`. A busy worker cannot listen, so cancel and the time limit end the worker and start a new one. After a crash, the next job starts a new worker. The worker's own file calls `serveJobs(globalThis, handlers)`.
+
+`createBackgroundEdits({ document, jobs, onRunning })` makes one edit in a worker. `run({ label, jobName, input, texts })` holds the document, gives the job `input` and the document's `data`, and puts the changed data in as one undo step. If the job stops for any reason, nothing changes and the status shows the text for that reason. `cancel()` stops the edit, and `busyText` is its status text while it runs.
+
+`src/main.js` makes two workers. `src/findWorker.js` finds cut plans. `src/editWorker.js` makes edits, so an edit never waits for a search.
 
 ## The session
 
@@ -50,4 +63,5 @@ The open object is the one object that new lines go into, or null. The chosen fa
 
 - **A piece of state.** Ask the two questions in "Three kinds of state". If Undo brings it back, it belongs in the document's plain data. If not, add it to the session with a getter and a setter that sends `changed`, and drop missing ids in `followDocument` if it names items.
 - **A kind of selection tag.** Add one row to `TAG_KINDS` in `session.js` that tells whether the item still exists.
+- **A slow edit.** Write it as a function on plain document data, add it to the handlers in `src/editWorker.js`, and start it with `backgroundEdits.run`.
 - **A file action.** Add one function to `fileActions.js` that reads or writes through `format/` and changes the document through `edit` or `replace`. Return the status message.

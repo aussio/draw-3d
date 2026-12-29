@@ -154,6 +154,7 @@ async function cutThroughFace(check) {
     if (!plans.length) throw new Error(`the cut lines give no cut plan: ${problem}`);
     const middle = lineCube.toScreen(CUT_SQUARE_MIDDLE);
     lineCube.drag([middle, middle]);
+    await lineCube.backgroundEdits.settled();
   } finally {
     lineCube.run('drawTool');
   }

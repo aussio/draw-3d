@@ -26,6 +26,8 @@ export function createDocument({ model, cuts = [] } = {}) {
   // The edit between `begin` and `commit` or `cancel`: { label, before, failed }.
   let openEdit = null;
   let status = NO_STATUS;
+  // Why the document takes no change now, or null.
+  let heldBecause = null;
   // While above 0, changed notices wait, so one `edit` sends one notice.
   let noticeHolds = 0;
   let noticeWaiting = false;
@@ -93,13 +95,33 @@ export function createDocument({ model, cuts = [] } = {}) {
     status = Object.freeze({ message, error });
   }
 
+  // --- holding the document still ----------------------------------------------
+
+  // Until the returned function runs, the document takes no change: an edit
+  // or a drag does nothing, and neither do undo and redo. Each one puts
+  // `reason` in the status as an error. An open action is dropped first.
+  function hold(reason) {
+    if (heldBecause !== null) throw new Error('the document is already held');
+    cancel();
+    heldBecause = reason;
+    return () => {
+      heldBecause = null;
+    };
+  }
+
+  function refuseChange() {
+    setStatus(heldBecause, new Error(heldBecause));
+    notify();
+  }
+
   // --- one tool action --------------------------------------------------------
 
   // Starts one tool action. Its label becomes the undo step's name and the
   // status message.
   function begin(label) {
     if (openEdit) throw new Error(`"${openEdit.label}" is still open, so "${label}" cannot begin`);
-    openEdit = { label, before: toData(), failed: false };
+    openEdit = { label, before: toData(), failed: heldBecause !== null };
+    if (openEdit.failed) refuseChange();
   }
 
   // Runs `fn(scene, cuts)` on the current state, so repeated updates add up.
@@ -189,6 +211,10 @@ export function createDocument({ model, cuts = [] } = {}) {
   // come back later as a step.
   function undo() {
     cancel();
+    if (heldBecause !== null) {
+      refuseChange();
+      return false;
+    }
     const step = undoSteps.pop();
     if (!step) return false;
     redoSteps.push(step);
@@ -202,6 +228,10 @@ export function createDocument({ model, cuts = [] } = {}) {
 
   function redo() {
     cancel();
+    if (heldBecause !== null) {
+      refuseChange();
+      return false;
+    }
     const step = redoSteps.pop();
     if (!step) return false;
     undoSteps.push(step);
@@ -229,6 +259,7 @@ export function createDocument({ model, cuts = [] } = {}) {
       return redoSteps.length > 0;
     },
     onChanged,
+    hold,
     begin,
     update,
     commit,

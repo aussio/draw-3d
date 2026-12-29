@@ -53,7 +53,7 @@ If a new piece of state appears, ask the two questions and put it with that owne
 A layer never imports from a layer above it. Layers on the same row do not import each other. A test reads every import and fails on a wrong one.
 
 ```
-main.js, debug.js
+main.js, debug.js, findWorker.js, editWorker.js
    ↓
 ui/   view/   input/
    ↓
@@ -80,7 +80,7 @@ If a lower layer needs something that a higher layer owns, `main.js` passes it i
 
 - The viewport, which `view/stage.js` fills in for picking, snapping and the tools.
 - The camera helper, with `setPreset`, `setOrbitEnabled` and `takePicture(square)` (a picture of the square on screen that the user lined up), for the menu buttons, input and the library.
-- The Manifold loader, for `cut/` and `modeling/`, so tests in Node can load it.
+- The runner of worker jobs, for `cut/`, so tests can run the jobs with no worker. `findWorker.js` passes in the Manifold loader in the same way.
 
 ### core/: pure math and plain data
 
@@ -131,7 +131,8 @@ Every cut line cuts as the user drew it, pushed straight through a closed piece.
 - `plan.js` finds the cuts that the cut lines make on one piece. `surfaces.js` finds the flat surfaces that the lines lie on, and `areas.js` chooses which of the areas that they close off go.
 - `wallCut.js` cuts one wall of an open or flat shape. It draws the cut lines on the wall and picks the faces that go.
 - `apply.js` gives the edit that puts the result into the shape and removes the cut lines that it used.
-- `cutPlans.js` keeps the plans and the removed-piece triangles for each piece. It reuses them while the cut lines near the piece, the "Line pieces" setting and the version of the shape stay the same. The Cut tool, picking, the preview drawing and the status line all read the same plans. The first answer waits for Manifold to load.
+- `cutPlans.js` keeps the plans and the removed-piece triangles for each piece. It reuses them while the cut lines near the piece, the "Line pieces" setting and the version of the shape stay the same. The Cut tool, picking, the preview drawing and the status line all read the same plans. The search runs in a worker, so an answer comes later, and an answer for older cut lines or an older shape is dropped.
+- `cutJobs.js` gives finding and applying a cut as jobs on plain data, for a worker.
 
 ### app/: the document and the session
 
@@ -149,6 +150,8 @@ Every cut line cuts as the user drew it, pushed straight through a closed piece.
 - The selection holds `{ objectId, kind, id }` tags, the same tag shape that picking returns. Select fills it with whole pieces outside the open object and with single items inside it. Shift-tap adds to it and takes out of it. Join reads the objects it holds, and Move moves its points in the open object.
 - The chosen face is `{ objectId, faceId }` when the selection is exactly one face of the open object, and null otherwise. The session works it out from the selection, so it has no state of its own.
 - `fileActions.js`. Save writes `doc.toData()` plus the session's camera and settings as `view`. A library tile writes `scene.extract([objectId])` with no `view`. Open replaces the document. Dropping a file and adding a tile both run the insert scene data edit. The library save frame sets the session's save frame to the tile's object ids. The scene view then hides everything else, and nothing replaces the document.
+- `workerJobs.js`. Runs a job in a worker, with cancel and a time limit. It does not know what the job does.
+- `backgroundEdits.js`. A slow edit in a worker. It holds the document until the result is in, so no other change can come between. A stopped edit changes nothing. Cut uses it.
 - `objectActions.js`. Done closes the open object. Join, Separate, Clean up and "Make new object" are one undo step each, and they move the selection to the new ids through the maps that the edits return. Clean up works on the open object and welds points closer than the Clean up distance setting, 1 mm at first. `cleanUpPreview()` and `cleanUpPreviewText()` give what Clean up would change and its status text, and keep the last preview until the shape or the distance changes.
 
 ### query/, tools/, input/, view/, ui/: what the user touches
@@ -195,6 +198,7 @@ A tool is a plain object made by `createXTool(context)`. The context holds the d
 | A curve type | One entry in `core/curves.js`. |
 | An edit | One function in `modeling/edits.js`. A tool calls it through `doc.edit` or `doc.update`. A large edit, such as clean up, gets a file of its own in `modeling/`. |
 | Code that makes, changes or measures a shape | A function in `modeling/`, with plain named inputs, also when only one tool needs it now. |
+| An edit that takes long enough to freeze the page | A handler in `editWorker.js`, started with `backgroundEdits.run`. |
 | A rule about what one tool takes or keeps | That tool's own code: its file in `tools/`, or `cut/` for Cut. |
 | A command or key | One row in `ui/commands.js`, with its action attached in `main.js`. |
 | A color | One CSS variable, read in `view/palette.js`. |
