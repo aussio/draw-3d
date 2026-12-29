@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { CLOSED_LINE_SEGMENTS } from '../../src/core/curves.js';
 import { cutEdit } from '../../src/cut/apply.js';
 import { drawLine } from '../../src/modeling/edits.js';
-import { boxDocument, circleArea, circleLine, counts, cutPlansFor, cutWith, expectSoundShape, shapeOf, solidVolume, turned } from './cutHelpers.js';
+import { boxDocument, circleArea, circleLine, counts, cutPlansFor, cutWith, expectSoundShape, shapeOf, solidVolume, STROKE_SEGMENTS, turned } from './cutHelpers.js';
 
 const VOLUME_DIGITS = 6;
 // A saved line keeps its bends to 4 decimals and is cut into even pieces, so
@@ -388,4 +388,77 @@ describe('cuts that meet the walls of drawn cuts', () => {
       });
     }
   }
+});
+
+// How many pieces the lines have that an earlier cut drew and a later cut
+// makes shorter.
+describe('a drawn line that a later cut makes shorter', () => {
+  const HOLE_SHARE = 0.25;
+  // Each of these goes across the hole and leaves less of it.
+  const SLICES = [0.6, 0.5, 0.4];
+  const SMALL_BOX = 0.1;
+  // How much of the volume three cuts can lose or add.
+  const WEAR_SHARE = 0.005;
+  const curvedLines = (document) => shapeOf(document).edges().filter((edge) => edge.curve.type === 'path');
+  const sides = (edge) => edge.curve.points.length + 1;
+
+  // A box with a round hole down through it, sliced three times. Returns the
+  // volume that the cuts say is left.
+  async function sliceHoledBox(document, size) {
+    const cutPlans = cutPlansFor(document);
+    const slices = SLICES.map((x) => [{ a: [x * size, 0, size], b: [x * size, size, size] }]);
+    let volume = size ** 3;
+    for (const cutLines of [[circleLine([size / 2, size / 2, size], HOLE_SHARE * size)], ...slices]) {
+      const { plans } = await cutWith(document, cutPlans, cutLines);
+      expect(document.status.error).toBeNull();
+      volume -= plans[0].removedVolume;
+    }
+    expectSoundShape(shapeOf(document));
+    return volume;
+  }
+
+  it('gets no more pieces than it has straight sides', async () => {
+    const document = boxDocument();
+    await sliceHoledBox(document, 1);
+    expect(curvedLines(document)).toHaveLength(4);
+    for (const edge of curvedLines(document)) expect(edge.segments).toBe(sides(edge));
+  });
+
+  it('stays round when it is small and gets cut again and again', async () => {
+    const document = boxDocument({ max: [SMALL_BOX, SMALL_BOX, SMALL_BOX] });
+    const volume = await sliceHoledBox(document, SMALL_BOX);
+    expect(curvedLines(document)).toHaveLength(4);
+    for (const edge of curvedLines(document)) expect(edge.segments).toBeGreaterThanOrEqual(sides(edge));
+    expect(Math.abs((await solidVolume(shapeOf(document))) / volume - 1)).toBeLessThan(WEAR_SHARE);
+  });
+
+  it('gets its share of the pieces when it has more bends than pieces', async () => {
+    const SAG = 0.05;
+    const points = Array.from({ length: STROKE_SEGMENTS - 1 }, (_, index) => (index + 1) / STROKE_SEGMENTS).map((t) => [t, SAG * 4 * t * (1 - t)]);
+    const document = boxDocument();
+    await cutWith(document, cutPlansFor(document), [{ ...bowedLine(1), curve: { type: 'path', n: [0, 0, 1], points } }]);
+    // One more point in the middle of each side, so the line runs the same way.
+    document.edit('More points', (scene) => {
+      const shape = scene.shapes()[0];
+      for (const { id, curve } of curvedLines(document)) {
+        const ends = [[0, 0], ...curve.points, [1, 0]];
+        const more = ends.slice(1).flatMap((end, index) => [end.map((value, axis) => (value + ends[index][axis]) / 2), end]);
+        shape.updateEdge(id, { curve: { ...curve, points: more.slice(0, -1) } });
+      }
+    });
+    expect(curvedLines(document).map((edge) => [sides(edge), edge.segments])).toEqual(Array(2).fill([2 * STROKE_SEGMENTS, STROKE_SEGMENTS]));
+    await cutWith(document, cutPlansFor(document), [{ a: [0, 0.5, 1], b: [1, 0.5, 1] }]);
+    expect(document.status.error).toBeNull();
+    expect(curvedLines(document).map((edge) => [sides(edge), edge.segments])).toEqual(Array(2).fill([STROKE_SEGMENTS, STROKE_SEGMENTS / 2]));
+  });
+
+  it('gets one piece when the part that stays is straight', async () => {
+    const document = boxDocument();
+    const bentNearItsStart = { ...bowedLine(1), curve: { type: 'path', n: [0, 0, 1], points: [[0.25, BOW]] } };
+    await cutWith(document, cutPlansFor(document), [bentNearItsStart]);
+    expect(curvedLines(document)).toHaveLength(2);
+    await cutWith(document, cutPlansFor(document), [{ a: [0, 0.4, 1], b: [1, 0.4, 1] }]);
+    expect(document.status.error).toBeNull();
+    expect(shapeOf(document).edges().map((edge) => [edge.curve.type, edge.segments])).toEqual(Array(12).fill(['line', 1]));
+  });
 });

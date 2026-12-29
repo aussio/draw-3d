@@ -2,7 +2,7 @@
 // part of an old line, a straight line, or a bent line through the points.
 import { Vector3 } from 'three';
 import { STRAIGHT_CURVE, STROKE_POINT_LIMIT, curvePoints, curves, isClosedPath } from '../core/curves.js';
-import { follows, isStraight, placeOnPath, stretch } from '../core/paths.js';
+import { follows, isStraight, pathLength, placeOnPath, stretch } from '../core/paths.js';
 import { byNumber, distance, mix, positiveModulo } from '../core/planar.js';
 import { SEGMENTS_LIMIT } from '../core/settings.js';
 import { pathFromWorldPoints } from '../core/strokeFit.js';
@@ -13,6 +13,9 @@ import { boxAround } from './measure.js';
 
 // A piece of a line shorter than this share of the line counts as no piece.
 const MIN_PIECE_SHARE = 1e-6;
+// Rounded points can make a part of a line this much of one straight piece
+// longer than it is. That adds no piece, so half of 32 pieces stays 16.
+const PIECE_COUNT_SLACK = 0.01;
 // Beside a face that bends a little, a line can stray from its own path by up
 // to this many times the bend.
 export const BEND_SLACK_FACTOR = 2;
@@ -143,9 +146,20 @@ function oldEdgePiece(shape, lines, positions, slack) {
     const a = shape.pointPosition(edge.a);
     const b = shape.pointPosition(edge.b);
     const curve = edge.a === edge.b ? closedCurvePiece(edge.curve, a, positions) : curvePiece(edge.curve, a, b, positions[0], positions[positions.length - 1]);
-    if (curve) return { fields: { curve, segments: segmentsThrough(curve, positions, edge.segments) ?? edge.segments, smooth: edge.smooth } };
+    if (curve) return { fields: { curve, segments: pieceSegments(curve, positions, { edge, path }), smooth: edge.smooth } };
   }
   return null;
+}
+
+// How many pieces a part of an old line gets. It starts at one piece for each
+// straight side between bends, but at no more than its share of the old line's
+// pieces, because a line drawn by hand has more bends than it shows. The count
+// goes up when the pieces miss a position. A start at 1 is too low: all the
+// bends of a small curve can be within the tolerance, so each cut flattens it.
+function pieceSegments(curve, positions, { edge, path }) {
+  const sides = (curve.points?.length ?? 0) + 1;
+  const share = Math.ceil((edge.segments * pathLength(positions)) / pathLength(path) - PIECE_COUNT_SLACK);
+  return segmentsThrough(curve, positions, Math.max(1, Math.min(sides, share))) ?? edge.segments;
 }
 
 // Whether the positions lie on a path, and the path runs along them. The
