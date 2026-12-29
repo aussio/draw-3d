@@ -18,7 +18,7 @@ const LAYOUT = Object.freeze({
   history: [{ group: 'history' }],
   camera: [{ group: 'view' }],
   file: [{ group: 'file' }],
-  show: [{ command: 'showFaces' }, { command: 'showPoints' }, { command: 'showOpenings' }, { command: 'showDrawingPlane' }],
+  show: [{ command: 'showFaces' }, { command: 'showLines' }, { command: 'showPoints' }, { command: 'showOpenings' }, { command: 'showDrawingPlane' }],
   settings: [{ list: 'smoothness' }, { slider: 'snapDistance' }, { command: 'cleanUpAfterCut' }],
   advanced: [{ slider: 'strokeTolerance' }, { slider: 'maximumStrokePoints' }, { slider: 'strokeSegments' }, { slider: 'patchDetail' }],
   // The rows for the tool in use. What several tools share comes first, so
