@@ -27,8 +27,10 @@ export function createShape(data) {
   const facesAtEdge = new Map();
   const id = data.id;
   const name = data.name ?? '';
-  const extras = structuredClone(data.extras ?? {});
+  const extras = deepFreeze(structuredClone(data.extras ?? {}));
   let nextId = FIRST_ID;
+  // What `toData` gave last, or null once an item has changed.
+  let knownData = null;
 
   // --- reading items --------------------------------------------------------
 
@@ -52,7 +54,13 @@ export function createShape(data) {
   function store(kind, item) {
     items.set(item.id, { kind, item: deepFreeze(structuredClone(item)) });
     nextId = Math.max(nextId, item.id + 1);
+    knownData = null;
     return item.id;
+  }
+
+  function drop(itemId) {
+    items.delete(itemId);
+    knownData = null;
   }
 
   function claimId(itemId) {
@@ -216,7 +224,7 @@ export function createShape(data) {
     itemOf(pointId, POINT);
     if (edgesAtPoint.get(pointId).size) throw new Error(`shape ${id}: point ${pointId} still has lines`);
     edgesAtPoint.delete(pointId);
-    items.delete(pointId);
+    drop(pointId);
   }
 
   function removeEdge(edgeId) {
@@ -224,19 +232,25 @@ export function createShape(data) {
     if (facesAtEdge.get(edgeId).size) throw new Error(`shape ${id}: line ${edgeId} is still used by faces`);
     unlinkEdge(edge);
     facesAtEdge.delete(edgeId);
-    items.delete(edgeId);
+    drop(edgeId);
   }
 
   function removeFace(faceId) {
     unlinkFace(itemOf(faceId, FACE));
-    items.delete(faceId);
+    drop(faceId);
   }
 
   // --- plain data -----------------------------------------------------------
 
+  // Frozen, and the same object until the shape changes. The document compares
+  // every shape on each move of a drag, so a shape that did not change must
+  // cost nothing there, however large it is.
   function toData() {
-    return structuredClone({ id, name, nextId, points: itemsOf(POINT), edges: itemsOf(EDGE), faces: itemsOf(FACE), extras });
+    knownData ??= Object.freeze({ id, name, nextId, points: frozenItems(POINT), edges: frozenItems(EDGE), faces: frozenItems(FACE), extras });
+    return knownData;
   }
+
+  const frozenItems = (kind) => Object.freeze(itemsOf(kind));
 
   // Items load in id order, so every list keeps that order as ids grow.
   function load() {

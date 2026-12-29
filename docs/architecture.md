@@ -299,5 +299,5 @@ Textures, glTF export and animation come after this plan. The format, the curve 
 - Nobody knows yet whether Manifold and Three.js run under Vitest in Node. Step 9 tests this first, before the Cut code. If they do not, the cut tests run in the browser.
 - Nobody knows yet whether points rounded to 6 decimals stay flat enough for Cut. The step 9 tests cover it.
 - The defaults for stroke tolerance and maximum points need to feel right. The user tries them after step 6.
-- Comparing every shape on each drag move gets slow on big scenes. The compare runs shape by shape, so a later speed fix stays inside `document.js`.
+- Comparing every shape on each drag move gets slow on big scenes. The compare runs shape by shape, and a shape that did not change gives the same data object each time, so only the changed shape costs time.
 - Main is missing tools between steps 6 and 9.
