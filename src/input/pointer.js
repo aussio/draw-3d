@@ -2,6 +2,10 @@
 // events. The pen or mouse draws with the left button. Space-drag and
 // right-drag turn the view, which the stage's controls do. The last event is
 // kept, so a change of keys, settings or camera can replay it.
+//
+// A mouse can send many moves between two frames, and each `move` call can
+// search the whole scene. So moves and replays wait, and `frame` gives them to
+// the tool as one call.
 
 // Mouse button 0 is the left button, and bit 1 of `buttons` says it is down.
 const LEFT_BUTTON = 0;
@@ -46,6 +50,10 @@ export function createPointer({ element, view, currentTool, session, orbit }) {
   // The last event, kept for replays, and whether a drag is running.
   let lastEvent = null;
   let pressed = false;
+  // Whether a `move` call waits for the next frame, and the pen spots since
+  // the last call.
+  let moveWaits = false;
+  let waitingSamples = [];
   let spaceHeld = false;
   let shiftHeld = false;
   // Where the pen hovers over the view, or null when it is outside.
@@ -54,6 +62,24 @@ export function createPointer({ element, view, currentTool, session, orbit }) {
   function call(method, event) {
     const tool = currentTool();
     tool[method]?.(event);
+  }
+
+  // Gives the waiting move to the tool, if there is one.
+  function flushMove() {
+    if (!moveWaits) return;
+    const samples = waitingSamples.length ? waitingSamples : [lastEvent.screen];
+    dropMove();
+    call('move', toolEvent({ ...lastEvent, samples, settings: session.settings }));
+  }
+
+  function dropMove() {
+    moveWaits = false;
+    waitingSamples = [];
+  }
+
+  function callCancel() {
+    dropMove();
+    call('cancel');
   }
 
   function screenOf(event) {
@@ -82,6 +108,7 @@ export function createPointer({ element, view, currentTool, session, orbit }) {
   function onDown(pointerEvent) {
     if (!draws(pointerEvent) || pointerEvent.button !== LEFT_BUTTON || spaceHeld) return;
     element.setPointerCapture?.(pointerEvent.pointerId);
+    flushMove();
     pressed = true;
     lastEvent = eventFrom(pointerEvent, true);
     call('down', lastEvent);
@@ -97,11 +124,13 @@ export function createPointer({ element, view, currentTool, session, orbit }) {
       return;
     }
     lastEvent = eventFrom(pointerEvent, pressed);
-    call('move', lastEvent);
+    waitingSamples.push(...lastEvent.samples);
+    moveWaits = true;
   }
 
   function onUp(pointerEvent) {
     if (!pressed) return;
+    flushMove();
     pressed = false;
     lastEvent = eventFrom(pointerEvent, false);
     call('up', lastEvent);
@@ -110,14 +139,14 @@ export function createPointer({ element, view, currentTool, session, orbit }) {
   function onCancel() {
     pressed = false;
     lastEvent = null;
-    call('cancel');
+    callCancel();
   }
 
   function onLeave() {
     hoverScreen = null;
     if (pressed) return;
     lastEvent = null;
-    call('cancel');
+    callCancel();
   }
 
   // --- keys -------------------------------------------------------------------
@@ -145,7 +174,7 @@ export function createPointer({ element, view, currentTool, session, orbit }) {
     orbit.setOrbitEnabled(true);
     if (!pressed) {
       lastEvent = null;
-      call('cancel');
+      callCancel();
     }
   }
 
@@ -163,13 +192,12 @@ export function createPointer({ element, view, currentTool, session, orbit }) {
 
   // --- for main.js --------------------------------------------------------------
 
-  // Calls the tool's `move` again with the last event and the current
-  // settings, after a key, setting or camera change. A drag then follows
-  // the change.
+  // Calls the tool's `move` again in the next frame, with the last event and
+  // the current settings, after a key, setting or camera change. A drag then
+  // follows the change.
   function replay() {
     if (!lastEvent || spaceHeld) return;
-    lastEvent = toolEvent({ ...lastEvent, samples: [lastEvent.screen], settings: session.settings });
-    call('move', lastEvent);
+    moveWaits = true;
   }
 
   // Escape stops a drag. With no drag, it calls the tool's `clear`.
@@ -177,14 +205,14 @@ export function createPointer({ element, view, currentTool, session, orbit }) {
     if (pressed) {
       pressed = false;
       lastEvent = null;
-      call('cancel');
+      callCancel();
     } else call('clear');
   }
 
   // After a tool switch, Open, undo or redo: any drag is over.
   function cancel() {
     pressed = false;
-    call('cancel');
+    callCancel();
   }
 
   element.addEventListener('pointerdown', onDown);
@@ -197,6 +225,7 @@ export function createPointer({ element, view, currentTool, session, orbit }) {
   view.addEventListener('keyup', onKeyUp);
 
   return {
+    frame: flushMove,
     replay,
     escape,
     cancel,

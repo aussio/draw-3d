@@ -12,6 +12,7 @@ const BOX_MIDDLE = [0.5, 0.5, 0.5];
 const FROM_FRONT = [0.5, 0.5, 6];
 const FROM_BEHIND = [0.5, 0.5, -5];
 const CLOSE = 6;
+const DISC_CAMERA = [2, 5, 6];
 const PIXELS_AWAY = 3;
 // Close to the box and low, so its lines run away from the camera.
 const FROM_NEARBY = [1.6, 1.1, 2.2];
@@ -39,6 +40,19 @@ describe('picking', () => {
       const { position } = picking.edgeNear(viewport.toScreen(spot));
       position.forEach((value, axis) => expect(value).toBeCloseTo(spot[axis], CLOSE));
     }
+  });
+
+  it('finds a curved line anywhere along it, and nothing just out of reach', () => {
+    const { doc, meshCache, picking, viewport } = queryParts('disc.json', DISC_CAMERA, [0, 0, 0]);
+    const [object] = doc.scene.objects();
+    const space = doc.scene.space(object.id);
+    for (const [edgeId, samples] of meshCache.shapeLines(doc.scene.shape(object.shape))) {
+      for (const sample of samples) {
+        const spot = viewport.toScreen(space.toWorld(sample));
+        expect(picking.edgeNear(spot, { radius: PIXELS_AWAY })?.tag.kind, `line ${edgeId}`).toBe('edge');
+      }
+    }
+    expect(picking.edgeNear([0, 0], { radius: PIXELS_AWAY })).toBeNull();
   });
 
   it('picks the face nearest the camera when two faces lie under the pen', () => {
