@@ -3,7 +3,7 @@
 // positions, such as the distance between two. Points are plain [x, y, z] or
 // [x, y].
 import { ShapeUtils, Vector2, Vector3 } from 'three';
-import { NEAR_ZERO } from './tolerances.js';
+import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from './tolerances.js';
 
 // planeFrame picks the world up axis as its helper direction. When the normal
 // is this close to straight up, the cross product gets too short to trust, so
@@ -72,6 +72,15 @@ export function newellNormal(points) {
   return sum.normalize().toArray();
 }
 
+// The plane of a loop: its average facing direction through the middle of its
+// points. Null when the loop has no area.
+export function planeThrough(path) {
+  const normal = newellNormal(path);
+  if (!normal) return null;
+  const middle = path.reduce((sum, point) => sum.add(new Vector3(...point)), new Vector3()).divideScalar(path.length);
+  return { normal, origin: middle.toArray() };
+}
+
 // Two unit directions u and v on the plane with this normal, with
 // u × v = normal. If `direction` is given and not along the normal, u follows
 // it, so a line's plane frame lines up with the line.
@@ -103,6 +112,11 @@ export function fromFlat([x, y], frame) {
 // How far a spot is above a plane or a plane frame.
 export function heightAbove(point, plane) {
   return new Vector3(...point).sub(new Vector3(...plane.origin)).dot(new Vector3(...plane.normal));
+}
+
+// Whether every point is within ON_SURFACE_TOLERANCE of the plane.
+export function isOnPlane(points, plane) {
+  return points.every((point) => Math.abs(heightAbove(point, plane)) <= ON_SURFACE_TOLERANCE);
 }
 
 // The area of a flat loop. Positive when the loop runs counterclockwise.

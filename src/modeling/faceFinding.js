@@ -4,7 +4,7 @@
 // shape point outward, and faces that share a line use it in opposite directions.
 import { Vector3 } from 'three';
 import { STRAIGHT_TYPE } from '../core/curves.js';
-import { TRIPLE_PRODUCT_PER_VOLUME, byNumber, closestOnSegment, flatDistance, heightAbove, loopCrossesItself, mix, newellNormal, planeFrame, pointInLoops, positiveModulo, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
+import { TRIPLE_PRODUCT_PER_VOLUME, byNumber, closestOnSegment, flatDistance, isOnPlane, loopCrossesItself, mix, newellNormal, planeFrame, planeThrough, pointInLoops, positiveModulo, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { entryPath, loopPath } from '../doc/linePath.js';
 import { FACE_DEFAULTS, edgeIdsOf, faceFields } from '../doc/shape.js';
@@ -722,11 +722,6 @@ export function facePlane(shape, faceId) {
   return planeThrough(loopPath(shape, shape.face(faceId).loops[0]));
 }
 
-// Whether every point is within ON_SURFACE_TOLERANCE of the plane.
-export function isOnPlane(points, plane) {
-  return points.every((point) => Math.abs(heightAbove(point, plane)) <= ON_SURFACE_TOLERANCE);
-}
-
 // A loop that can bound a face: enough entries to hold an area, no line
 // twice and no point twice. A loop with a curved line must also not cross
 // itself, judged on its best-fit plane. A loop of straight lines that meet
@@ -762,13 +757,6 @@ export function loopKey(loop) {
     .map(Math.abs)
     .sort(byNumber)
     .join(',');
-}
-
-function planeThrough(path) {
-  const normal = newellNormal(path);
-  if (!normal) return null;
-  const middle = path.reduce((sum, point) => sum.add(new Vector3(...point)), new Vector3()).divideScalar(path.length);
-  return { normal, origin: middle.toArray() };
 }
 
 function faceFrame(shape, face) {

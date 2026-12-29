@@ -1,12 +1,13 @@
 // Meshing: each face of a shape as plain triangles in shape space. Every line
 // is sampled once, and each face that uses it builds its edge from those exact
 // samples, so two faces that share a line meet with no crack.
-import { distance, mix, newellNormal, planeFrame, toFlat, triangulateFlat } from '../core/planar.js';
+import { distance, isOnPlane, mix, newellNormal, planeFrame, planeThrough, toFlat, triangulateFlat } from '../core/planar.js';
 import { entryPath, linePoints, loopPath } from '../doc/linePath.js';
 
-// The fill of a face follows "Fill and detail" in docs/format-v3.md: an
-// outline of 4 entries is a patch, 3 entries a fan, and anything else, or any
-// face with holes, fills flat on its best-fit plane.
+// The fill of a face follows "Fill and detail" in docs/format-v4.md: a flat
+// face fills to its outline. A bent outline of 4 entries is a patch, 3 entries
+// a fan, and anything else, or any face with holes, fills flat on its best-fit
+// plane.
 const PATCH_ENTRY_COUNT = 4;
 const FAN_ENTRY_COUNT = 3;
 
@@ -31,6 +32,14 @@ export function sampleLines(shape) {
 // third list with one u, v pair per mesh point. Pass the shape's
 // `sampleLines` when meshing several faces, so each line is sampled once.
 export function meshFace(shape, face, lineSamples = sampleLines(shape)) {
+  const paths = face.loops.map((loop) => loopPath(shape, loop, lineSamples));
+  const plane = planeThrough(paths[0]);
+  return plane && isOnPlane(paths.flat(), plane) ? flatMesh(paths) : bentMesh(shape, face, lineSamples);
+}
+
+// The mesh of a face that is not flat. On a flat face, a patch or a fan can
+// spill over an outline that curves inward.
+export function bentMesh(shape, face, lineSamples) {
   const [outline, ...holes] = face.loops;
   if (isPatch(face)) {
     return patchMesh(outline.map((entry) => entryPath(shape, entry, lineSamples)), face.detail);
@@ -39,7 +48,8 @@ export function meshFace(shape, face, lineSamples = sampleLines(shape)) {
   return flatMesh(face.loops.map((loop) => loopPath(shape, loop, lineSamples)));
 }
 
-// Whether a face is drawn as a patch: one outline of 4 lines and no holes.
+// Whether a face is drawn as a patch when it bends: one outline of 4 lines and
+// no holes.
 export function isPatch(face) {
   return face.loops.length === 1 && face.loops[0].length === PATCH_ENTRY_COUNT;
 }
