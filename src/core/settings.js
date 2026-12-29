@@ -30,6 +30,7 @@ export const SETTINGS = deepFreeze([
   // Screen pixels: how close the pen must get before a line snaps.
   { name: 'snapDistance', default: 10, type: 'integer', range: [0, 30] },
   { name: 'showFaces', default: true, type: 'boolean' },
+  { name: 'showLines', default: true, type: 'boolean' },
   { name: 'showPoints', default: true, type: 'boolean' },
   { name: 'boxFromThreeLines', default: false, type: 'boolean' },
   // Each cut cleans up the piece it cut, in the same undo step.
