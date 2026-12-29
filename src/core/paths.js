@@ -2,7 +2,7 @@
 // curved line and a straight line take the same math. A place along a path is
 // a number: 1.5 is halfway from its point 1 to its point 2. The parts that
 // find crossings need flat [x, y] points. The others also work in space.
-import { byNumber, closestOnSegment, flatDistance, mix, pointInLoops, segmentCrossings } from './planar.js';
+import { byNumber, closestOnSegment, distance, flatDistance, mix, pointInLoops, segmentCrossings } from './planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, PARALLEL_SINE } from './tolerances.js';
 
 // A line drawn by hand wobbles. When it strays from the line it follows by no
@@ -16,6 +16,10 @@ export function loopSides(loop) {
 
 export function pathSides(path) {
   return path.slice(1).map((point, index) => [path[index], point]);
+}
+
+export function pathLength(path) {
+  return pathSides(path).reduce((length, [start, end]) => length + distance(start, end), 0);
 }
 
 // The part of a path between two places along it, as points.
