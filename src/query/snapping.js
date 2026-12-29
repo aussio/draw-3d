@@ -33,7 +33,9 @@ export function createSnapping({ picking, viewport }) {
   //   settings     the frozen settings: snapToPoints, snapToGrid, gridSize
   //                and snapDistance are read
   //   guide        where the position may go: a plane { origin, normal } or
-  //                an axis { origin, direction }, in world space
+  //                an axis { origin, direction }, in world space. An axis can
+  //                also have the `normal` of a plane it lies on. The pen then
+  //                points at that plane, and the spot there drops onto the axis.
   //   noSnap       true while Shift is held: the position stays on the guide
   //   from         the world position the line starts at, or null. Targets
   //                on it are skipped, so a line never ends where it starts.
@@ -118,7 +120,9 @@ export function createSnapping({ picking, viewport }) {
   // The spot on the guide under the pen, before any snapping.
   function guidePosition(screen, guide) {
     const { origin, direction } = viewport.rayAt(screen);
-    if (guide.normal) return onPlane(origin, direction, guide);
+    const onPlaneSpot = guide.normal ? onPlane(origin, direction, guide) : null;
+    if (!guide.direction) return onPlaneSpot;
+    if (guide.normal) return onPlaneSpot && closestOnAxis(onPlaneSpot, guide, AXIS_GUIDE_LIMIT);
     return onAxis(origin, direction, guide);
   }
 
@@ -248,11 +252,13 @@ function result({ position, snap = null, point = null, edge = null, alignedWith 
   return { position, snap, point, edge, alignedWith, near: shownNear };
 }
 
-// The spot on the axis guide closest to a position.
-function closestOnAxis(position, guide) {
+// The spot on the axis guide closest to a position, at most `limit` meters
+// from the guide's origin.
+function closestOnAxis(position, guide, limit = Infinity) {
   const direction = new Vector3(...guide.direction).normalize();
   const origin = new Vector3(...guide.origin);
-  return origin.clone().addScaledVector(direction, new Vector3(...position).sub(origin).dot(direction)).toArray();
+  const along = new Vector3(...position).sub(origin).dot(direction);
+  return origin.addScaledVector(direction, Math.min(limit, Math.max(-limit, along))).toArray();
 }
 
 // How far along the first line (start + s * direction) its closest spot to
@@ -268,11 +274,16 @@ function closestAlongLine(start, direction, otherStart, otherDirection) {
 // The grid spot nearest a position on the guide. The guide's own axis (an
 // axis guide) or the plane's normal axis (a plane guide) decides which
 // coordinates round. On a slanted plane the rounding moves the spot off the
-// plane, so the normal axis slides it back on.
+// plane, so the normal axis slides it back on. On a slanted axis the spot
+// slides along the axis until its main coordinate is round.
 function gridSpot(position, guide, gridSize) {
   const roundAxes = guide.direction ? [mainAxis(guide.direction)] : [0, 1, 2].filter((axis) => axis !== mainAxis(guide.normal));
   const spot = position.map((value, axis) => (roundAxes.includes(axis) ? Math.round(value / gridSize) * gridSize : value));
-  if (guide.direction) return spot;
+  if (guide.direction) {
+    const main = roundAxes[0];
+    const move = (spot[main] - position[main]) / guide.direction[main];
+    return spot.map((value, axis) => (axis === main ? value : value + guide.direction[axis] * move));
+  }
   const normal = new Vector3(...guide.normal);
   const slideAxis = mainAxis(guide.normal);
   spot[slideAxis] += new Vector3(...guide.origin).sub(new Vector3(...spot)).dot(normal) / guide.normal[slideAxis];

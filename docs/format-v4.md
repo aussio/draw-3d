@@ -117,7 +117,7 @@ Why one shared counter inside a shape: an id then names exactly one item in the 
 ## Lines
 
 - An edge has `id`, `a` and `b` (point ids), and optional `segments`, `smooth` and `curve`.
-- No `curve` means a straight line. Version 4 has one other curve type, `path`, the hand-drawn line. Exact arcs, circles and smooth curves can come later, each as a new type.
+- No `curve` means a straight line. Version 4 has one other curve type, `path`, the drawn line. The app also saves the true circles and arcs from Draw and Cut as a `path` with many points. Exact arcs, circles and smooth curves can come later, each as a new type.
 - Two different lines can join the same two points, for example a straight line and a path.
 - A line with `a` equal to `b` is closed: it starts and ends on the same point, such as a drawn circle. Only curve types that allow it can be closed. `path` allows it. A straight line does not.
 - `segments` is the number of straight pieces the line becomes in a mesh. The pieces have equal length along the curve. Both faces next to a line use the same pieces, so the mesh has no cracks. Poses and bones also need this fixed count. The default is 1. The allowed range is 1 to 256.

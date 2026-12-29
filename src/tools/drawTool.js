@@ -83,9 +83,9 @@ export function createDrawTool(context) {
   }
 
   // The drawLine arguments, in the space of the object the line goes into.
-  function lineRequest({ start, end, fit }, lineSettings) {
+  function lineRequest({ press, start, end, fit }, lineSettings) {
     const scene = document.scene;
-    const objectId = workObjectId(session, start, end);
+    const objectId = workObjectId(session, press, end);
     const space = objectId === null ? null : scene.space(objectId);
     const toObject = (position) => (space ? space.toObject(position) : [...position]);
     const { curve, segments } = fit(toObject(start.position), toObject(end.position), space);

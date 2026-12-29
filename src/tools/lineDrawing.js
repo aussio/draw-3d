@@ -9,12 +9,19 @@
 // plane square to the camera's view through the start. It lands on that plane
 // whether it ends open or closed. A hand-drawn line that ends on its own
 // start closes, such as a circle.
+//
+// The setting `lineKind` can ask for a true circle or arc in place of the
+// hand-drawn line. Both lie on the same plane that a hand-drawn line gets, and
+// all their spots stay on it. A circle goes from its middle to its edge in one
+// drag. An arc takes two steps: a drag from end to end, and then, with the pen
+// up, a move that bends it and a click that finishes it.
 import { Vector3 } from 'three';
-import { STRAIGHT_CURVE, curvePoints, segmentsForNewLine } from '../core/curves.js';
+import { arcPoints, arcTopLine, circlePoints } from '../core/arcs.js';
+import { CLOSED_LINE_SEGMENTS, STRAIGHT_CURVE, curvePoints, curves, segmentsForNewLine } from '../core/curves.js';
 import { distance } from '../core/planar.js';
 import { errorText } from '../core/statusText.js';
 import { pathFromWorldPoints } from '../core/strokeFit.js';
-import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
+import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE } from '../core/tolerances.js';
 import { worldFacePlane } from '../modeling/measure.js';
 import { isOnPlane } from '../query/snapping.js';
 import { createLineDrag } from './lineDrag.js';
@@ -25,6 +32,20 @@ import { EMPTY_FEEDBACK, dragStatus, snapMarkers } from './snapFeedback.js';
 // exactly on the floor.
 const VIEW_AXIS_SINE = 0.001;
 const AXIS_DIRECTIONS = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
+
+// A circle or arc stores this many steps for each straight piece that it draws
+// with. The pieces then still end on the true curve when a cut or a new point
+// splits the line into parts with other pieces.
+const STEPS_PER_PIECE = 4;
+const CIRCLE = 'circle';
+const ARC = 'arc';
+// The start of the status text, by line kind. A hand-drawn line has the
+// tool's own text.
+const KIND_LEADS = Object.freeze({ [CIRCLE]: 'Circle', [ARC]: 'Arc' });
+const CIRCLE_MEASURE = 'radius';
+const ARC_MEASURE = 'high';
+const BEND_HINT = 'Move to bend the arc, then click to finish it';
+const BEND_FINISH = 'click to finish';
 
 const CHOSEN_FACE_STATUS = 'On the chosen face';
 const CLOSED_REFUSED_STATUS = errorText('That loop is too small or too thin to close. Draw it bigger.');
@@ -47,17 +68,25 @@ const CLOSED_REFUSED_STATUS = errorText('That loop is too small or too thin to c
 //             status text.
 //   finish(line, settings)
 //             makes something of the finished line, and returns whether it
-//             did. `line` is { start, end, fit }. `fit(a, b, space)` gives
-//             { curve, segments } for the ends a and b, in an object's space,
-//             or in world space without `space`.
+//             did. `line` is { press, start, end, fit }. `press` is where
+//             the pen went down, which is the start, or the middle of a
+//             circle. `fit(a, b, space)` gives { curve, segments } for the
+//             ends a and b, in an object's space, or in world space without
+//             `space`.
 // Each start and end is a snap result, plus `faceTag`, the tag of the face it
-// is on or null. A start also has `face`, the plane of that face, and
+// is on or null. The press also has `face`, the plane of that face, and
 // `chosen`, which tells whether it is the chosen face.
 export function createLineDrawing({ document, session, viewport, picking, snapping }, rules) {
   // The start under the pen while no drag runs, for the start marker.
   let hover = null;
-  // The line drag while the pen is down on a good start.
+  // The line drag from a good start, until the line is finished. An arc keeps
+  // it while the pen is up and bends it.
   let drag = null;
+  // The line kind of the drag, as the pen went down.
+  let kind = null;
+  // While an arc waits for its bend: { line, top }. `line` is what
+  // arcTopLine gives, and `top` is the snapped top, or null before it has one.
+  let bend = null;
   // The face that the drag's end lies on, as a tag, or null.
   let endFaceTag = null;
   // The settings of the last event, for the feedback.
@@ -74,15 +103,17 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
     hover = start;
     if (!start) return;
     endFaceTag = null;
+    kind = settings.lineKind;
+    const plane = curvePlaneFor(start);
     drag = createLineDrag({
       viewport,
       snapping: { snap: snapPen },
       start,
       downAt: event.screen,
       options: rules.snapOptions(start),
-      facePlane: start.chosen ? start.face : null,
-      curvePlane: settings.handWobble !== 0 ? curvePlaneFor(start) : null,
-      canClose: true,
+      facePlane: start.chosen || isTrueCurve() ? plane : null,
+      curvePlane: !isTrueCurve() && settings.handWobble !== 0 ? plane : null,
+      canClose: !isTrueCurve(),
     });
   }
 
@@ -92,28 +123,101 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
       if (!event.pressed) hover = startAt(event);
       return;
     }
-    if (drag.move(event)) endFaceTag = faceTouching(drag.end.position);
+    if (bend) {
+      moveTop(event);
+      return;
+    }
+    if (drag.move(dragEvent(event))) endFaceTag = faceTouching(drag.end.position);
   }
 
   // Returns whether the drag had become a line, so a tool can tell it from
   // a tap.
   function up(event) {
     settings = event.settings;
-    const finished = drag;
     const end = dragEnd();
-    drag = null;
-    hover = null;
+    if (kind === ARC && end && !bend) {
+      bend = { line: arcTopLine(drag.start.position, end.position, drag.facePlane.normal), top: null };
+      moveTop(event);
+      return true;
+    }
+    if (bend) {
+      moveTop(event);
+      // A click before the arc bends does not finish it.
+      if (!isBent()) return true;
+    }
+    const finished = { drag, kind, top: bend?.top ?? null };
+    stopDrag();
     if (!end) return false;
     const fit = (a, b, space = null) => fitLine(finished, event.settings, a, b, space);
-    const made = rules.finish({ start: finished.start, end, fit }, event.settings);
+    const start = finished.kind === CIRCLE ? end : finished.drag.start;
+    const made = rules.finish({ press: finished.drag.start, start, end, fit }, event.settings);
     refused = !made && end.closed;
     return true;
   }
 
   function cancel() {
-    drag = null;
-    hover = null;
+    stopDrag();
     refused = false;
+  }
+
+  function stopDrag() {
+    drag = null;
+    kind = null;
+    bend = null;
+    hover = null;
+  }
+
+  // --- true circles and arcs ----------------------------------------------------
+
+  function isTrueCurve() {
+    return kind === CIRCLE || kind === ARC;
+  }
+
+  // The drag's event. The end of a circle or arc goes anywhere on the plane,
+  // but the ends of an arc still keep a locked direction.
+  function dragEvent(event) {
+    const { lineDirection } = event.settings;
+    if (!isTrueCurve() || (kind === ARC && lineDirection !== 'auto')) return event;
+    return { ...event, settings: { ...event.settings, lineDirection: 'free' } };
+  }
+
+  // Moves the top of the arc along its line. The top is no point of the
+  // finished line, so it lines up with points and never joins one.
+  function moveTop(event) {
+    const { origin, direction, halfCircleTops } = bend.line;
+    const options = rules.snapOptions(drag.start);
+    const found = snapping.snap(event.screen, {
+      ...options,
+      extraPoints: [...(options.extraPoints ?? []), ...halfCircleTops],
+      settings: event.settings,
+      guide: { origin, direction, normal: drag.facePlane.normal },
+      noSnap: event.keys.shift,
+      stayOnGuide: true,
+    });
+    if (!found) return;
+    const isHalfCircle = found.snap !== null && halfCircleTops.some((top) => distance(top, found.position) < POINT_JOIN_DISTANCE);
+    const snap = found.snap === 'point' ? 'align' : found.snap;
+    bend.top = { ...found, point: null, snap: isHalfCircle ? 'halfCircle' : snap };
+  }
+
+  // Whether the waiting arc is bent enough to be an arc.
+  function isBent() {
+    return bend.top !== null && distance(bend.top.position, bend.line.origin) >= ON_SURFACE_TOLERANCE;
+  }
+
+  // The curve of a finished or live circle or arc, or a straight line while
+  // it has no size.
+  function trueCurve(drawn, lineSettings, a, b, space) {
+    const { start, end, facePlane } = drawn.drag;
+    const steps = (drawn.kind === CIRCLE ? CLOSED_LINE_SEGMENTS : lineSettings.strokeSegments) * STEPS_PER_PIECE;
+    const points =
+      drawn.kind === CIRCLE
+        ? circlePoints(start.position, end.position, facePlane.normal, steps)
+        : drawn.top && arcPoints(start.position, end.position, drawn.top.position, steps);
+    if (!points) return STRAIGHT_CURVE;
+    return curves.path.fromWorldPoints(space ? points.map(space.toObject) : points, a, b, {
+      normal: space ? space.directionToObject(facePlane.normal) : facePlane.normal,
+    });
   }
 
   // --- the start and the snapping ---------------------------------------------
@@ -167,21 +271,24 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
     return axis.map((value) => value * Math.sign(toCamera.dot(new Vector3(...axis))));
   }
 
-  function curvePlaneFor({ position, face }) {
-    if (face && isOnPlane(position, face)) return { origin: face.origin, normal: face.normal };
-    return { origin: position, normal: facingNormal() };
+  // The plane { origin, normal, reach } that a line from this start lies on.
+  function curvePlaneFor({ position, face, chosen }) {
+    if (face && (chosen || isOnPlane(position, face))) return face;
+    return { origin: position, normal: facingNormal(), reach: ON_SURFACE_TOLERANCE };
   }
 
   // The curve from a to b and its number of pieces. A closed line's two ends
-  // are the start, so they are one spot bit for bit.
+  // are the start, so they are one spot bit for bit. `drawn` is { drag, kind,
+  // top }, with the snapped top of an arc.
   function fitLine(drawn, lineSettings, a, b, space) {
-    const curve = fitCurve(drawn, lineSettings, a, drawn.end.closed ? a : b, space);
+    const fitKind = drawn.kind === CIRCLE || drawn.kind === ARC ? trueCurve : fitCurve;
+    const curve = fitKind(drawn, lineSettings, a, drawn.kind === CIRCLE || drawn.drag.end.closed ? a : b, space);
     return { curve, segments: segmentsForNewLine(curve, lineSettings.strokeSegments) };
   }
 
   // The path from the pen, or a straight line. The wobble lies on the plane
   // picked at pen-down, or as near it as the two ends allow.
-  function fitCurve(drawn, lineSettings, a, b, space) {
+  function fitCurve({ drag: drawn }, lineSettings, a, b, space) {
     const planeNormal = drawn.curvePlane?.normal ?? drawn.facePlane?.normal ?? null;
     const path = drawn.strokePath(lineSettings.handWobble, planeNormal);
     if (!path) return STRAIGHT_CURVE;
@@ -196,7 +303,7 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
 
   // The drag's end with the face it lies on, or null before it has one.
   function dragEnd() {
-    return drag?.end ? { ...drag.end, faceTag: endFaceTag } : null;
+    return drag?.end ? { ...drag.end, faceTag: endFaceTag, closed: kind === CIRCLE || drag.end.closed } : null;
   }
 
   // `problem` is the tool's own error text to show while no line is drawn, or
@@ -208,7 +315,7 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
     const shown = drag ? drag.start : hover;
     return {
       ...EMPTY_FEEDBACK,
-      lines: drag ? [inkLine()] : [],
+      lines: drag && !isTrueCurve() ? [inkLine()] : [],
       plane: shownPlane(),
       markers: shown ? snapMarkers(shown, rules.joins(shown, null)) : [],
       status: idleStatus(problem),
@@ -224,15 +331,27 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
   function dragFeedback(end) {
     const { style, lead } = rules.look(end, settings);
     const joins = rules.joins(drag.start, end);
-    const guide = end.alignedWith ? [{ points: [end.alignedWith, end.position], style: 'guide' }] : [];
+    const shown = bend?.top ?? end;
+    const guides = shown.alignedWith ? [guideLine(shown.alignedWith, shown.position)] : [];
+    if (kind === CIRCLE) guides.push(guideLine(drag.start.position, end.position));
+    if (bend?.top) guides.push(guideLine(bend.line.origin, bend.top.position));
     return {
       ...EMPTY_FEEDBACK,
-      lines: [{ points: previewPoints(), style }, inkLine(), ...guide],
+      lines: [{ points: previewPoints(end), style }, ...(isTrueCurve() ? [] : [inkLine()]), ...guides],
       plane: shownPlane(),
-      markers: snapMarkers(end, joins),
-      status: dragStatus(lead, drag.start, end, joins),
+      markers: snapMarkers(shown, joins),
+      status: bend ? bendStatus() : dragStatus(KIND_LEADS[kind] ?? lead, drag.start, end, joins, kind === CIRCLE ? CIRCLE_MEASURE : undefined),
       cursor: 'crosshair',
     };
+  }
+
+  function bendStatus() {
+    if (!isBent()) return `${KIND_LEADS[ARC]} · ${BEND_HINT}`;
+    return `${dragStatus(KIND_LEADS[ARC], { position: bend.line.origin }, bend.top, null, ARC_MEASURE)} · ${BEND_FINISH}`;
+  }
+
+  function guideLine(from, to) {
+    return { points: [from, to], style: 'guide' };
   }
 
   function inkLine() {
@@ -244,15 +363,16 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
   }
 
   // The live line, sampled the same way the finished line will be.
-  function previewPoints() {
-    const a = drag.start.position;
-    const b = drag.end.closed ? a : drag.end.position;
-    const { curve, segments } = fitLine(drag, settings, a, b, null);
+  function previewPoints(end) {
+    const a = kind === CIRCLE ? end.position : drag.start.position;
+    const b = end.closed ? a : end.position;
+    const { curve, segments } = fitLine({ drag, kind, top: bend?.top ?? null }, settings, a, b, null);
     return curvePoints(curve, a, b, segments);
   }
 
   return {
-    // Whether the pen is down on a good start.
+    // Whether a line is on its way: the pen is down on a good start, or an
+    // arc waits for its bend.
     get dragging() {
       return drag !== null;
     },

@@ -46,6 +46,17 @@ describe('command table', () => {
     expect(menuSettingNames()).toContain('showLines');
   });
 
+  it('has R for Circle and U for Arc, which go back to Line on a second press', () => {
+    expect(findCommand(press('r')).name).toBe('lineKindCircle');
+    expect(findCommand(press('u')).name).toBe('lineKindArc');
+    expect(defaultSettings().lineKind).toBe('line');
+    for (const kind of ['Circle', 'Arc']) {
+      const row = command(`lineKind${kind}`);
+      expect(settingValueAfter(row, 'line')).toBe(kind.toLowerCase());
+      expect(settingValueAfter(row, kind.toLowerCase())).toBe('line');
+    }
+  });
+
   it('has O for Show openings, a switch that starts off', () => {
     expect(findCommand(press('o')).name).toBe('showOpenings');
     expect(findCommand(press('o', { metaKey: true })).name).toBe('openFile');

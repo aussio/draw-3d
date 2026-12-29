@@ -26,6 +26,7 @@ const LAYOUT = Object.freeze({
   toolOptions: [
     { tools: LINE_TOOLS, title: 'Direction', items: [{ group: 'lineDirection' }] },
     { tools: LINE_TOOLS, items: [{ list: 'grid' }, { command: 'snapToPoints' }] },
+    { tools: PEN_TOOLS, title: 'Line kind', items: [{ group: 'lineKind' }] },
     { tools: PEN_TOOLS, items: [{ slider: 'handWobble' }] },
     { tools: ['draw'], items: [{ command: 'boxFromThreeLines' }] },
   ],

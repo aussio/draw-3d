@@ -82,9 +82,12 @@ export function createCutTool(context) {
     hint = '';
   }
 
-  // Escape with no drag: every cut line goes, as one undo step.
+  // Escape with no drag: every cut line goes, as one undo step. An arc that
+  // waits for its bend has no pen down, and then only the arc goes.
   function clear() {
+    const drawingLine = drawing.dragging;
     cancel();
+    if (drawingLine) return;
     if (!document.cuts().length) return;
     document.edit(CLEAR_LABEL, (scene, cuts) => {
       cuts.splice(0, cuts.length);
