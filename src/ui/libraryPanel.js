@@ -1,8 +1,8 @@
 // The library panel: a narrow column on the right edge with one picture
 // (tile) per saved shape, and the save frame that takes the picture. Tap a
 // tile to add its shape to the scene. Each tile has buttons to rename and
-// delete it. The tile list and its actions are
-// plain logic in createTileList; createLibraryPanel puts them on screen.
+// delete it. The tile list and its actions are plain logic in
+// createTileList; createLibraryPanel puts them on screen.
 //
 // Saving (⌘S or "Save to library") does not open a dialog. It puts the
 // session's save frame up: a square over the middle of the view, with a
@@ -12,7 +12,7 @@
 import { errorText } from '../core/statusText.js';
 import { readScene } from '../format/sceneFormat.js';
 import { createScene } from '../doc/scene.js';
-import { Box3, Vector3 } from 'three';
+import { besideOffset, worldBox } from '../modeling/measure.js';
 import { COMMANDS } from './commands.js';
 
 // The save frame's square, in CSS pixels: half the shorter side of the view,
@@ -26,12 +26,7 @@ const BAR_GAP = 12;
 const NAME_MAX_LENGTH = 60;
 const DEFAULT_NAME_START = 'Shape';
 
-// A tile that would land within OVERLAP_MARGIN meters of the scene goes to
-// its right instead, BESIDE_GAP meters past it, as in the old app.
-const OVERLAP_MARGIN = 0.25;
-const BESIDE_GAP = 1;
 const NO_OFFSET = Object.freeze([0, 0, 0]);
-const AXES = Object.freeze([0, 1, 2]);
 
 // The class each save frame button gets in style.css, by command name.
 const FRAME_BUTTON_CLASSES = Object.freeze({ saveTile: 'sf-save', closeSaveFrame: 'sf-cancel' });
@@ -61,30 +56,6 @@ export function tilesMatching(tiles, search) {
   return tiles.filter((tile) => tile.name.toLowerCase().includes(wanted));
 }
 
-// The box around every point of a scene from doc/scene.js, in world space:
-// { min, max }, or null for a scene with no points.
-export function worldBox(scene) {
-  const box = new Box3();
-  for (const object of scene.objects()) {
-    if (object.shape === null) continue;
-    const shape = scene.shape(object.shape);
-    const { toWorld } = scene.space(object.id);
-    for (const point of shape.points()) box.expandByPoint(new Vector3(...toWorld(shape.pointPosition(point.id))));
-  }
-  return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
-}
-
-// The offset for a new tile: none if it lands clear of the scene, else to
-// the right of it by whole meters, so its points stay on the grid.
-export function besideOffset(sceneBox, tileBox) {
-  if (!sceneBox || !tileBox || !boxesNear(sceneBox, tileBox)) return NO_OFFSET;
-  return [Math.ceil(sceneBox.max[0] + BESIDE_GAP - tileBox.min[0]), 0, 0];
-}
-
-function boxesNear(first, second) {
-  return AXES.every((axis) => first.min[axis] <= second.max[axis] + OVERLAP_MARGIN && second.min[axis] <= first.max[axis] + OVERLAP_MARGIN);
-}
-
 // The tile list and what the user does with it. Each action resolves to the
 // message for the status line.
 //
@@ -108,7 +79,7 @@ export function createTileList({ library, fileActions, document, session }) {
   // or null.
   function startSaveFrame() {
     if (!document.scene.objects().length) return errorText('There is nothing to save yet. Draw a shape first.');
-    const selectedObjectIds = [...new Set(session.selection.map((tag) => tag.objectId))];
+    const selectedObjectIds = session.selectedObjectIds();
     fileActions.startSaveFrame(selectedObjectIds.length ? selectedObjectIds : undefined);
     return null;
   }
@@ -131,10 +102,13 @@ export function createTileList({ library, fileActions, document, session }) {
     return fileActions.addTile(tileId, tile ? tileOffset(tile.file) : NO_OFFSET);
   }
 
-  // A tile the reader refuses gets no offset; addTile then says why.
+  // The tile goes beside the whole scene, not into a gap in it. A tile the
+  // reader refuses gets no offset; addTile then says why.
   function tileOffset(file) {
     try {
-      return besideOffset(worldBox(document.scene), worldBox(createScene(readScene(file).model)));
+      const sceneBox = worldBox(document.scene);
+      const tileBox = worldBox(createScene(readScene(file).model));
+      return sceneBox && tileBox ? besideOffset([sceneBox], tileBox) : NO_OFFSET;
     } catch {
       return NO_OFFSET;
     }

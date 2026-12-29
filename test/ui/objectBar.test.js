@@ -32,7 +32,7 @@ describe('object bar', () => {
     const names = (group) => COMMANDS.filter((row) => row.group === group).map((row) => row.name);
     expect(names('objectBar')).toEqual(['done']);
     expect(names('looseLine')).toEqual(['makeNewObject']);
-    expect(names('objects')).toEqual(['join', 'separate', 'deleteSelection']);
+    expect(names('objects')).toEqual(['join', 'separate', 'deleteSelection', 'copy', 'paste']);
     expect(names('cleanUp')).toEqual(['cleanUp']);
   });
 });

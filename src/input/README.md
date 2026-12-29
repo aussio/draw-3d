@@ -1,12 +1,13 @@
 # input/
 
-Turns browser pointer and key events into tool calls with plain events. It is the only place that reads pointer events on the view.
+Turns browser pointer and key events into tool calls with plain events, and handles the computer's clipboard. It is the only place that reads pointer events on the view.
 
 Imports from: nothing in `src/`. The layer rules allow every layer under it, such as `tools/` and `query/`. The active tool, the session and the orbit switch come in as needs from `src/main.js`.
 
 | File | Job |
 |---|---|
 | `pointer.js` | Pointer events on the view become `down`, `move`, `up` and `cancel` calls on the active tool. Space turns the view, and Shift changes replay the last move. `isTextField(target)` tells whether a key went to a text box. |
+| `clipboard.js` | The browser's copy and paste events, which the user's own ⌘C and ⌘V send. They may use the clipboard with no permission question. Text boxes and selected page text keep the browser's own copy and paste. `write(text)` is for the Copy button. |
 
 ## What it does
 

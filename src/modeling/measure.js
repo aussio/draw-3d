@@ -1,7 +1,7 @@
 // Measures of a shape and its parts: how much a face bends and where it lies in
 // the world, the faces that touch on one plane, how big a piece is and where it
-// lies in the world, the outline around several faces, and whether a line is
-// apart from the rest.
+// lies in the world, the outline around several faces, whether a line is apart
+// from the rest, and the box around objects with the free place beside others.
 import { Box3, Vector3 } from 'three';
 import { distance, heightAbove, planeFrame, signedArea, toFlat } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
@@ -16,6 +16,12 @@ const BEND_BOX_FACTOR = 2;
 // A box has 8 corners: bit 0 picks x, bit 1 y and bit 2 z.
 const BOX_CORNERS = 8;
 const AXIS_BITS = [1, 2, 4];
+
+// A box that would land within OVERLAP_MARGIN meters of another goes to its
+// right instead, BESIDE_GAP meters past it, as in the old app.
+const OVERLAP_MARGIN = 0.25;
+const BESIDE_GAP = 1;
+const AXES = Object.freeze([0, 1, 2]);
 
 // How much a face bends, or null for a face with no area:
 //   plane   its average plane
@@ -69,13 +75,48 @@ export function pieceWorldBox(shape, piece, space) {
   const box = boxAround(piece.faceIds.flatMap((faceId) => shape.face(faceId).loops.flatMap((loop) => loopPath(shape, loop))));
   if (box.isEmpty()) return box;
   box.expandByScalar(BEND_BOX_FACTOR * Math.max(...piece.faceIds.map((faceId) => faceBend(shape, faceId)?.bend ?? 0)));
-  const corners = Array.from({ length: BOX_CORNERS }, (_, corner) => AXIS_BITS.map((bit, axis) => (corner & bit ? box.max : box.min).getComponent(axis)));
-  return boxAround(corners.map(space.toWorld)).expandByScalar(ON_SURFACE_TOLERANCE);
+  return boxAround(boxCorners({ min: box.min.toArray(), max: box.max.toArray() }).map(space.toWorld)).expandByScalar(ON_SURFACE_TOLERANCE);
+}
+
+// The corner positions of a box { min, max }.
+export function boxCorners({ min, max }) {
+  return Array.from({ length: BOX_CORNERS }, (_, corner) => AXIS_BITS.map((bit, axis) => (corner & bit ? max : min)[axis]));
 }
 
 // The box around some positions, as a Box3.
 export function boxAround(positions) {
   return new Box3().setFromPoints(positions.map((position) => new Vector3(...position)));
+}
+
+// The box around these objects of a scene in world space, with their lines as
+// they bend: { min, max }, or null when they have no points.
+export function worldBox(scene, objectIds = scene.objects().map((object) => object.id)) {
+  const box = new Box3();
+  for (const objectId of objectIds) {
+    if (scene.object(objectId).shape === null) continue;
+    const shape = scene.shapeOfObject(objectId);
+    const positions = [...shape.points().map((point) => point.position), ...shape.edges().flatMap((edge) => linePoints(shape, edge))];
+    box.union(boxAround(positions.map(scene.space(objectId).toWorld)));
+  }
+  return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
+}
+
+// The offset that takes `box` to the first free place among `boxes`: none
+// if it is clear of them all, else to the right by whole meters, so its
+// points stay on the grid. Each box is { min, max }.
+export function besideOffset(boxes, box) {
+  let shift = 0;
+  const near = () => boxes.find((other) => boxesNear(other, movedRight(box, shift)));
+  for (let other = near(); other; other = near()) shift = Math.ceil(other.max[0] + BESIDE_GAP - box.min[0]);
+  return [shift, 0, 0];
+}
+
+function movedRight({ min, max }, shift) {
+  return { min: [min[0] + shift, min[1], min[2]], max: [max[0] + shift, max[1], max[2]] };
+}
+
+function boxesNear(first, second) {
+  return AXES.every((axis) => first.min[axis] <= second.max[axis] + OVERLAP_MARGIN && second.min[axis] <= first.max[axis] + OVERLAP_MARGIN);
 }
 
 // The corners of a mesh's triangles in world space, three positions each, as

@@ -74,17 +74,13 @@ export function createObjectActions({ document, session }) {
   // it is one of them, keeps its id and stays open; otherwise the first of
   // them in the scene does.
   function join() {
-    const objectIds = joinOrder(selectedObjectIds());
+    const objectIds = joinOrder(session.selectedObjectIds());
     if (objectIds.length < 2) return JOIN_NEEDS_TWO;
     const before = session.selection;
     const joined = document.edit(JOIN_LABEL, (scene) => joinObjects(scene, { objectIds, detail: session.settings.patchDetail }));
     if (!joined) return failedEdit();
     session.setSelection(followTags(before, (tag) => (tag.objectId === joined.objectId ? tag : joined.moved.get(tag.objectId)?.get(tag.id))));
     return `Joined ${objectIds.length} objects into ${nameOf(joined.objectId)}.`;
-  }
-
-  function selectedObjectIds() {
-    return [...new Set(session.selection.map((tag) => tag.objectId))];
   }
 
   function joinOrder(objectIds) {
@@ -115,7 +111,7 @@ export function createObjectActions({ document, session }) {
 
   function separateTarget() {
     if (session.openObjectId !== null) return { objectId: session.openObjectId };
-    const objectIds = selectedObjectIds();
+    const objectIds = session.selectedObjectIds();
     if (!objectIds.length) return { message: SEPARATE_NEEDS_ONE };
     if (objectIds.length > 1) return { message: SEPARATE_ONE_AT_A_TIME };
     return { objectId: objectIds[0] };
@@ -224,9 +220,11 @@ export function createObjectActions({ document, session }) {
   function targets() {
     const open = session.openObjectId !== null;
     const ready = new Set();
-    if (joinOrder(selectedObjectIds()).length >= 2) ready.add('join');
+    if (joinOrder(session.selectedObjectIds()).length >= 2) ready.add('join');
     if (!separateTarget().message) ready.add('separate');
     if (open) ready.add('cleanUp');
+    if (session.targetObjectIds().length) ready.add('copy');
+    if (session.copiedText !== null) ready.add('paste');
     if (session.selection.some((tag) => tag.objectId === session.openObjectId)) ready.add('deleteSelection');
     return { selection: selectionText(), open, ready };
   }
@@ -236,7 +234,7 @@ export function createObjectActions({ document, session }) {
   // all of the object is selected.
   function selectionText() {
     const counts = { objects: 0, points: 0, lines: 0, faces: 0 };
-    for (const objectId of selectedObjectIds()) {
+    for (const objectId of session.selectedObjectIds()) {
       const tags = session.selection.filter((tag) => tag.objectId === objectId);
       if (objectId !== session.openObjectId || tags.length === itemCount(objectId)) counts.objects += 1;
       else for (const tag of tags) counts[COUNT_OF_KIND[tag.kind]] += 1;

@@ -2,6 +2,7 @@
 // them with the few notices that pass between them. No part reaches for
 // another on its own.
 import { errorText } from './core/statusText.js';
+import { boxCorners, worldBox } from './modeling/measure.js';
 import { findOpenings } from './modeling/openings.js';
 import { createBackgroundEdits } from './app/backgroundEdits.js';
 import { createDocument } from './app/document.js';
@@ -29,6 +30,7 @@ import { createOverlay } from './view/overlay.js';
 import { createCutPreview } from './view/cutPreview.js';
 import { createCleanUpPreview } from './view/cleanUpPreview.js';
 import { createOpeningsView } from './view/openingsView.js';
+import { createClipboard } from './input/clipboard.js';
 import { createPointer, isTextField } from './input/pointer.js';
 import { command, findCommand, settingValueAfter } from './ui/commands.js';
 import { createLibraryPanel, createTileList } from './ui/libraryPanel.js';
@@ -231,12 +233,45 @@ const ACTIONS = {
   cleanUp: () => objectEdit(objectActions.cleanUp),
   deleteSelection: () => objectEdit(objectActions.deleteSelection),
   makeNewObject: () => objectEdit(objectActions.makeNewObject),
+  // The buttons. The keys come in through the clipboard events below.
+  copy: () => copyWithButton(),
+  paste: () => pasteObjects(),
 };
 
 function objectEdit(action) {
   pointer.cancel();
   status.showMessage(action());
 }
+
+// Copies the objects and returns their text for the clipboard, or null.
+function copyObjects() {
+  const { text, message } = fileActions.copy();
+  status.showMessage(message);
+  return text;
+}
+
+// Pastes the clipboard's text, or the last copy when there is none given, and
+// makes sure that the new objects are in view.
+function pasteObjects(text) {
+  objectEdit(() => {
+    const { objectIds, message } = fileActions.paste(text);
+    const box = worldBox(doc.scene, objectIds);
+    if (box) stage.showPositions(boxCorners(box));
+    return message;
+  });
+}
+
+async function copyWithButton() {
+  const text = copyObjects();
+  if (text === null) return;
+  try {
+    await clipboard.write(text);
+  } catch {
+    status.showMessage(errorText('The browser blocked the clipboard, so only the Paste button in this window has this copy.'));
+  }
+}
+
+const clipboard = createClipboard({ page, view, onCopy: copyObjects, onPaste: pasteObjects });
 
 function run(name) {
   const row = command(name);
@@ -268,7 +303,7 @@ view.addEventListener('keydown', (keyEvent) => {
   // A focused list uses its own keys, as in the old app.
   if (keyEvent.target?.tagName === 'SELECT') return;
   const row = findCommand(keyEvent);
-  if (!row) return;
+  if (!row || row.browserEvent) return;
   // In a text box, most keys type. Escape also leaves the box.
   const typing = isTextField(keyEvent.target);
   if (typing && !row.whileTyping) return;
