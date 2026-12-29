@@ -15,6 +15,9 @@
 //            object bar builds the 'objectBar' and 'looseLine' buttons.
 //   whileTyping  true when the key still runs while the user types in a
 //            text box, such as the library's name box. Other keys type.
+//   browserEvent  true when the browser turns the key into an event of its
+//            own, copy or paste, which input/clipboard.js handles. The key
+//            handler then leaves the key alone.
 //   preview  the name of the preview to show while the pointer is over the
 //            button, such as 'cleanUp' (see ui/previewWatch.js).
 //   setting  the setting the row changes. With `value`, the row sets that
@@ -209,6 +212,23 @@ export const COMMANDS = deepFreeze([
     group: 'objects',
     tooltip:
       'Delete what is selected in the open object. A selected face goes on its own, and its lines stay, so you can remove a thin wall that filled in by itself. Selected lines and points go the same way Erase removes them. Undo brings them back. Shortcut: Delete or Backspace.',
+  },
+  {
+    name: 'copy',
+    label: 'Copy',
+    key: 'mod+c',
+    group: 'objects',
+    browserEvent: true,
+    tooltip: 'Copy the selected objects, or the open object. It always takes whole objects, also when only a part is selected. Shortcut: ⌘C.',
+  },
+  {
+    name: 'paste',
+    label: 'Paste',
+    key: 'mod+v',
+    group: 'objects',
+    browserEvent: true,
+    tooltip:
+      'Add what you copied as new objects, in the first free place to the right. They are selected, so you can move them. The button pastes the last copy from this window. The key also pastes a copy from another Line Cube window. Shortcut: ⌘V.',
   },
   {
     name: 'done',

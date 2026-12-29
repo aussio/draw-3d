@@ -140,7 +140,7 @@ describe('library tiles', () => {
     actions.openText(shapeFileText('box.json'), 'box.json');
     actions.insertText(shapeFileText('box.json'), 'box.json', OFFSET);
     const [first, second] = document.scene.objects().map((object) => object.id);
-    const model = readScene(actions.tileText([second])).model;
+    const model = readScene(actions.objectsText([second])).model;
     expect(model.objects.map((object) => object.id)).toEqual([second]);
     expect(model.objects.map((object) => object.id)).not.toContain(first);
   });

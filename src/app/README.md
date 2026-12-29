@@ -7,8 +7,8 @@ Imports from: `modeling/`, `format/`, `doc/` and `core/`. The layer rules also a
 | File | Job |
 |---|---|
 | `document.js` | The scene and the cut lines, with undo, shape versions and the `changed` notice. |
-| `session.js` | Live settings, the camera, the selection, the open object, the chosen face, the loose line and the library save frame. Undo leaves them alone. |
-| `fileActions.js` | Save, Open, adding a dropped file, and saving or adding a library tile. |
+| `session.js` | Live settings, the camera, the selection, the open object, the chosen face, the loose line, the library save frame and the last copy. Undo leaves them alone. |
+| `fileActions.js` | Save, Open, adding a dropped file, saving or adding a library tile, and copy and paste. |
 | `workerJobs.js` | Runs one job at a time in a worker, with cancel and a time limit of 20 seconds. |
 | `backgroundEdits.js` | A slow edit that a worker makes while the page keeps drawing. |
 | `objectActions.js` | Done, Join, Separate, Clean up, Delete and "Make new object". `targets()` says what is selected and which of these actions can run now. |
@@ -43,9 +43,11 @@ A worker is a second thread of the browser. The page keeps drawing while a worke
 
 The open object is the one object that new lines go into, or null. The chosen face, `session.chosenFace`, is `{ objectId, faceId }` when the selection is exactly one face of the open object, and null otherwise. It comes from the selection and the open object, so it has no setter and is never saved. Draw and Cut work on its plane. The loose line is `{ objectId, edgeId }` of the last line when it touched nothing else in the open object, or null. It drives the "Make new object" button. A new open object, a file view or any document change drops it. Opening and closing an object is not an undo step.
 
+`session.targetObjectIds()` gives the objects that hold the selection, or else the open one. `session.copiedText` is the scene text of the last copy, or null. It is text and not ids, so it outlives the original.
+
 ## The file actions
 
-`createFileActions({ document, session, fileIO, library, now })` takes the storage parts as needs, so tests pass fakes. Each action returns the message for the status line. Save writes `doc.toData()` with the session's camera and every live setting as the view. A tile holds `scene.extract(objectIds)` with no view. A dropped file and a tile come in as their own closed objects: nothing opens, and nothing joins the open object. A tile object with no name takes the tile's name. A message that says the action failed, such as "Could not open ...", is an `errorText` from `core/statusText.js`, so the status line flashes orange.
+`createFileActions({ document, session, fileIO, library, now })` takes the storage parts as needs, so tests pass fakes. Each action returns the message for the status line. Save writes `doc.toData()` with the session's camera and every live setting as the view. A tile holds `scene.extract(objectIds)` with no view. A dropped file and a tile come in as their own closed objects: nothing opens, and nothing joins the open object. A tile object with no name takes the tile's name. `copy()` returns `{ text, message }`, with `text` null when there is nothing to copy. `paste(text)` returns `{ objectIds, message }`, with no ids when nothing was pasted. It reads the text with the same checks as Open, adds the objects as one undo step beside what is there, and selects them. With no `text`, it uses the last copy. A message that says the action failed, such as "Could not open ...", is an `errorText` from `core/statusText.js`, so the status line flashes orange.
 
 ## The object actions
 

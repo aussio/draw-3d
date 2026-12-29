@@ -64,6 +64,14 @@ describe('command table', () => {
     expect(keyHint(command('deleteSelection'))).toBeNull();
   });
 
+  it('has ⌘C and ⌘V for Copy and Paste, which the browser turns into its own events', () => {
+    expect(findCommand(press('c', { metaKey: true })).name).toBe('copy');
+    expect(findCommand(press('v', { ctrlKey: true })).name).toBe('paste');
+    expect(COMMANDS.filter((row) => row.browserEvent).map((row) => row.name)).toEqual(['copy', 'paste']);
+    expect(findCommand(press('c')).name).toBe('cutTool');
+    expect(findCommand(press('v')).name).toBe('moveTool');
+  });
+
   it('has J for Join, and no key for the other object rows', () => {
     expect(findCommand(press('j')).name).toBe('join');
     expect(['separate', 'done', 'makeNewObject'].map((name) => command(name).key)).toEqual([null, null, null]);

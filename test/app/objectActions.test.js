@@ -391,17 +391,17 @@ describe('targets', () => {
   it('counts a selection outside the open object by object', () => {
     const { session, actions, secondBox } = setUp({ twoBoxes: true });
     session.setSelection([tag(BOX_OBJECT, 'face', BOX_FRONT), tag(BOX_OBJECT, 'point', BOX_POINT)]);
-    expect(actions.targets()).toEqual({ selection: '1 object', open: false, ready: new Set(['separate']) });
+    expect(actions.targets()).toEqual({ selection: '1 object', open: false, ready: new Set(['separate', 'copy']) });
     session.setSelection([tag(BOX_OBJECT, 'face', BOX_FRONT), tag(secondBox, 'face', session.selection[0].id)]);
-    expect(actions.targets()).toEqual({ selection: '2 objects', open: false, ready: new Set(['join']) });
+    expect(actions.targets()).toEqual({ selection: '2 objects', open: false, ready: new Set(['join', 'copy']) });
   });
 
   it('counts the items in the open object, or the object when all of it is selected', () => {
     const { document, session, actions } = setUp();
     session.setOpenObject(BOX_OBJECT);
-    expect(actions.targets()).toEqual({ selection: null, open: true, ready: new Set(['separate', 'cleanUp']) });
+    expect(actions.targets()).toEqual({ selection: null, open: true, ready: new Set(['separate', 'cleanUp', 'copy']) });
     session.setSelection([tag(BOX_OBJECT, 'edge', BOX_LINE), tag(BOX_OBJECT, 'face', BOX_FRONT)]);
-    expect(actions.targets()).toEqual({ selection: '1 line and 1 face', open: true, ready: new Set(['separate', 'cleanUp', 'deleteSelection']) });
+    expect(actions.targets()).toEqual({ selection: '1 line and 1 face', open: true, ready: new Set(['separate', 'cleanUp', 'deleteSelection', 'copy']) });
     const shape = document.scene.shapeOfObject(BOX_OBJECT);
     session.setSelection([
       ...shape.points().map(({ id }) => tag(BOX_OBJECT, 'point', id)),

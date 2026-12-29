@@ -100,11 +100,23 @@ export function createViewport() {
     return fromDevice(0, 0, FAR_DEPTH).sub(near).normalize().toArray();
   }
 
+  // How many meters the camera must move straight back for these positions to
+  // show within the middle `share` of the screen. It is 0 when they already do.
+  function backOffToShow(points, share) {
+    const missing = points.map((point) => {
+      const clip = new Vector4(...point, 1).applyMatrix4(worldToClip);
+      // `w` is the depth, the only part that grows as the camera backs off.
+      return Math.max(Math.abs(clip.x), Math.abs(clip.y)) / share - clip.w;
+    });
+    return Math.max(0, ...missing);
+  }
+
   return {
     get size() {
       return { width, height };
     },
     setCamera,
+    backOffToShow,
     toScreen,
     rayAt,
     mixOnScreen,
