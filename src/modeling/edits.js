@@ -3,7 +3,7 @@
 // `segments` and `detail` come in as arguments. Positions are in object space.
 import { Vector3 } from 'three';
 import { STRAIGHT_CURVE, curveInSpace, curvePoints, curves, isClosedPath, isGoodClosedCurve } from '../core/curves.js';
-import { byNumber, closestOnSegment, distance } from '../core/planar.js';
+import { byNumber, closestOnSegment, distance, isOnPlane } from '../core/planar.js';
 import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, roundPosition } from '../core/tolerances.js';
 import { linePoints, loopPath } from '../doc/linePath.js';
@@ -16,7 +16,6 @@ import {
   fillFacesAround,
   fillsHole,
   holdsArea,
-  isOnPlane,
   isSimpleLoop,
   loopKey,
   orientClosedSurfaces,

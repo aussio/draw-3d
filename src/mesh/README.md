@@ -6,7 +6,7 @@ Imports from: `doc/` and `core/`. Files in `mesh/` may import each other. The ca
 
 | File | Job |
 |---|---|
-| `meshing.js` | One face, or every face of a shape, as `{ positions, indices }` in shape space. Cut also uses three parts of it to build its solids: `isPatch`, `flatMesh` and `spreadOnPieces`. |
+| `meshing.js` | One face, or every face of a shape, as `{ positions, indices }` in shape space. Cut also uses four parts of it to build its solids: `isPatch`, `bentMesh`, `flatMesh` and `spreadOnPieces`. |
 | `meshCache.js` | The sampled lines and the meshes of each shape, kept while its shape version stays the same. It also keeps a few points around each line and a box around each face, so picking can skip the ones far from the pen. |
 
 ## What a mesh is
@@ -23,11 +23,12 @@ Texture coordinates come later, as a third list with one `u, v` pair per mesh po
 
 The rules are "Fill and detail" in [docs/format-v4.md](../../docs/format-v4.md).
 
-- **4 entries, no holes: a patch.** A Coons patch, a grid stretched between the 4 sides. Corner (0, 0) is the start of the first entry, u runs along the first entry, and v runs back along the last entry. The grid count in each direction is the largest of `detail` and the piece counts of the two sides that run that way. A side with fewer pieces keeps all its samples and gets extra points on its sampled pieces, spread by length. Grid points on the outline come straight from the samples, so they match bit for bit.
-- **3 entries, no holes: a fan.** Triangles from the start of the first entry to every piece of the outline. Along a straight side with several pieces, the fan makes slivers with no area. They stay, so every sample is a corner of the mesh.
+- **Flat, with any number of entries: flat.** All lines within 1 mm of one plane. The fill stops exactly at the outline. A patch or a fan can spill over a flat outline that curves inward, such as one with an arc cut out.
+- **Bent, 4 entries, no holes: a patch.** A Coons patch, a grid stretched between the 4 sides. Corner (0, 0) is the start of the first entry, u runs along the first entry, and v runs back along the last entry. The grid count in each direction is the largest of `detail` and the piece counts of the two sides that run that way. A side with fewer pieces keeps all its samples and gets extra points on its sampled pieces, spread by length. Grid points on the outline come straight from the samples, so they match bit for bit.
+- **Bent, 3 entries, no holes: a fan.** Triangles from the start of the first entry to every piece of the outline. Along a straight side with several pieces, the fan makes slivers with no area. They stay, so every sample is a corner of the mesh.
 - **Anything else, and every face with holes: flat.** The sampled outline and holes are laid flat on the plane of the outline's Newell normal, and `triangulateFlat` in `core/planar.js` fills them. The mesh keeps the real positions. A face with no area gives an empty mesh.
 
 ## How to add
 
-- **A new fill.** Add one function next to `patchMesh`, `fanMesh` and `flatMesh` that takes the sampled loops and returns `toMesh(points, triangles)`. Choose it in `meshFace`, and add a test in `test/mesh/meshing.test.js` that shared lines still meet.
+- **A new fill.** Add one function next to `patchMesh`, `fanMesh` and `flatMesh` that takes the sampled loops and returns `toMesh(points, triangles)`. Choose it in `bentMesh`, and add a test in `test/mesh/meshing.test.js` that shared lines still meet.
 - **A new mesh list, such as texture coordinates.** Build it in each fill function and add it in `toMesh`, with one entry per mesh point.

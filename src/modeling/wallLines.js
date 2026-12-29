@@ -4,13 +4,12 @@
 import { curves } from '../core/curves.js';
 import { spotInside } from '../core/flatAreas.js';
 import { distanceToLine, piecesBetween } from '../core/paths.js';
-import { distance, fromFlat, toFlat } from '../core/planar.js';
+import { distance, fromFlat, isOnPlane, toFlat } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { entryPath, linePoints, loopPath } from '../doc/linePath.js';
 import { edgeIdsOf } from '../doc/shape.js';
 import { lineThrough } from './chainLines.js';
 import { drawLine } from './edits.js';
-import { isOnPlane } from './faceFinding.js';
 
 // The new lines that `paths` make on the wall, as { a, b, fields } in the
 // object's space, ready for drawOnWall. Each path is { parts, closed }: its

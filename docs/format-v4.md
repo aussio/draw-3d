@@ -169,7 +169,8 @@ This closed path is a square loop of side 2 m that starts and ends on point 1:
 
 ### Fill and detail
 
-- A loop of 4 entries fills as a patch: a grid stretched between its 4 sides. A loop of 3 entries fills as a fan from one corner. Any other face, and any face with holes, fills flat on its best-fit plane. That includes a loop of one closed path, such as a disc.
+- A face is flat when all of its sampled lines lie within 1 mm of one plane. A flat face fills exactly to its outline, whatever its number of entries.
+- On a bent face, a loop of 4 entries fills as a patch: a grid stretched between its 4 sides. A loop of 3 entries fills as a fan from one corner. Any other face, and any face with holes, fills flat on its best-fit plane. That includes a loop of one closed path, such as a disc.
 - The start of the first outline entry is the (0, 0) corner of the patch. The u direction runs along the first entry, and the v direction runs back along the last entry. On a front-facing patch, u × v points out of the front.
 - `detail` is the smallest grid size inside a patch, in each direction. The default is 1. The allowed range is 1 to 256. A flat face uses 1.
 - A missing `detail` always means 1. A new 4-sided face gets its `detail` from a drawing setting, which defaults to 16.

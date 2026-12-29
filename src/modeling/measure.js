@@ -3,11 +3,11 @@
 // lies in the world, the outline around several faces, whether a line is apart
 // from the rest, and the box around objects with the free place beside others.
 import { Box3, Vector3 } from 'three';
-import { distance, heightAbove, planeFrame, signedArea, toFlat } from '../core/planar.js';
+import { distance, heightAbove, isOnPlane, planeFrame, signedArea, toFlat } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
 import { linePoints, loopPath } from '../doc/linePath.js';
 import { edgeIdsOf } from '../doc/shape.js';
-import { facePlane, isOnPlane } from './faceFinding.js';
+import { facePlane } from './faceFinding.js';
 
 // The plane of a bent face can sit off the face's lines by up to the face's
 // bend, and can reach past them by as much. So the box of a piece grows by this

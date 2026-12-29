@@ -3,8 +3,9 @@
 // meshes enclose the right volume.
 import { describe, expect, it } from 'vitest';
 import { closestOnSegment, newellNormal } from '../../src/core/planar.js';
+import { loopPath } from '../../src/doc/linePath.js';
 import { createShape } from '../../src/doc/shape.js';
-import { meshFace, meshShape, sampleLines } from '../../src/mesh/meshing.js';
+import { bentMesh, meshFace, meshShape, sampleLines } from '../../src/mesh/meshing.js';
 import { readShapeFile } from '../doc/shapeChecks.js';
 
 // A mesh point this close to a sampled piece of a line lies on that line.
@@ -53,6 +54,8 @@ const SPREAD_SEGMENTS = [2, 1, 5, 1];
 const SPREAD_GRID_COLUMNS = 5;
 const BENT_BOTTOM = { type: 'path', n: [0, 0, 1], points: [[0.25, -0.25]] };
 const EVEN_PIECE_RATIO = 2;
+// A line on the bottom of a triangle that leans over and hides from its start.
+const DENT = { type: 'path', n: [0, 0, 1], points: [[0.6, 0.05], [0.05, 0.5], [0.8, 0.05]] };
 // Areas of the right triangle with unit legs, and of the pentagon under the
 // patch: a unit square plus a triangle 1 m wide and 0.5 m high.
 const TRIANGLE_AREA = 1 / 2;
@@ -173,6 +176,11 @@ function meshVolume(meshes) {
   return volume;
 }
 
+// Twice the area of a loop, along its facing direction.
+function newellSum(points) {
+  return points.reduce((sum, point, index) => cross(point, points[(index + 1) % points.length]).map((value, axis) => value + sum[axis]), [0, 0, 0]);
+}
+
 // The Newell normal of a face's sampled outline, which defines its front.
 function sampledOutlineNormal(shape, face) {
   const lineSamples = sampleLines(shape);
@@ -258,7 +266,7 @@ describe('lines shared by two faces', () => {
 describe('patch fill', () => {
   it('gives a 16 by 16 grid for detail 16 with straight sides', () => {
     const shape = squareShape({ detail: PATCH_DETAIL });
-    const mesh = meshFace(shape, shape.faces()[0]);
+    const mesh = bentMesh(shape, shape.faces()[0], sampleLines(shape));
     const points = meshPoints(mesh);
     expect(points).toHaveLength((PATCH_DETAIL + 1) ** 2);
     expect(mesh.indices).toHaveLength(PATCH_DETAIL * PATCH_DETAIL * 2 * 3);
@@ -273,7 +281,7 @@ describe('patch fill', () => {
 
   it('starts at the first entry, with u along it and v back along the last entry', () => {
     const shape = squareShape({ detail: SMALL_DETAIL });
-    const points = meshPoints(meshFace(shape, shape.faces()[0]));
+    const points = meshPoints(bentMesh(shape, shape.faces()[0], sampleLines(shape)));
     expect(points[0]).toEqual([0, 0, 0]);
     expect(points[SMALL_DETAIL]).toEqual([1, 0, 0]);
     expect(points[points.length - 1]).toEqual([1, 1, 0]);
@@ -282,7 +290,7 @@ describe('patch fill', () => {
   it('takes the grid count from the side with the most pieces in each direction', () => {
     const segments = [BOTTOM_SEGMENTS, SIDE_SEGMENTS, TOP_SEGMENTS, 1];
     const shape = squareShape({ detail: 1, segments });
-    const points = meshPoints(meshFace(shape, shape.faces()[0]));
+    const points = meshPoints(bentMesh(shape, shape.faces()[0], sampleLines(shape)));
     expect(points).toHaveLength((BOTTOM_SEGMENTS + 1) * (SIDE_SEGMENTS + 1));
   });
 
@@ -290,7 +298,7 @@ describe('patch fill', () => {
     const shape = squareShape({ width: SPREAD_WIDTH, segments: SPREAD_SEGMENTS, curves: [BENT_BOTTOM] });
     const face = shape.faces()[0];
     const samples = sampleLines(shape).get(face.loops[0][0]);
-    const bottomRow = meshPoints(meshFace(shape, face)).slice(0, SPREAD_GRID_COLUMNS + 1);
+    const bottomRow = meshPoints(bentMesh(shape, face, sampleLines(shape))).slice(0, SPREAD_GRID_COLUMNS + 1);
     for (const sample of samples) expect(bottomRow).toContainEqual(sample);
     const sampleLengths = samples.slice(1).map((point, index) => Math.hypot(...subtract(point, samples[index])));
     expect(sampleLengths[0]).not.toBeCloseTo(sampleLengths[1]);
@@ -300,10 +308,30 @@ describe('patch fill', () => {
 
   it('meshes a bent patch through its four lifted corners', () => {
     const shape = squareShape({ detail: SMALL_DETAIL, lift: [0, 0, 1, 0] });
-    const points = meshPoints(meshFace(shape, shape.faces()[0]));
+    const points = meshPoints(bentMesh(shape, shape.faces()[0], sampleLines(shape)));
     expect(points[points.length - 1]).toEqual([1, 1, 1]);
     const middle = points[Math.floor(points.length / 2)];
     expect(middle[2]).toBeCloseTo(BENT_MIDDLE_HEIGHT, AREA_DIGITS);
+  });
+});
+
+describe('flat faces whose outline curves inward', () => {
+  // A triangle outside the outline adds area, so the area alone finds it.
+  const outlineArea = (shape, face) => Math.hypot(...newellSum(loopPath(shape, face.loops[0]))) / 2;
+
+  it('fill only the inside of 4 sides with two arcs cut out', () => {
+    const shape = fileShape('bugs/extra-face-arcs.json');
+    const [face] = shape.faces();
+    expect(meshArea(meshFace(shape, face))).toBeCloseTo(outlineArea(shape, face), AREA_DIGITS);
+  });
+
+  it('fill only the inside of 3 sides with a deep dent', () => {
+    const shape = createShape({ id: 's1' });
+    const corners = [[0, 0, 0], [1, 0, 0], [0, 1, 0]].map((position) => shape.addPoint(position));
+    const lines = corners.map((pointId, index) => shape.addEdge({ a: pointId, b: corners[(index + 1) % corners.length], ...(index === 0 && { segments: DENT.points.length + 1, curve: DENT }) }));
+    shape.addFace({ loops: [lines] });
+    const [face] = shape.faces();
+    expect(meshArea(meshFace(shape, face))).toBeCloseTo(outlineArea(shape, face), AREA_DIGITS);
   });
 });
 
@@ -313,7 +341,7 @@ describe('fan and flat fill', () => {
     const corners = [[0, 0, 0], [1, 0, 0], [0, 1, 0]].map((position) => shape.addPoint(position));
     const lines = corners.map((pointId, index) => shape.addEdge({ a: pointId, b: corners[(index + 1) % corners.length], segments: SIDE_SEGMENTS }));
     shape.addFace({ loops: [lines] });
-    const mesh = meshFace(shape, shape.faces()[0]);
+    const mesh = bentMesh(shape, shape.faces()[0], sampleLines(shape));
     expect(meshPoints(mesh)[0]).toEqual([0, 0, 0]);
     expect(mesh.indices.filter((pointIndex, index) => index % 3 === 0).every((pointIndex) => pointIndex === 0)).toBe(true);
     expect(meshArea(mesh)).toBeCloseTo(TRIANGLE_AREA, AREA_DIGITS);

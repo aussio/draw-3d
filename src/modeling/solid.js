@@ -6,7 +6,7 @@ import { isStraight } from '../core/paths.js';
 import { MIN_LOOP_POINTS, TRIPLE_PRODUCT_PER_VOLUME, distance } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { loopPath } from '../doc/linePath.js';
-import { flatMesh, isPatch, meshFace, sampleLines, spreadOnPieces } from '../mesh/meshing.js';
+import { bentMesh, flatMesh, isPatch, sampleLines, spreadOnPieces } from '../mesh/meshing.js';
 import { faceBend } from './measure.js';
 import { sheetOfFace } from './sheets.js';
 
@@ -48,7 +48,7 @@ function closedMesh(shape, faceIds) {
   const triangles = [];
   const triangleFaces = [];
   for (const { face, flat } of faces) {
-    const corners = flat ? flatTriangles(face.loops.map((loop) => loopPath(shape, loop, samples))) : meshTriangles(meshFace(shape, face, samples));
+    const corners = flat ? flatTriangles(face.loops.map((loop) => loopPath(shape, loop, samples))) : meshTriangles(bentMesh(shape, face, samples));
     if (!corners.length) return null;
     triangles.push(...corners.flat().map(pointIndex));
     triangleFaces.push(...corners.map(() => face.id));
