@@ -23,7 +23,6 @@ import {
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { sampleLines } from '../mesh/meshing.js';
 import { screenDistance } from '../query/viewport.js';
 
 // Line width in screen pixels. Selected lines are a little wider, as in the
@@ -75,22 +74,43 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
   const openBoxMaterial = new LineDashedMaterial({ color: new Color(palette.openBox), dashSize: OPEN_BOX_DASH, gapSize: OPEN_BOX_GAP });
   const root = new Group();
   stage.scene.add(root);
-  // Each point ball with its world position and its current size.
-  let pointBalls = [];
+  // What is drawn for each object, by object id: { key, items, pointBalls }.
+  // `items` are its Three.js objects in the root. Each entry of `pointBalls`
+  // is a point ball with its world position and its current size.
+  const drawnObjects = new Map();
 
-  // Builds every object again. It runs after each document change and
-  // after show faces, show lines, show points, the selection, the open
-  // object or the save frame changes.
+  // Brings the screen up to date after each document change and after show
+  // faces, show lines, show points, the selection, the open object or the
+  // save frame changes. It builds only the objects that look different now,
+  // so a drag costs what the moved object costs, not the whole scene.
   function rebuild() {
-    clear();
     const scene = document.scene;
     meshCache.dropMissing(scene.shapes().map((shape) => shape.id));
-    for (const object of scene.objects()) {
-      if (object.shape === null || !isShown(object.id)) continue;
-      const group = objectGroup(object, scene.shape(object.shape));
-      root.add(group);
-      if (object.id === shownOpenObject()) addOpenBox(group, scene.shape(object.shape));
+    const shown = scene.objects().filter((object) => object.shape !== null && isShown(object.id));
+    const shownIds = new Set(shown.map((object) => object.id));
+    for (const objectId of [...drawnObjects.keys()]) if (!shownIds.has(objectId)) removeDrawn(objectId);
+    for (const object of shown) {
+      const key = lookKey(object);
+      if (drawnObjects.get(object.id)?.key === key) continue;
+      removeDrawn(object.id);
+      const drawn = { key, ...drawObject(object, scene.shape(object.shape)) };
+      drawnObjects.set(object.id, drawn);
+      root.add(...drawn.items);
     }
+  }
+
+  // Everything that decides how an object looks. Anything new that
+  // `drawObject` reads must go in here too, or the object keeps its old look.
+  function lookKey({ id, shape, transform }) {
+    const { showLines, showFaces, showPoints } = session.settings;
+    const selected = Object.values(selectedIds(id)).map((ids) => [...ids]);
+    return JSON.stringify([shape, document.shapeVersion(shape), transform, showLines, showFaces, showPoints, selected, isFaded(id), id === shownOpenObject()]);
+  }
+
+  function drawObject(object, shape) {
+    const { group, pointBalls } = objectGroup(object, shape);
+    const box = object.id === shownOpenObject() ? openBox(group, shape) : null;
+    return { items: box ? [group, box] : [group], pointBalls };
   }
 
   // The open object, or null. The save frame hides it, so the view looks
@@ -106,19 +126,19 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
   }
 
   // The dotted box around the open object's lines and points, in world
-  // space.
-  function addOpenBox(group, shape) {
+  // space, or null when it has none.
+  function openBox(group, shape) {
     const bounds = new Box3();
     const add = (position) => bounds.expandByPoint(new Vector3(...position).applyMatrix4(group.matrixWorld));
-    for (const samples of sampleLines(shape).values()) samples.forEach(add);
+    for (const samples of meshCache.shapeLines(shape).values()) samples.forEach(add);
     for (const point of shape.points()) add(shape.pointPosition(point.id));
-    if (bounds.isEmpty()) return;
+    if (bounds.isEmpty()) return null;
     bounds.expandByScalar(OPEN_BOX_MARGIN);
     const size = bounds.getSize(new Vector3());
     const box = new LineSegments(new EdgesGeometry(new BoxGeometry(size.x, size.y, size.z)), openBoxMaterial);
     bounds.getCenter(box.position);
     box.computeLineDistances();
-    root.add(box);
+    return box;
   }
 
   // While the library save frame is up, only the objects the tile will hold
@@ -128,18 +148,18 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
     return frame === null || frame.objectIds.includes(objectId);
   }
 
-  function clear() {
-    for (const group of [...root.children]) {
-      root.remove(group);
-      group.traverse((item) => {
+  function removeDrawn(objectId) {
+    for (const drawn of drawnObjects.get(objectId)?.items ?? []) {
+      root.remove(drawn);
+      drawn.traverse((item) => {
         if (item.geometry && item.geometry !== pointGeometry) item.geometry.dispose();
       });
     }
-    pointBalls = [];
+    drawnObjects.delete(objectId);
   }
 
   // One group per object, placed by its transform, holding its shape in
-  // shape space.
+  // shape space, with its point balls.
   function objectGroup(object, shape) {
     const group = new Group();
     const { translation, rotation, scale } = object.transform;
@@ -147,18 +167,20 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
     group.updateMatrixWorld();
     const selected = selectedIds(object.id);
     const faded = isFaded(object.id);
-    for (const [edgeId, samples] of sampleLines(shape)) {
+    for (const [edgeId, samples] of meshCache.shapeLines(shape)) {
       const isSelected = selected.edge.has(edgeId);
       if (session.settings.showLines || isSelected) group.add(lineObject(samples, isSelected, faded));
     }
     if (session.settings.showFaces) {
       for (const [faceId, mesh] of meshCache.shapeMeshes(shape)) group.add(faceObject(mesh, selected.face.has(faceId), faded));
     }
+    const pointBalls = [];
     for (const point of shape.points()) {
       const isSelected = selected.point.has(point.id);
-      if (session.settings.showPoints || isSelected) group.add(pointBall(group, shape.pointPosition(point.id), isSelected, faded));
+      if (session.settings.showPoints || isSelected) pointBalls.push(pointBall(group, shape.pointPosition(point.id), isSelected, faded));
     }
-    return group;
+    for (const { ball } of pointBalls) group.add(ball);
+    return { group, pointBalls };
   }
 
   // The ids of one object's selected points, lines and faces, by tag kind.
@@ -189,8 +211,7 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
   function pointBall(group, position, selected, faded) {
     const ball = new Mesh(pointGeometry, selected ? selectedPointMaterial : faded ? fadedPointMaterial : pointMaterial);
     ball.position.fromArray(position);
-    pointBalls.push({ ball, world: ball.position.clone().applyMatrix4(group.matrixWorld).toArray(), size: null });
-    return ball;
+    return { ball, world: ball.position.clone().applyMatrix4(group.matrixWorld).toArray(), size: null };
   }
 
   // Each frame: line widths follow the window size, and points near the pen
@@ -200,7 +221,7 @@ export function createSceneView({ stage, palette, document, session, meshCache, 
     lineMaterial.resolution.set(width, height);
     selectedLineMaterial.resolution.set(width, height);
     fadedLineMaterial.resolution.set(width, height);
-    for (const entry of pointBalls) {
+    for (const entry of [...drawnObjects.values()].flatMap((drawn) => drawn.pointBalls)) {
       const target = pointSize(entry.world, hoverScreen);
       entry.size = entry.size === null ? target : entry.size + (target - entry.size) * POINT_EASING;
       entry.ball.scale.setScalar(entry.size);

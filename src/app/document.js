@@ -3,8 +3,9 @@
 // versions and the changed notice all come from this one place.
 import { createScene } from '../doc/scene.js';
 
-// The old app kept this many undo steps. Each step holds two copies of the
-// document's plain data, so the limit bounds the memory undo uses.
+// The old app kept this many undo steps. Each step holds the plain data
+// from before and after it, so the limit bounds the memory undo uses. Steps
+// share the data of a shape that stays the same.
 const UNDO_STEP_LIMIT = 200;
 
 // A shape that has not changed since the document was made has this version.
