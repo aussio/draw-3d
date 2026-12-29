@@ -7,8 +7,9 @@ import { COMMANDS, command } from './commands.js';
 import { createControls, listSettingNames } from './controls.js';
 import { createDropdowns, createOpener } from './dropdowns.js';
 
-// The tools that draw or drag along a direction and snap.
+// The tools that draw or drag along a direction that the user picks.
 const LINE_TOOLS = Object.freeze(['draw', 'move', 'cut']);
+const SNAP_TOOLS = Object.freeze([...LINE_TOOLS, 'extrude']);
 const PEN_TOOLS = Object.freeze(['draw', 'cut']);
 
 // Where each control sits. An item is a command group (its buttons in one
@@ -25,7 +26,7 @@ const LAYOUT = Object.freeze({
   // it stays in place when the tool changes.
   toolOptions: [
     { tools: LINE_TOOLS, title: 'Direction', items: [{ group: 'lineDirection' }] },
-    { tools: LINE_TOOLS, items: [{ list: 'grid' }, { command: 'snapToPoints' }] },
+    { tools: SNAP_TOOLS, items: [{ list: 'grid' }, { command: 'snapToPoints' }] },
     { tools: PEN_TOOLS, title: 'Line kind', items: [{ group: 'lineKind' }] },
     { tools: PEN_TOOLS, items: [{ slider: 'handWobble' }] },
     { tools: ['draw'], items: [{ command: 'boxFromThreeLines' }] },

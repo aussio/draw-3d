@@ -58,6 +58,16 @@ export const COMMANDS = deepFreeze([
       'Drag a point to move it. Lines and faces that use the point bend with it. Drop it on another point to join the two points. In the open object, drag a selected point, line or face to move all of the selection together.',
   },
   {
+    name: 'extrudeTool',
+    label: 'Extrude',
+    key: 't',
+    group: 'tool',
+    setting: 'tool',
+    value: 'extrude',
+    tooltip:
+      'Drag a flat face to pull it out into a new section. A circle becomes a cylinder. The end face stays selected, so you can drag it again to add a section, or change to Move to bend the shape.',
+  },
+  {
     name: 'cutTool',
     label: 'Cut',
     key: 'c',

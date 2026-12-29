@@ -20,7 +20,7 @@ export const CLEAN_UP_DISTANCE_MAX = 0.05;
 // lowest and highest allowed value of a number. `choices` lists every
 // allowed value of a choice.
 export const SETTINGS = deepFreeze([
-  { name: 'tool', default: 'draw', type: 'choice', choices: ['draw', 'select', 'move', 'cut', 'erase'] },
+  { name: 'tool', default: 'draw', type: 'choice', choices: ['draw', 'select', 'move', 'extrude', 'cut', 'erase'] },
   // What a drag in Draw and Cut makes: the line as the hand draws it, a true
   // circle, or a true arc.
   { name: 'lineKind', default: 'line', type: 'choice', choices: ['line', 'circle', 'arc'] },

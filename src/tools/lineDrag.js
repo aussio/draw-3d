@@ -11,7 +11,7 @@ import { screenDistance } from '../query/viewport.js';
 
 // Screen pixels the pen must move before a drag counts, so a tap does not
 // draw and the first direction is clear.
-const START_MOVE_PIXELS = 6;
+export const START_MOVE_PIXELS = 6;
 // In auto direction, a new axis must score this much better than the current
 // one to take over, so the line does not flicker between two axes.
 const AXIS_STICKINESS = 0.08;

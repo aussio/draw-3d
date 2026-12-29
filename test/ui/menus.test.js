@@ -71,6 +71,7 @@ describe('the smart menu', () => {
       draw: [...SHARED, ...LINE_KINDS, 'handWobble', 'boxFromThreeLines'],
       cut: [...SHARED, ...LINE_KINDS, 'handWobble'],
       move: SHARED,
+      extrude: ['grid', 'snapToPoints'],
       select: [],
       erase: [],
     };

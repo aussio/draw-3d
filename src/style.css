@@ -78,7 +78,7 @@ body {
   --bar-gap: 8px;
   --side-top: calc(var(--edge) + var(--bar-height) + var(--bar-gap));
   --status-room: 48px;
-  --tool-strip-width: 92px;
+  --tool-strip-width: 104px;
   --smart-menu-width: 270px;
   --dropdown-width: 250px;
 }

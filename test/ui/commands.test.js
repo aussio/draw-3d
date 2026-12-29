@@ -28,10 +28,10 @@ describe('command table', () => {
     }
   });
 
-  it('has the old keys for Select, Move, Cut and Erase', () => {
+  it('has a key for Select, Move, Extrude, Cut and Erase', () => {
     const toolValues = COMMANDS.filter((row) => row.setting === 'tool').map((row) => row.value);
-    expect(toolValues).toEqual(['draw', 'select', 'move', 'cut', 'erase']);
-    expect(['s', 'v', 'c', 'e'].map((key) => findCommand(press(key)).name)).toEqual(['selectTool', 'moveTool', 'cutTool', 'eraseTool']);
+    expect(toolValues).toEqual(['draw', 'select', 'move', 'extrude', 'cut', 'erase']);
+    expect(['s', 'v', 't', 'c', 'e'].map((key) => findCommand(press(key)).name)).toEqual(['selectTool', 'moveTool', 'extrudeTool', 'cutTool', 'eraseTool']);
   });
 
   it('has K for Clean up', () => {

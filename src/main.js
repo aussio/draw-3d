@@ -21,6 +21,7 @@ import { createSnapping } from './query/snapping.js';
 import { createDrawTool } from './tools/drawTool.js';
 import { createSelectTool } from './tools/selectTool.js';
 import { createMoveTool } from './tools/moveTool.js';
+import { createExtrudeTool } from './tools/extrudeTool.js';
 import { createEraseTool } from './tools/eraseTool.js';
 import { createCutTool } from './tools/cutTool.js';
 import { readPalette } from './view/palette.js';
@@ -114,6 +115,7 @@ const tools = {
   draw: createDrawTool(toolContext),
   select: createSelectTool(toolContext),
   move: createMoveTool(toolContext),
+  extrude: createExtrudeTool(toolContext),
   cut: createCutTool({ ...toolContext, cutPlans, backgroundEdits }),
   erase: createEraseTool(toolContext),
 };
