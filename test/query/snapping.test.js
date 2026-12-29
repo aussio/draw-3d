@@ -157,3 +157,19 @@ describe('snapping: on a plane', () => {
     expect(onPlane.snap).toBe('point');
   });
 });
+
+describe('snapping: on a slanted axis', () => {
+  const { snapping, viewport } = queryParts('box.json', CAMERA, BOX_MIDDLE);
+  const axis = { origin: LINE_START, direction: [Math.SQRT1_2, 0, Math.SQRT1_2] };
+
+  it('keeps a grid spot on the axis', () => {
+    const found = snapping.snap(viewport.toScreen([3.48, 0, 0.48]), { guide: axis, settings: settingsWith({ gridSize: 0.5 }) });
+    expect(found.snap).toBe('grid');
+    expect(distance(found.position, [3.5, 0, 0.5])).toBeLessThan(1e-9);
+  });
+
+  it('takes the spot square to where the pen points on a plane', () => {
+    const found = snapping.snap(viewport.toScreen([4, 0, 0]), { guide: { ...axis, normal: GROUND.normal }, settings: settingsWith(), noSnap: true });
+    expect(distance(found.position, [3.5, 0, 0.5])).toBeLessThan(1e-9);
+  });
+});

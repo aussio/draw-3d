@@ -25,6 +25,7 @@ const RIGHT_BUTTON = 2;
 const ODD_SEGMENTS = 17;
 const NOTHING = { selection: null, open: false, ready: new Set() };
 const DIRECTIONS = ['autoDirection', 'xDirection', 'yDirection', 'zDirection', 'freeDirection'];
+const LINE_KINDS = ['lineKindLine', 'lineKindCircle', 'lineKindArc'];
 const SHARED = [...DIRECTIONS, 'grid', 'snapToPoints'];
 const ACTIONS = ['join', 'separate', 'deleteSelection', 'cleanUp', 'cleanUpDistance'];
 
@@ -67,8 +68,8 @@ describe('the smart menu', () => {
   it('shows only what fits the tool, with the shared controls first', () => {
     const { shownIn, setTool } = menusSetUp();
     const expected = {
-      draw: [...SHARED, 'handWobble', 'boxFromThreeLines'],
-      cut: [...SHARED, 'handWobble'],
+      draw: [...SHARED, ...LINE_KINDS, 'handWobble', 'boxFromThreeLines'],
+      cut: [...SHARED, ...LINE_KINDS, 'handWobble'],
       move: SHARED,
       select: [],
       erase: [],

@@ -74,6 +74,37 @@ export const COMMANDS = deepFreeze([
     tooltip: 'Tap or scrub over lines and points to erase them.',
   },
 
+  // --- line kind ---
+  {
+    name: 'lineKindLine',
+    label: 'Line',
+    key: null,
+    group: 'lineKind',
+    setting: 'lineKind',
+    value: 'line',
+    tooltip: 'Draw lines as your hand draws them.',
+  },
+  {
+    name: 'lineKindCircle',
+    label: 'Circle',
+    key: 'r',
+    group: 'lineKind',
+    setting: 'lineKind',
+    value: 'circle',
+    backTo: 'line',
+    tooltip: 'Draw a true circle. Press on the middle, drag out to the edge and let go. Tap again to go back to Line.',
+  },
+  {
+    name: 'lineKindArc',
+    label: 'Arc',
+    key: 'u',
+    group: 'lineKind',
+    setting: 'lineKind',
+    value: 'arc',
+    backTo: 'line',
+    tooltip: 'Draw a true arc. Drag from one end to the other and let go. Then move to bend it, and click to finish. It snaps to a half circle. Tap again to go back to Line.',
+  },
+
   // --- line direction ---
   {
     name: 'autoDirection',

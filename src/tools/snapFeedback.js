@@ -21,13 +21,14 @@ export const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [
 const LENGTH_DECIMALS = 2;
 
 // The small label next to a snapped marker, by snap kind.
-const SNAP_LABELS = Object.freeze({ point: 'point', grid: 'grid', align: 'level', line: 'on line' });
+const SNAP_LABELS = Object.freeze({ point: 'point', grid: 'grid', align: 'level', line: 'on line', halfCircle: 'half circle' });
 // The end of the status line, by snap kind.
 const SNAP_TEXTS = Object.freeze({
   point: 'joined to a point',
   align: 'level with another point',
   grid: 'on the grid',
   line: 'on a line',
+  halfCircle: 'a half circle',
 });
 const NO_SNAP_TEXT = 'no snapping';
 // The label and status for a point of an object the line does not join.
@@ -75,11 +76,11 @@ export function directionText(verb, end, lineDirection) {
 }
 
 // "<lead> · 1.00 long · on the grid", for a drag from `start` to the snapped
-// `end` of a line drag. `lead` is what the tool says first, and `joins` is
-// the same as for snapMarkers.
-export function dragStatus(lead, start, end, joins = null) {
+// `end` of a line drag. `lead` is what the tool says first, `joins` is the
+// same as for snapMarkers, and `measure` is what the length is, such as 'radius'.
+export function dragStatus(lead, start, end, joins = null, measure = 'long') {
   const length = distance(start.position, end.position).toFixed(LENGTH_DECIMALS);
   const owner = lineUpOwner(end, joins);
   const snapText = owner !== null ? `${LINE_UP_TEXT_START} ${owner}` : (SNAP_TEXTS[end.snap] ?? NO_SNAP_TEXT);
-  return `${lead} · ${length} long · ${snapText}`;
+  return `${lead} · ${length} ${measure} · ${snapText}`;
 }
