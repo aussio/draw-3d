@@ -9,7 +9,8 @@ import { Ray, Vector3 } from 'three';
 import { STRAIGHT_TYPE, isGoodClosedCurve } from '../core/curves.js';
 import { errorText } from '../core/statusText.js';
 import { ON_SURFACE_TOLERANCE, roundPosition } from '../core/tolerances.js';
-import { cutEdit } from '../cut/apply.js';
+import { FAILED_MESSAGE } from '../cut/apply.js';
+import { APPLY_CUT } from '../cut/cutJobs.js';
 import { screenDistance } from '../query/viewport.js';
 import { createLineDrawing } from './lineDrawing.js';
 
@@ -24,12 +25,20 @@ const CUT_LINE_LABEL = 'Cut line';
 const CUT_LABEL = 'Cut it out. Undo puts it back.';
 const CLEAR_LABEL = 'Removed the cut lines.';
 const START_HINT = 'Start a cut line on the shape: on a face, on a line, or on the end of another cut line.';
+const FINDING_STATUS = 'Looking for the cut…';
+const CUTTING_TEXTS = Object.freeze({
+  busy: 'Cutting… Nothing else can change until it is done. Press Escape to stop.',
+  cancelled: 'Stopped the cut. Nothing changed.',
+  timeLimit: 'That cut took too long, so it stopped. Nothing changed.',
+  failed: FAILED_MESSAGE,
+});
 const LINE_LOOK = Object.freeze({ style: 'cut', lead: 'Cut line' });
 
 // context: { document, session, viewport, picking, snapping } as every tool
-// gets, plus cutPlans from cut/cutPlans.js, which only Cut needs.
+// gets, plus cutPlans from cut/cutPlans.js and backgroundEdits from
+// app/backgroundEdits.js, which only Cut needs.
 export function createCutTool(context) {
-  const { document, viewport, picking, cutPlans } = context;
+  const { document, viewport, picking, cutPlans, backgroundEdits } = context;
   const drawing = createLineDrawing(context, {
     startInEmptySpace,
     snapOptions: () => ({ extraPoints: document.cuts().flatMap((cut) => [cut.a, cut.b]) }),
@@ -106,10 +115,10 @@ export function createCutTool(context) {
     return true;
   }
 
-  // The plan comes from the current answer, so it matches the scene the
-  // edit runs on. A failed cut puts the scene back and says so.
+  // The plan comes from the current answer, so it matches the document the
+  // edit runs on. A cut that fails or stops changes nothing and says so.
   function applyCut(plan, cutSettings) {
-    document.edit(CUT_LABEL, cutEdit(plan, { cleanUp: cutSettings.cleanUpAfterCut }));
+    backgroundEdits.run({ label: CUT_LABEL, jobName: APPLY_CUT, input: { plan, cleanUp: cutSettings.cleanUpAfterCut }, texts: CUTTING_TEXTS });
     hoverPlan = null;
   }
 
@@ -158,8 +167,9 @@ export function createCutTool(context) {
   // While Cut is on, the status says why a press could not start a line, or
   // why the cut lines give no cut.
   function feedback() {
-    const problem = hint || cutPlans.current().problem;
-    const shown = drawing.feedback(problem ? errorText(problem) : null);
+    const { problem, loading } = cutPlans.current();
+    const refusal = hint || problem;
+    const shown = drawing.feedback(refusal ? errorText(refusal) : loading ? FINDING_STATUS : null);
     return !drawing.dragging && hoverPlan ? { ...shown, highlight: [hoverPlan], cursor: 'pointer' } : shown;
   }
 

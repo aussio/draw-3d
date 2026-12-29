@@ -51,7 +51,7 @@ export function createCutPreview({ stage, palette, document, session, cutPlans }
   let pieces = [];
 
   // Builds every object again. It runs after each document change, after
-  // the save frame opens or closes, and once Manifold has loaded.
+  // the save frame opens or closes, and when cut plans arrive.
   function rebuild() {
     clear();
     // The save frame's picture shows the shape as it is, without cut lines.

@@ -1,14 +1,14 @@
 // The app's start: makes every part, hands each one what it needs, and joins
 // them with the few notices that pass between them. No part reaches for
 // another on its own.
-import Module from 'manifold-3d';
-import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
 import { errorText } from './core/statusText.js';
 import { findOpenings } from './modeling/openings.js';
+import { createBackgroundEdits } from './app/backgroundEdits.js';
 import { createDocument } from './app/document.js';
 import { createFileActions } from './app/fileActions.js';
 import { createObjectActions } from './app/objectActions.js';
 import { createSession } from './app/session.js';
+import { createWorkerJobs } from './app/workerJobs.js';
 import { createFileIO, readFile } from './storage/fileIO.js';
 import { createLibraryDB } from './storage/libraryDB.js';
 import { createPrefs } from './storage/prefs.js';
@@ -44,10 +44,10 @@ const ORBIT_CURSOR = 'grab';
 // Where the saved preferences keep whether the library column is open.
 const LIBRARY_PREFS_KEY = 'lineCube.library';
 
-// The tool while the library save frame is up: the pen draws nothing and
-// leaves no marks, and a plain drag turns the view instead.
-const FRAME_TOOL = Object.freeze({
-  name: 'saveFrame',
+// The tool while the library save frame is up or a background edit runs: the
+// pen draws nothing and leaves no marks, and a plain drag turns the view instead.
+const LOOK_TOOL = Object.freeze({
+  name: 'look',
   down: () => {},
   move: () => {},
   up: () => {},
@@ -69,15 +69,11 @@ const library = createLibraryDB();
 const fileActions = createFileActions({ document: doc, session, fileIO, library });
 const objectActions = createObjectActions({ document: doc, session });
 const meshCache = createMeshCache({ shapeVersion: doc.shapeVersion });
-const cutPlans = createCutPlans({ doc, loadManifold, strokeSegments: () => session.settings.strokeSegments });
-
-// Manifold, the solid math library Cut uses, loads its WebAssembly file
-// from the address the build gives it.
-async function loadManifold() {
-  const wasm = await Module({ locateFile: () => manifoldWasmUrl });
-  wasm.setup();
-  return wasm;
-}
+// The build finds each worker's file from this exact form.
+const findJobs = createWorkerJobs({ startWorker: () => new Worker(new URL('./findWorker.js', import.meta.url), { type: 'module' }) });
+const editJobs = createWorkerJobs({ startWorker: () => new Worker(new URL('./editWorker.js', import.meta.url), { type: 'module' }) });
+const cutPlans = createCutPlans({ doc, jobs: findJobs, strokeSegments: () => session.settings.strokeSegments });
+const backgroundEdits = createBackgroundEdits({ document: doc, jobs: editJobs, onRunning: updateRunning });
 
 // --- what is on screen ----------------------------------------------------------
 
@@ -109,19 +105,25 @@ const openingsView = createOpeningsView({ stage, palette, document: doc });
 
 // --- tools and input ------------------------------------------------------------
 
-// Every tool gets the same context; Cut also gets the cut plans.
+// Every tool gets the same context; Cut also gets the cut plans and the
+// background edits.
 const toolContext = { document: doc, session, viewport, picking, snapping };
 const tools = {
   draw: createDrawTool(toolContext),
   select: createSelectTool(toolContext),
   move: createMoveTool(toolContext),
-  cut: createCutTool({ ...toolContext, cutPlans }),
+  cut: createCutTool({ ...toolContext, cutPlans, backgroundEdits }),
   erase: createEraseTool(toolContext),
 };
 let activeTool = null;
 
+// While this is true, a plain drag turns the view, as Space-drag does.
+function onlyLooking() {
+  return session.saveFrame !== null || backgroundEdits.busyText !== null;
+}
+
 function currentTool() {
-  const tool = session.saveFrame ? FRAME_TOOL : (tools[session.settings.tool] ?? tools.draw);
+  const tool = onlyLooking() ? LOOK_TOOL : (tools[session.settings.tool] ?? tools.draw);
   if (tool !== activeTool) {
     activeTool?.stop?.();
     activeTool = tool;
@@ -130,9 +132,15 @@ function currentTool() {
   return activeTool;
 }
 
-// While the save frame is up, a plain drag turns the view, as Space-drag does.
 function updateOrbit() {
-  stage.setOrbitEnabled(pointer.orbiting || session.saveFrame !== null);
+  stage.setOrbitEnabled(pointer.orbiting || onlyLooking());
+}
+
+// A drag that turned the view must not go on as a drag of the tool that
+// comes back.
+function updateRunning() {
+  pointer.cancel();
+  updateOrbit();
 }
 
 pointer = createPointer({ element: stage.canvas, view, currentTool, session, orbit: { setOrbitEnabled: updateOrbit } });
@@ -211,7 +219,10 @@ const ACTIONS = {
   saveToLibrary: () => libraryPanel.saveToLibrary(),
   saveTile: () => libraryPanel.saveTile(),
   closeSaveFrame: () => fileActions.cancelSaveFrame(),
-  escape: () => (session.saveFrame ? fileActions.cancelSaveFrame() : pointer.escape()),
+  escape: () => {
+    if (backgroundEdits.busyText !== null) return backgroundEdits.cancel();
+    return session.saveFrame ? fileActions.cancelSaveFrame() : pointer.escape();
+  },
   // The object actions. Join, Separate, Clean up, Delete and Make new
   // object are edits, so the line or drag the pen is making stops first.
   done: () => status.showMessage(objectActions.done()),
@@ -342,7 +353,7 @@ stage.onFrame(() => {
   openingsView.frame();
   objectBar.frame();
   overlay.draw(feedback, { gridSize: session.settings.gridSize, hideMarkers: pointer.orbiting });
-  status.setLiveText(previewing ? objectActions.cleanUpPreviewText() : (feedback.status ?? ''));
+  status.setLiveText(backgroundEdits.busyText ?? (previewing ? objectActions.cleanUpPreviewText() : (feedback.status ?? '')));
   status.render();
   const cursor = pointer.orbiting ? ORBIT_CURSOR : (feedback.cursor ?? '');
   if (stage.canvas.style.cursor !== cursor) stage.canvas.style.cursor = cursor;
@@ -383,8 +394,8 @@ sceneView.rebuild();
 cutPreview.rebuild();
 status.setCounts(sceneCounts(doc.scene, doc.cuts()));
 updateOpenings();
-// The cut plans wait for Manifold, so the preview draws again once it loads.
-cutPlans.ready.then(() => {
+// Cut plans come from a worker, so the preview draws again when they arrive.
+cutPlans.onAnswer(() => {
   cutPreview.rebuild();
   pointer.replay();
 });
@@ -402,4 +413,4 @@ async function openStartScene() {
   }
 }
 
-createDebug({ view, doc, session, fileActions, objectActions, libraryPanel, viewport, picking, snapping, cutPlans, currentTool, run, openText, ready: openStartScene() });
+createDebug({ view, doc, session, fileActions, objectActions, libraryPanel, viewport, picking, snapping, cutPlans, backgroundEdits, currentTool, run, openText, ready: openStartScene() });

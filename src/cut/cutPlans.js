@@ -1,74 +1,131 @@
 // Keeps the cut plans for the document's cut lines: for each piece of each
 // object, the cuts its cut lines make and the triangles of the parts that
-// go. Finding plans runs Manifold, which is slow, so a piece keeps its plans
-// while its shape's version, its object's place, the cut lines near it
-// and the number of pieces of a drawn line stay the same.
+// go. Finding plans is slow, so it runs as a job in a worker, one piece at a
+// time. A piece keeps its plans while its shape's version, its object's
+// place, the cut lines near it and the number of pieces of a drawn line stay
+// the same.
 import { Box3, Vector3 } from 'three';
 import { pieceWorldBox } from '../modeling/measure.js';
-import { cutLinePoints, planCuts } from './plan.js';
+import { FAILED_MESSAGE } from './apply.js';
+import { FIND_CUTS } from './cutJobs.js';
+import { cutLinePoints } from './plan.js';
 
-const NO_PLANS = Object.freeze({ plans: [], problem: null, loading: false });
+// A search whose piece or cut lines changed gets this much longer to end, in
+// milliseconds. Most end sooner, and stopping one costs a new worker.
+const OUTDATED_TIME_LIMIT = 500;
+
 // What a piece with no cut line near it has.
 const NO_ANSWER = Object.freeze({ plans: [], problem: null });
-const LOADING = Object.freeze({ plans: [], problem: null, loading: true });
+// What a piece has after a search that ran past the time limit or broke. The
+// piece keeps it, so the same search does not start again.
+const STOPPED_ANSWERS = Object.freeze({
+  timeLimit: Object.freeze({ plans: [], problem: 'Cut looked too long for the part to take out, so it stopped. Try other cut lines.' }),
+  failed: Object.freeze({ plans: [], problem: FAILED_MESSAGE }),
+});
 
 // needs:
 //   doc             the app/ document, for the scene, the cut lines and shape
 //                   versions. It is `doc`, because the layer rules keep the
 //                   browser name `document` out of cut/.
-//   loadManifold    () => Promise of the loaded Manifold library
+//   jobs            { run(name, input) } from app/workerJobs.js, which runs
+//                   the jobs of `findingJobs` in cutJobs.js
 //   strokeSegments  () => how many pieces an open drawn line gets, which is
 //                   the "Line pieces" setting
-export function createCutPlans({ doc, loadManifold, strokeSegments }) {
-  let manifold = null;
-  // Per object: { placeKey, pieces: [{ piece, box, linesKey, answer }] }.
+export function createCutPlans({ doc, jobs, strokeSegments }) {
+  // Per object: { placeKey, pieces: [{ piece, box, linesKey, answer }] }. The
+  // answer is null until its search ends.
   const objectEntries = new Map();
-  const ready = loadManifold().then((loaded) => {
-    manifold = loaded;
-  });
+  // The search that runs: { pieceEntry, linesKey, cancel, outdated }, or null.
+  let search = null;
+  const listeners = new Set();
 
   // The plans for the cut lines as they are now: { plans, problem, loading }.
-  // `problem` is the first reason a cut cannot happen, or null. Until
-  // Manifold loads there are no plans and `loading` is true.
+  // `problem` is the first reason a cut cannot happen, or null. While a piece
+  // has no answer yet, `loading` is true and the piece gives no plans. This
+  // call also starts the search for it.
   function current() {
-    if (!manifold) return LOADING;
     const segments = strokeSegments();
     const cutLines = doc.cuts().map((cutLine, index) => ({ ...cutLine, index }));
-    if (!cutLines.length) {
-      objectEntries.clear();
-      return NO_PLANS;
-    }
-    const answers = doc.scene
-      .objects()
-      .filter((item) => item.shape !== null)
-      .flatMap((item) => objectAnswers(item, cutLines, segments));
-    forgetGoneObjects();
+    if (!cutLines.length) objectEntries.clear();
+    const pieces = cutLines.length ? piecesNow(cutLines, segments) : [];
+    const waiting = pieces.filter(({ pieceEntry }) => !pieceEntry.answer);
+    updateSearch(waiting, segments);
+    const answers = pieces.map(({ pieceEntry }) => pieceEntry.answer ?? NO_ANSWER);
     return {
       plans: answers.flatMap((answer) => answer.plans),
       problem: answers.find((answer) => answer.problem)?.problem ?? null,
-      loading: false,
+      loading: waiting.length > 0,
     };
   }
 
-  // The same as `current`, but waits for Manifold to load first.
+  // The same as `current`, but waits until every piece has its answer.
   async function find() {
-    await ready;
-    return current();
+    let found = current();
+    while (found.loading) {
+      await new Promise((resolve) => {
+        const stopListening = onAnswer(() => {
+          stopListening();
+          resolve();
+        });
+      });
+      found = current();
+    }
+    return found;
   }
 
-  function objectAnswers(item, cutLines, segments) {
-    const entry = objectEntry(item);
-    return entry.pieces.map((pieceEntry) => {
-      const near = cutLines.filter((cutLine) => touchesBox(cutLine, pieceEntry.box, segments));
-      const linesKey = JSON.stringify([near, segments]);
-      if (pieceEntry.linesKey !== linesKey) {
-        pieceEntry.linesKey = linesKey;
-        pieceEntry.answer = near.length
-          ? planCuts({ manifold, scene: doc.scene, objectId: item.id, piece: pieceEntry.piece, cutLines: near, strokeSegments: segments })
-          : NO_ANSWER;
-      }
-      return pieceEntry.answer;
-    });
+  // Calls `listener` with no arguments each time a search ends. Returns a
+  // function that stops the calls.
+  function onAnswer(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
+
+  // --- the search -------------------------------------------------------------
+
+  // Starts the search for the first waiting piece when none runs. A search
+  // that no piece waits for any more must end soon.
+  function updateSearch(waiting, segments) {
+    if (!search) {
+      if (waiting.length) startSearch(waiting[0], segments);
+      return;
+    }
+    const wanted = waiting.some(({ pieceEntry }) => pieceEntry === search.pieceEntry && pieceEntry.linesKey === search.linesKey);
+    if (wanted || search.outdated) return;
+    search.outdated = true;
+    setTimeout(search.cancel, OUTDATED_TIME_LIMIT);
+  }
+
+  async function startSearch({ item, pieceEntry, near }, segments) {
+    const { piece, linesKey } = pieceEntry;
+    const job = jobs.run(FIND_CUTS, { model: doc.scene.extract([item.id]), objectId: item.id, piece, cutLines: near, strokeSegments: segments });
+    search = { pieceEntry, linesKey, cancel: job.cancel, outdated: false };
+    const outcome = await job.result;
+    search = null;
+    // A piece that changed has a new entry or a new key, so an old answer
+    // never shows. A cancelled search leaves the piece waiting.
+    if (pieceEntry.linesKey === linesKey) pieceEntry.answer = outcome.stopped ? (STOPPED_ANSWERS[outcome.stopped] ?? null) : outcome.value;
+    if (outcome.error) console.warn('finding cuts failed', outcome.error);
+    current();
+    for (const listener of [...listeners]) listener();
+  }
+
+  // --- the pieces -------------------------------------------------------------
+
+  // Every piece as it is now, with the cut lines near it.
+  function piecesNow(cutLines, segments) {
+    const items = doc.scene.objects().filter((item) => item.shape !== null);
+    forgetGoneObjects();
+    return items.flatMap((item) =>
+      objectEntry(item).pieces.map((pieceEntry) => {
+        const near = cutLines.filter((cutLine) => touchesBox(cutLine, pieceEntry.box, segments));
+        const linesKey = JSON.stringify([near, segments]);
+        if (pieceEntry.linesKey !== linesKey) {
+          pieceEntry.linesKey = linesKey;
+          pieceEntry.answer = near.length ? null : NO_ANSWER;
+        }
+        return { item, pieceEntry, near };
+      }),
+    );
   }
 
   // The object's pieces, found again when its shape or its place changes.
@@ -88,7 +145,7 @@ export function createCutPlans({ doc, loadManifold, strokeSegments }) {
     for (const objectId of objectEntries.keys()) if (!doc.scene.hasObject(objectId)) objectEntries.delete(objectId);
   }
 
-  return { ready, current, find };
+  return { current, find, onAnswer };
 }
 
 function touchesBox(cutLine, box, segments) {

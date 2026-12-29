@@ -17,7 +17,7 @@ Imports from: `query/`, `mesh/`, `core/` and Three.js. Files in `view/` may impo
 
 ## How it fits together
 
-`src/main.js` makes the stage first, then the scene view and the overlay. The stage runs the frame loop and calls each `onFrame` listener before it draws. Each frame, `main.js` asks the tool for its feedback and hands it to `overlay.draw(feedback, { gridSize, hideMarkers })`. The scene view rebuilds after every document change, after Show faces or the selection changes, when the open object changes, and when the save frame opens or closes. The cut preview rebuilds after every document change, when the save frame opens or closes, and once Manifold has loaded. While Show openings is on, `main.js` finds the openings again after every document change, when the switch changes, and when the save frame opens or closes, never each frame. They hide while the save frame is up, so the tile picture leaves them out.
+`src/main.js` makes the stage first, then the scene view and the overlay. The stage runs the frame loop and calls each `onFrame` listener before it draws. Each frame, `main.js` asks the tool for its feedback and hands it to `overlay.draw(feedback, { gridSize, hideMarkers })`. The scene view rebuilds after every document change, after Show faces or the selection changes, when the open object changes, and when the save frame opens or closes. The cut preview rebuilds after every document change, when the save frame opens or closes, and when cut plans arrive. While Show openings is on, `main.js` finds the openings again after every document change, when the switch changes, and when the save frame opens or closes, never each frame. They hide while the save frame is up, so the tile picture leaves them out.
 
 ## How to add
 
