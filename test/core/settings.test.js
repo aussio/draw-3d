@@ -26,6 +26,12 @@ describe('settings', () => {
     expect(checkSettings({ showOpenings: 'yes' })).toEqual({});
   });
 
+  it('has Show lines, on at first, so a file without it opens with its lines shown', () => {
+    expect(defaultSettings().showLines).toBe(true);
+    expect(checkSettings({ showLines: false })).toEqual({ showLines: false });
+    expect(checkSettings({ showLines: 'yes' })).toEqual({});
+  });
+
   it('uses the glossary names', () => {
     const defaults = defaultSettings();
     expect(defaults).toHaveProperty('showFaces');

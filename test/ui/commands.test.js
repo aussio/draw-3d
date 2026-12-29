@@ -39,6 +39,13 @@ describe('command table', () => {
     expect(command('cleanUpAfterCut').setting).toBe('cleanUpAfterCut');
   });
 
+  it('has I for Show lines, a switch in the menus', () => {
+    expect(findCommand(press('i')).name).toBe('showLines');
+    expect(command('showLines').setting).toBe('showLines');
+    expect(settingValueAfter(command('showLines'), true)).toBe(false);
+    expect(menuSettingNames()).toContain('showLines');
+  });
+
   it('has O for Show openings, a switch that starts off', () => {
     expect(findCommand(press('o')).name).toBe('showOpenings');
     expect(findCommand(press('o', { metaKey: true })).name).toBe('openFile');

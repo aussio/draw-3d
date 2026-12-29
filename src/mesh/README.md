@@ -7,7 +7,7 @@ Imports from: `doc/` and `core/`. Files in `mesh/` may import each other. The ca
 | File | Job |
 |---|---|
 | `meshing.js` | One face, or every face of a shape, as `{ positions, indices }` in shape space. Cut also uses three parts of it to build its solids: `isPatch`, `flatMesh` and `spreadOnPieces`. |
-| `meshCache.js` | The meshes of each shape, kept while its shape version stays the same. |
+| `meshCache.js` | The sampled lines and the meshes of each shape, kept while its shape version stays the same. It also keeps a few points around each line and a box around each face, so picking can skip the ones far from the pen. |
 
 ## What a mesh is
 
