@@ -1,15 +1,17 @@
 // Extrude: each pulled face gives one closed solid that looks outward, with
 // the volume that its outline and length say.
 import { describe, expect, it } from 'vitest';
-import { CLOSED_LINE_SEGMENTS, isClosedPath } from '../../src/core/curves.js';
+import { CLOSED_LINE_SEGMENTS, STRAIGHT_CURVE, isClosedPath } from '../../src/core/curves.js';
 import { createScene } from '../../src/doc/scene.js';
 import { readScene, writeScene } from '../../src/format/sceneFormat.js';
 import { drawLine, movePoints } from '../../src/modeling/edits.js';
 import { extrudeFace } from '../../src/modeling/extrude.js';
+import { isOnClosedSolid } from '../../src/modeling/faceFinding.js';
 import { faceBend, isLoneFace } from '../../src/modeling/measure.js';
 import { pieceSolid } from '../../src/modeling/solid.js';
-import { circleArea, circleLine, expectSoundShape, loadManifold, solidVolume } from '../cut/cutHelpers.js';
-import { sceneFromFile } from '../doc/shapeChecks.js';
+import { createDocument } from '../../src/app/document.js';
+import { circleArea, circleLine, cutPlansFor, cutWith, expectSoundShape, loadManifold, shapeOf, solidVolume } from '../cut/cutHelpers.js';
+import { enclosedVolume, sceneFromFile, sharedLineSigns } from '../doc/shapeChecks.js';
 
 // The points of a drawn line round to 4 decimals, which moves the area of a
 // circle a little.
@@ -18,6 +20,14 @@ const POSITION_DIGITS = 6;
 const RADIUS = 0.5;
 const LENGTH = 2;
 const SQUARE = [[0, 0, 0], [0, 0, 1], [1, 0, 1], [1, 0, 0]];
+// The lines that stand a wall on the side of the square at x = 1.
+const WALL_LINES = [[[1, 0, 0], [1, 1, 0]], [[1, 1, 0], [1, 1, 1]], [[1, 1, 1], [1, 0, 1]]];
+// The lines that turn the rest of the floor into a box, once the wall is gone
+// from x = 1.
+const CLOSING_LINES = [[[0, 0, 0], [0, 1, 0]], [[0, 1, 0], [0, 1, 1]], [[0, 1, 1], [0, 0, 1]], [[0, 1, 0], [1, 1, 0]], [[0, 1, 1], [1, 1, 1]]];
+// A cut line right across the front that takes the shorter end off.
+const SLICED_LENGTH = 2;
+const SLICE_LINE = { a: [SLICED_LENGTH, -0.5, 1], b: [SLICED_LENGTH, 1.5, 1], curve: STRAIGHT_CURVE };
 const BOX_OBJECT = 'o2';
 const ARM_RADIUS = 0.25;
 const ARM_LENGTH = 1;
@@ -55,6 +65,17 @@ function boxWithCircle() {
   const scene = sceneFromFile('box.json');
   drawCircle(scene, { objectId: BOX_OBJECT, middle: [1, 0.5, 0.5], radius: ARM_RADIUS, across: { u: [0, 1, 0], v: [0, 0, 1] } });
   return { scene, objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT) };
+}
+
+function drawStraight(scene, objectId, [from, to]) {
+  drawLine(scene, { objectId, start: { position: from }, end: { position: to } });
+}
+
+// A floor with one wall on its side at x = 1. The face is the wall.
+function drawFloorAndWall(scene) {
+  const { objectId } = drawOutline(scene, SQUARE);
+  for (const line of WALL_LINES) drawStraight(scene, objectId, line);
+  return { objectId, faceId: lastFaceId(scene, objectId) };
 }
 
 async function expectSolid({ scene, objectId }, volume) {
@@ -126,6 +147,49 @@ describe('extrudeFace', () => {
       await expectSolid(made, (make === loneCircle ? circleArea(RADIUS) : 1) * LENGTH);
       expectNear(normalOf(made), before.map((value) => -value));
     }
+  });
+
+  it('keeps every field of the face on both ends', () => {
+    const made = loneSquare();
+    const shape = made.scene.shapeOfObject(made.objectId);
+    const fields = { detail: 4, material: 'm7', backMaterial: 'm8' };
+    shape.updateFace(made.faceId, fields);
+    extrudeFace(made.scene, { ...made, distance: LENGTH });
+    expect(shape.faces().filter((face) => face.material === fields.material)).toEqual([expect.objectContaining(fields), expect.objectContaining(fields)]);
+  });
+
+  it('pulls a wall of an open shape either way, with directions that fit its neighbors', () => {
+    for (const distance of [LENGTH, -LENGTH]) {
+      const made = drawnFace(drawFloorAndWall);
+      const before = normalOf(made);
+      const shape = made.scene.shapeOfObject(made.objectId);
+      expect(isLoneFace(shape, made.faceId)).toBe(false);
+      expect(isOnClosedSolid(shape, made.faceId)).toBe(false);
+      extrudeFace(made.scene, { ...made, distance });
+      // The floor, the wall at its new end and 4 new faces. There is no copy
+      // of the wall at the start.
+      expect(shape.faces()).toHaveLength(6);
+      expectNear(normalOf(made), before);
+      for (const signs of sharedLineSigns(shape)) expect(signs).toEqual([-1, 1]);
+    }
+  });
+
+  it('pulls a wall against its own direction, and the shape can then be closed and cut', async () => {
+    const document = createDocument();
+    document.edit('Build', (scene) => {
+      const { objectId, faceId } = drawFloorAndWall(scene);
+      expect(normalOf({ scene, objectId, faceId })[0]).toBeCloseTo(-1, POSITION_DIGITS);
+      extrudeFace(scene, { objectId, faceId, distance: -LENGTH });
+      for (const line of CLOSING_LINES) drawStraight(scene, objectId, line);
+    });
+    const shape = shapeOf(document);
+    expect(shape.faces()).toHaveLength(10);
+    expectSoundShape(shape);
+    expect(enclosedVolume(shape)).toBeCloseTo(1 + LENGTH, VOLUME_DIGITS);
+    const { plans } = await cutWith(document, cutPlansFor(document), [SLICE_LINE]);
+    expect(plans).toHaveLength(1);
+    expectSoundShape(shapeOf(document));
+    expect(await solidVolume(shapeOf(document))).toBeCloseTo(SLICED_LENGTH, VOLUME_DIGITS);
   });
 
   it('adds a second section to an end that moved', async () => {

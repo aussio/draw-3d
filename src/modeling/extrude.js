@@ -18,7 +18,9 @@ const HALVES = 2;
 // keeps its id and moves to the new end. New walls join it to its old lines. A
 // face that shares no line with another face also leaves a copy of itself at
 // the start, so the result is a closed solid that looks outward, whichever way
-// it went.
+// it went. On any other face, the new faces keep the directions that fit their
+// neighbors, so an open shape stays consistent and turns outward as a whole
+// when a later line closes it.
 // Returns { pointIds }, the points of the face at its new end.
 export function extrudeFace(scene, { objectId, faceId, distance }) {
   const shape = scene.shapeOfObject(objectId);

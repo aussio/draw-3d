@@ -3,15 +3,16 @@
 // the pen lifts, the object opens with the end face selected, so the next
 // drag or a move can go on from it.
 //
-// A face of a larger shape only goes the way it looks. A face that stands
-// alone goes either way.
+// A face of a closed solid only goes outward. Any other face goes either way,
+// because its front does not say which way is outside.
 import { Vector3 } from 'three';
 import { distance, heightAbove } from '../core/planar.js';
 import { errorText } from '../core/statusText.js';
 import { POINT_JOIN_DISTANCE } from '../core/tolerances.js';
 import { offsetPoints } from '../modeling/edits.js';
 import { extrudeFace } from '../modeling/extrude.js';
-import { isLoneFace, pointsInWorld, worldFacePlane } from '../modeling/measure.js';
+import { isOnClosedSolid } from '../modeling/faceFinding.js';
+import { pointsInWorld, worldFacePlane } from '../modeling/measure.js';
 import { screenDistance } from '../query/viewport.js';
 import { START_MOVE_PIXELS } from './lineDrag.js';
 import { EMPTY_FEEDBACK, alignmentLines, dragStatus, joinsOnly, snapMarkers } from './snapFeedback.js';
@@ -23,6 +24,7 @@ const STATUS_LEAD = 'Extruded';
 const VIEW_ANGLE_MINIMUM_DEGREES = 10;
 const VIEW_COSINE_MAXIMUM = Math.cos((VIEW_ANGLE_MINIMUM_DEGREES * Math.PI) / 180);
 const TURN_VIEW_HINT = errorText('Turn the view, so you can see which way the face goes');
+const OUTWARD_ONLY_HINT = errorText('A face of a solid can only be pulled outward');
 
 // context: { document, session, viewport, picking, snapping }.
 export function createExtrudeTool({ document, session, viewport, picking, snapping }) {
@@ -32,7 +34,8 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
   //                     in world space
   //   bothWays          whether the face can also go backward
   //   end               the snapped spot, or null while the face is at its start
-  //   unclear           whether the view hides how far the pen went
+  //   refusal           the status text that says why the face does not follow
+  //                     the pen, or null
   //   pulled            null while the face is at its start, or
   //                     { side, end, points }: the side it went to, 1 or -1,
   //                     and the first end there with the face's points then.
@@ -46,17 +49,21 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
     const { objectId, id: faceId } = picked.tag;
     const plane = worldFacePlane(document.scene, objectId, faceId);
     if (!plane) return;
-    const bothWays = isLoneFace(document.scene.shapeOfObject(objectId), faceId);
-    drag = { objectId, faceId, start: picked.position, direction: plane.normal, bothWays, end: null, unclear: false, pulled: null };
+    const bothWays = !isOnClosedSolid(document.scene.shapeOfObject(objectId), faceId);
+    drag = { objectId, faceId, start: picked.position, direction: plane.normal, bothWays, end: null, refusal: null, pulled: null };
   }
 
   function move(event) {
     if (!drag) return;
     const atStart = isAtStart(event.screen);
     const found = atStart || looksAlongPull() ? null : snapToPull(event);
-    drag.unclear = !atStart && !found;
-    if (drag.unclear) return;
-    const side = found ? sideOf(found.position) : 0;
+    drag.refusal = atStart || found ? null : TURN_VIEW_HINT;
+    if (drag.refusal) return;
+    let side = found ? sideOf(found.position) : 0;
+    if (side < 0 && !drag.bothWays) {
+      drag.refusal = OUTWARD_ONLY_HINT;
+      side = 0;
+    }
     drag.end = side ? found : null;
     if (drag.pulled && drag.pulled.side !== side) putBack();
     if (!side) return;
@@ -86,12 +93,11 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
     });
   }
 
-  // 1 for a spot in front of the face and -1 for one behind it. 0 when the
-  // spot is on the face, or on a side that the face cannot go to.
+  // 1 for a spot in front of the face, -1 for one behind it and 0 for one on
+  // it.
   function sideOf(position) {
     const height = heightAbove(position, { origin: drag.start, normal: drag.direction });
-    if (Math.abs(height) < POINT_JOIN_DISTANCE || (height < 0 && !drag.bothWays)) return 0;
-    return Math.sign(height);
+    return Math.abs(height) < POINT_JOIN_DISTANCE ? 0 : Math.sign(height);
   }
 
   // --- the edit ---------------------------------------------------------------
@@ -140,8 +146,8 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
 
   function feedback() {
     if (!drag) return EMPTY_FEEDBACK;
-    const { start, end, unclear } = drag;
-    if (unclear) return { ...EMPTY_FEEDBACK, status: TURN_VIEW_HINT };
+    const { start, end, refusal } = drag;
+    if (refusal) return { ...EMPTY_FEEDBACK, status: refusal };
     if (!end) return { ...EMPTY_FEEDBACK, markers: [{ position: start, kind: 'snapped' }] };
     // The end joins no point. It only lines up with them.
     const joins = joinsOnly(document.scene, null);

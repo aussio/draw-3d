@@ -635,6 +635,13 @@ export function closedPart(shape, piece) {
   return { pointIds, edgeIds, faceIds };
 }
 
+// Whether the face is part of the closed surface of its piece. Only then does
+// its front say which way is outside.
+export function isOnClosedSolid(shape, faceId) {
+  const piece = shape.connectedPieces().find(({ faceIds }) => faceIds.includes(faceId));
+  return closedPart(shape, piece)?.faceIds.includes(faceId) ?? false;
+}
+
 // The faces joined to this one through shared lines, in id order. With
 // `among`, only faces in that set count.
 function surfaceOf(shape, faceId, among = null) {

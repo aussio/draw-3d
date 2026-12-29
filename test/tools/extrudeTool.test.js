@@ -2,10 +2,11 @@
 // the scene live. The whole drag is one undo step, and cancel or a drag back
 // to the start leaves no trace of it.
 import { describe, expect, it } from 'vitest';
-import { movePoints } from '../../src/modeling/edits.js';
+import { errorText } from '../../src/core/statusText.js';
+import { drawLine, movePoints } from '../../src/modeling/edits.js';
 import { faceBend, worldFacePlane } from '../../src/modeling/measure.js';
 import { createExtrudeTool } from '../../src/tools/extrudeTool.js';
-import { dragBetween, dragThrough, penEvent, tapAt, toolSetup } from './toolSetup.js';
+import { addLineObject, dragBetween, dragThrough, penEvent, tapAt, toolSetup } from './toolSetup.js';
 
 const OBJECT = 'o2';
 // The right face of the box, at x = 1, and a spot on it that is off its middle.
@@ -24,12 +25,28 @@ const DISC_FRONT = [0.1, 0.5, 1];
 const DISC_BACK = [0.1, 0.5, -1];
 const CYLINDER_FACES = 4;
 const POSITION_DIGITS = 6;
+// A floor with one wall on its side at x = 1, which looks toward -X.
+const FLOOR_AND_WALL = [[[0, 0, 0], [0, 0, 1]], [[0, 0, 1], [1, 0, 1]], [[1, 0, 1], [1, 0, 0]], [[1, 0, 0], [0, 0, 0]], [[1, 0, 0], [1, 1, 0]], [[1, 1, 0], [1, 1, 1]], [[1, 1, 1], [1, 0, 1]]];
+const ON_WALL = [1, 0.4, 0.4];
+// A spot that is off the grid, but near enough to the grid spot at x = 2.
+const NEAR_GRID = [1.97, 0.5, 0.25];
 const FAR_TO_THE_RIGHT = { position: [9, 0.6, 0.3], target: ON_RIGHT };
 // A quarter turn round Y takes +X to -Z.
 const QUARTER_TURN_Y = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
 
 const boxSetup = (settingChanges, camera) => toolSetup('box.json', createExtrudeTool, settingChanges, camera);
 const discSetup = () => toolSetup('disc.json', createExtrudeTool);
+
+// An empty scene with the floor and the wall: also { objectId, wallId }.
+function wallSetup() {
+  const setup = toolSetup(null, createExtrudeTool);
+  let objectId = null;
+  for (const [from, to] of FLOOR_AND_WALL) {
+    objectId = setup.doc.edit('Draw', (scene) => drawLine(scene, { objectId, start: { position: from }, end: { position: to } })).objectId;
+  }
+  const wallId = Math.max(...setup.doc.scene.shapeOfObject(objectId).faces().map((face) => face.id));
+  return { ...setup, objectId, wallId };
+}
 
 function faceCount({ doc }) {
   return doc.scene.shapeOfObject(OBJECT).faces().length;
@@ -96,7 +113,8 @@ describe('extrude tool', () => {
   it('pulls a face of a solid only outward', () => {
     const setup = boxSetup();
     const before = setup.doc.toData();
-    dragBetween(setup, ON_RIGHT, PUSHED_IN);
+    const feedback = dragBetween(setup, ON_RIGHT, PUSHED_IN);
+    expect(feedback.status).toEqual(errorText('A face of a solid can only be pulled outward'));
     expectUntouched(setup, before);
     dragThrough(setup, [ON_RIGHT, PULLED_ONE, PUSHED_IN]);
     expectUntouched(setup, before);
@@ -113,6 +131,51 @@ describe('extrude tool', () => {
     setup.doc.undo();
     expect(faceCount(setup)).toBe(1);
     expect(setup.doc.canUndo).toBe(false);
+  });
+
+  it('pulls a wall of an open shape either way', () => {
+    for (const x of [2, 0.5]) {
+      const setup = wallSetup();
+      dragBetween(setup, ON_WALL, [x, 0.4, 0.4]);
+      const { origin } = worldFacePlane(setup.doc.scene, setup.objectId, setup.wallId);
+      expect(origin[0]).toBeCloseTo(x, POSITION_DIGITS);
+    }
+  });
+
+  it('does not snap to the end that it moves', () => {
+    const setup = boxSetup({ snapToGrid: false });
+    const feedback = dragThrough(setup, [ON_RIGHT, PULLED_ONE, [2.02, 0.5, 0.25]]);
+    expect(worldPlane(setup, RIGHT_FACE).origin[0]).toBeCloseTo(2.02, 3);
+    expect(feedback.status).toBe('Extruded · 1.02 long · no snapping');
+  });
+
+  it('does not snap while Shift is down', () => {
+    const setup = boxSetup();
+    dragBetween(setup, ON_RIGHT, NEAR_GRID, { lift: false });
+    expect(worldPlane(setup, RIGHT_FACE).origin[0]).toBeCloseTo(2, POSITION_DIGITS);
+    setup.tool.move(penEvent(setup, setup.viewport.toScreen(NEAR_GRID), true, { shift: true }));
+    expect(worldPlane(setup, RIGHT_FACE).origin[0]).toBeCloseTo(NEAR_GRID[0], 3);
+  });
+
+  it('ignores a second press in the middle of a drag', () => {
+    const setup = boxSetup();
+    const before = setup.doc.toData();
+    dragBetween(setup, ON_RIGHT, PULLED_ONE, { lift: false });
+    setup.tool.down(penEvent(setup, setup.viewport.toScreen([0.5, 1, 0.5]), true));
+    setup.tool.move(penEvent(setup, setup.viewport.toScreen(PULLED_TWO), true));
+    lift(setup, PULLED_TWO);
+    expect(faceCount(setup)).toBe(BOX_FACES + SECTION_FACES);
+    expect(worldPlane(setup, RIGHT_FACE).origin[0]).toBeCloseTo(3, POSITION_DIGITS);
+    setup.doc.undo();
+    expectUntouched(setup, before);
+  });
+
+  it('shows the line to a point that the end is level with', () => {
+    const setup = boxSetup({ snapToGrid: false });
+    const levelPoint = [1.8, 0, 2];
+    addLineObject(setup.doc, levelPoint, [1.8, 0, 3]);
+    const { lines } = dragBetween(setup, ON_RIGHT, [1.8, 0.5, 0.25]);
+    expect(lines).toEqual([{ points: [levelPoint, [1.8, 0.5, 0.25]].map((point) => point.map((value) => expect.closeTo(value, POSITION_DIGITS))), style: 'guide' }]);
   });
 
   it('follows the pen in world space on a turned and scaled object', () => {
