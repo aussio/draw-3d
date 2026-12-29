@@ -16,9 +16,10 @@ const DRAG_SPOTS = 10;
 // Enough pen spots for a circle that looks round.
 const CIRCLE_SPOTS = 48;
 
-// `createTool(context)` makes the tool under test.
-export function toolSetup(fileName, createTool, settingChanges = {}) {
-  const parts = queryParts(fileName, CAMERA, TARGET);
+// `createTool(context)` makes the tool under test. `camera` is { position,
+// target }, such as the one in a saved view.
+export function toolSetup(fileName, createTool, settingChanges = {}, camera = { position: CAMERA, target: TARGET }) {
+  const parts = queryParts(fileName, camera.position, camera.target);
   const session = createSession({ prefs: createPrefs({ openStorage: () => memoryStorage() }), document: parts.doc });
   for (const [name, value] of Object.entries(settingChanges)) session.setSetting(name, value);
   const tool = createTool({ document: parts.doc, session, viewport: parts.viewport, picking: parts.picking, snapping: parts.snapping });

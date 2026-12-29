@@ -7,8 +7,9 @@ import { linePoints } from '../../src/doc/linePath.js';
 import { cutLinePoints } from '../../src/cut/plan.js';
 import { createCutTool } from '../../src/tools/cutTool.js';
 import { createDrawTool } from '../../src/tools/drawTool.js';
+import { readShapeFile } from '../doc/shapeChecks.js';
 import { circleArea, cutPlansFor, directEdits, expectSoundShape, solidVolume } from '../cut/cutHelpers.js';
-import { addLineObject, dragBetween, dragThrough, penEvent, tapAt, toolSetup } from './toolSetup.js';
+import { addLineObject, dragBetween, dragThrough, penEvent, pointPosition, tapAt, toolSetup } from './toolSetup.js';
 
 const BOX = 'o2';
 const TOP_MIDDLE = [0.5, 1, 0.5];
@@ -24,15 +25,21 @@ const NEAR_HALF_TOP = [0.5, 1, 0.51];
 const HALF_TOP = [0.5, 1, 0.5];
 const LOW_TOP = [0.5, 1, 0.65];
 
-const setupDraw = (settings, fileName = 'box.json') => toolSetup(fileName, createDrawTool, { gridSize: 0.25, ...settings });
+// The user drew an arc between these two points, and its end missed the
+// second one. They lie on no shared face plane.
+const USER_FILE = 'bugs/arc-end-on-point.json';
+const USER_START = 419;
+const USER_END = 426;
 
-function setupCut(settings) {
+const setupDraw = (settings, fileName = 'box.json', camera = undefined) => toolSetup(fileName, createDrawTool, { gridSize: 0.25, ...settings }, camera);
+
+function setupCut(settings, fileName = 'box.json', camera = undefined) {
   let parts;
-  const setup = toolSetup('box.json', (context) => {
+  const setup = toolSetup(fileName, (context) => {
     const cutPlans = cutPlansFor(context.document, () => context.session.settings.strokeSegments);
     parts = { cutPlans, backgroundEdits: directEdits(context.document) };
     return createCutTool({ ...context, ...parts });
-  }, { gridSize: 0.25, ...settings });
+  }, { gridSize: 0.25, ...settings }, camera);
   return { ...setup, ...parts };
 }
 
@@ -248,5 +255,82 @@ describe('a circle and an arc in Cut', () => {
     expect(setup.doc.cuts()).toHaveLength(1);
     setup.tool.clear();
     expect(setup.doc.cuts()).toEqual([]);
+  });
+});
+
+describe('the ends of an arc and of a line', () => {
+  const { view } = readShapeFile(USER_FILE);
+  const userSetup = (setupTool, settings) => setupTool({ ...view.settings, ...settings }, USER_FILE, view.camera);
+  const point = (setup, id) => pointPosition(setup.doc, id);
+  // Each pen spot is this many pixels from the point it aims at, so only
+  // snapping can land on the point.
+  const PEN_MISS = [5, 4];
+  // A world position under the pen next to the point.
+  const aimNear = (setup, id) => {
+    const [x, y] = setup.viewport.toScreen(point(setup, id));
+    const { origin, direction } = setup.viewport.rayAt([x + PEN_MISS[0], y + PEN_MISS[1]]);
+    return origin.map((value, axis) => value + direction[axis]);
+  };
+  const TOOLS = [['Draw', setupDraw], ['Cut', setupCut]];
+
+  it.each(TOOLS)('puts both ends of an arc on the points under the pen, in the file and view of the bug report, in %s', (_, setupTool) => {
+    const setup = userSetup(setupTool);
+    const [start, end] = [USER_START, USER_END].map((id) => point(setup, id));
+    const feedback = dragBetween(setup, aimNear(setup, USER_START), aimNear(setup, USER_END));
+    expect(feedback.markers.at(-1)).toMatchObject({ label: 'point', position: end });
+    expect([feedback.lines[0].points[0], feedback.lines[0].points.at(-1)]).toEqual([start, end]);
+  });
+
+  it('joins both points when the click finishes the arc, with the top where the marker was', () => {
+    const setup = userSetup(setupDraw);
+    dragBetween(setup, aimNear(setup, USER_START), aimNear(setup, USER_END));
+    const bendAt = point(setup, 432);
+    hover(setup, bendAt);
+    const top = setup.tool.feedback().markers.at(-1).position;
+    tapAt(setup, bendAt);
+    const { shape, edge } = newestLine(setup);
+    expect([edge.a, edge.b]).toEqual([USER_START, USER_END]);
+    expect(distance(linePoints(shape, edge)[edge.segments / 2], top)).toBeLessThan(1e-3);
+  });
+
+  // Point pairs on one face and on different faces.
+  const DRAGS = [[USER_START, USER_END], [158, 419], [419, 479], [10, 4], [158, 344]];
+  const DIRECTIONS = ['auto', 'x', 'y', 'z', 'free'];
+  const SNAPPING = [[true, true], [true, false], [false, true], [false, false]];
+
+  function endsOf(setupTool, settings, [from, to]) {
+    const setup = userSetup(setupTool, settings);
+    const { lines, markers } = dragBetween(setup, aimNear(setup, from), aimNear(setup, to));
+    return { start: lines[0].points[0], end: lines[0].points.at(-1), markers };
+  }
+
+  it.each(TOOLS.flatMap(([name, setupTool]) => DIRECTIONS.map((lineDirection) => [name, lineDirection, setupTool])))(
+    'are on the same spots for the same moves, in %s with direction %s',
+    (_, lineDirection, setupTool) => {
+      for (const [snapToGrid, snapToPoints] of SNAPPING) {
+        for (const handWobble of [0, view.settings.handWobble]) {
+          for (const drag of DRAGS) {
+            const settings = { lineDirection, snapToGrid, snapToPoints, handWobble };
+            const line = endsOf(setupTool, { ...settings, lineKind: 'line' }, drag);
+            expect(endsOf(setupTool, { ...settings, lineKind: 'arc' }, drag), JSON.stringify({ ...settings, drag })).toEqual(line);
+          }
+        }
+      }
+    },
+  );
+
+  it('keeps the arc flat, on the plane through both ends that turns least from the face it starts on', () => {
+    const setup = setupDraw({ lineKind: 'arc' });
+    // From the middle of the top face to a bottom corner of the box.
+    const start = [0.5, 1, 0.5];
+    const end = [1, 0, 1];
+    dragBetween(setup, start, end);
+    tapAt(setup, [1, 1, 0]);
+    const { shape, edge } = newestLine(setup);
+    expect(shape.pointPosition(edge.b)).toEqual(end);
+    const { n } = edge.curve;
+    const across = (position) => n.reduce((sum, value, axis) => sum + value * (position[axis] - start[axis]), 0);
+    for (const spot of linePoints(shape, edge)) expect(across(spot)).toBeCloseTo(0, 3);
+    expect(Math.abs(n[0] - n[2])).toBeLessThan(1e-3);
   });
 });
