@@ -709,7 +709,8 @@ export function reversedLoop(loop) {
   return loop.map((entry) => -entry).reverse();
 }
 
-function turnFaceAround(shape, faceId) {
+// Turns a face, so its front becomes its back.
+export function turnFaceAround(shape, faceId) {
   shape.updateFace(faceId, { loops: shape.face(faceId).loops.map(reversedLoop) });
 }
 
