@@ -8,10 +8,11 @@
 // moves the whole selection in that object: its points, the ends of its
 // lines and the corners of its faces. The pen's spot snaps, and every point
 // moves by the same offset. Only a grabbed point joins a point it lands on.
-import { joinPoints, movePoints } from '../modeling/edits.js';
+import { joinPoints, offsetPoints } from '../modeling/edits.js';
+import { pointsInWorld } from '../modeling/measure.js';
 import { preferredAt } from '../query/snapping.js';
 import { createLineDrag } from './lineDrag.js';
-import { EMPTY_FEEDBACK, directionText, dragStatus, joinsOnly, snapMarkers } from './snapFeedback.js';
+import { EMPTY_FEEDBACK, alignmentLines, directionText, dragStatus, joinsOnly, snapMarkers } from './snapFeedback.js';
 import { workObjectId } from './workObject.js';
 
 const MOVE_LABEL = 'Move point';
@@ -24,7 +25,7 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
   let hover = null;
   // While the pen is down: { objectId, grabbed, moved, lineDrag }. `grabbed`
   // is the tag of the point under the pen, or null for a grab on a line or a
-  // face. `moved` lists { pointId, start } with each start in world space.
+  // face. `moved` lists { pointId, position } with each start in world space.
   // The line drag holds the pen's start position, which every move works
   // from.
   let drag = null;
@@ -56,10 +57,7 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
   }
 
   function startDrag(event, objectId, grabbed, pointIds, start, label) {
-    const scene = document.scene;
-    const shape = scene.shapeOfObject(objectId);
-    const space = scene.space(objectId);
-    const moved = pointIds.map((pointId) => ({ pointId, start: space.toWorld(shape.pointPosition(pointId)) }));
+    const moved = pointsInWorld(document.scene, objectId, pointIds);
     const exclude = pointIds.map((pointId) => ({ objectId, kind: 'point', id: pointId }));
     const lineDrag = createLineDrag({ viewport, snapping, start, downAt: event.screen, options: { exclude } });
     drag = { objectId, grabbed, moved, lineDrag };
@@ -102,11 +100,7 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
   // point lands exactly on the end.
   function placePoint({ objectId, moved, lineDrag }) {
     const offset = lineDrag.end.position.map((value, axis) => value - lineDrag.start.position[axis]);
-    document.update((scene) => {
-      const space = scene.space(objectId);
-      const moves = moved.map(({ pointId, start }) => ({ pointId, position: space.toObject(start.map((value, axis) => value + offset[axis])) }));
-      movePoints(scene, { objectId, moves });
-    });
+    document.update((scene) => offsetPoints(scene, { objectId, points: moved, offset }));
   }
 
   function up(event) {
@@ -145,10 +139,9 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
   function dragFeedback(lineDrag) {
     const { start, end } = lineDrag;
     const joins = joinsOnly(document.scene, drag.objectId);
-    const lines = end.alignedWith ? [{ points: [end.alignedWith, end.position], style: 'guide' }] : [];
     return {
       ...EMPTY_FEEDBACK,
-      lines,
+      lines: alignmentLines(end),
       plane: settings.showDrawingPlane ? lineDrag.plane() : null,
       markers: snapMarkers(end, joins),
       status: dragStatus(directionText(STATUS_VERB, end, settings.lineDirection), start, end, joins),

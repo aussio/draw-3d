@@ -380,6 +380,15 @@ export function movePoints(scene, { objectId, moves }) {
   [...edgeIds].sort(byNumber).forEach((edgeId) => straightenIfBroken(shape, edgeId));
 }
 
+// Moves points to `offset` from the places in `points`, a list of
+// { pointId, position }. Both are in world space. Repeated calls with the same
+// `points` do not add up.
+export function offsetPoints(scene, { objectId, points, offset }) {
+  const space = scene.space(objectId);
+  const moves = points.map(({ pointId, position }) => ({ pointId, position: space.toObject(position.map((value, axis) => value + offset[axis])) }));
+  movePoints(scene, { objectId, moves });
+}
+
 // ---------------------------------------------------------------------------
 // Split line.
 

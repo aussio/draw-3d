@@ -27,7 +27,7 @@ import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE } from '../core/tolerances.js
 import { worldFacePlane } from '../modeling/measure.js';
 import { isOnPlane } from '../query/snapping.js';
 import { createLineDrag } from './lineDrag.js';
-import { EMPTY_FEEDBACK, dragStatus, snapMarkers } from './snapFeedback.js';
+import { EMPTY_FEEDBACK, alignmentLines, dragStatus, snapMarkers } from './snapFeedback.js';
 
 // A view direction whose sine to an axis is below this counts as that axis.
 // The Top view looks a hair off straight down, so its curves still lie
@@ -333,7 +333,7 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
     const { style, lead } = rules.look(end, settings);
     const joins = rules.joins(drag.start, end);
     const shown = bend?.top ?? end;
-    const guides = shown.alignedWith ? [guideLine(shown.alignedWith, shown.position)] : [];
+    const guides = alignmentLines(shown);
     if (kind === CIRCLE) guides.push(guideLine(drag.start.position, end.position));
     if (bend?.top) guides.push(guideLine(bend.line.origin, bend.top.position));
     return {

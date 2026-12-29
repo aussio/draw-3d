@@ -1,7 +1,8 @@
 // Measures of a shape and its parts: how much a face bends and where it lies in
 // the world, the faces that touch on one plane, how big a piece is and where it
-// lies in the world, the outline around several faces, whether a line is apart
-// from the rest, and the box around objects with the free place beside others.
+// lies in the world, the outline around several faces, whether a line or a
+// face is apart from the rest, where points are in the world, and the box
+// around objects with the free place beside others.
 import { Box3, Vector3 } from 'three';
 import { distance, heightAbove, isOnPlane, planeFrame, signedArea, toFlat } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
@@ -60,6 +61,18 @@ export function worldFacePlane(scene, objectId, faceId) {
   const points = shape.face(faceId).loops.flatMap((loop) => loopPath(shape, loop));
   const bend = Math.max(0, ...points.map((point) => Math.abs(heightAbove(space.toWorld(point), { origin, normal }))));
   return { origin, normal, reach: Math.max(ON_SURFACE_TOLERANCE, bend) };
+}
+
+// Whether the face shares no line with another face.
+export function isLoneFace(shape, faceId) {
+  return edgeIdsOf(shape.face(faceId)).every((edgeId) => shape.facesUsingEdge(edgeId).length === 1);
+}
+
+// Where points of an object are in world space, as { pointId, position }.
+export function pointsInWorld(scene, objectId, pointIds) {
+  const shape = scene.shapeOfObject(objectId);
+  const space = scene.space(objectId);
+  return pointIds.map((pointId) => ({ pointId, position: space.toWorld(shape.pointPosition(pointId)) }));
 }
 
 // The length of the piece's box from corner to corner, with its lines as

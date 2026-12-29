@@ -1,6 +1,6 @@
 // The feedback that every tool with a line drag shows: the marker where the
 // end snapped, and the status text with the direction, length and snap. Draw,
-// Cut and Move share it, so they read the same on screen.
+// Cut, Move and Extrude share it, so they read the same on screen.
 //
 // A tool whose line joins points of only one object passes `joins`:
 //   { objectId, objectName(objectId) }
@@ -53,6 +53,11 @@ export function snapMarkers(snapped, joins = null) {
   else if (snapped.snap) markers.push({ position: snapped.position, kind: 'snapped', label: SNAP_LABELS[snapped.snap] });
   else markers.push({ position: snapped.position, kind: 'free' });
   return markers;
+}
+
+// The line from a snapped end to the point that it is level with, if any.
+export function alignmentLines(end) {
+  return end.alignedWith ? [{ points: [end.alignedWith, end.position], style: 'guide' }] : [];
 }
 
 // The name of the object whose point the snap only lines up with, or null
