@@ -1,13 +1,16 @@
 // Measures of a shape and its parts: how much a face bends and where it lies in
 // the world, the faces that touch on one plane, how big a piece is and where it
-// lies in the world, the outline around several faces, whether a line or a
-// face is apart from the rest, where points are in the world, and the box
-// around objects with the free place beside others.
-import { Box3, Vector3 } from 'three';
-import { distance, heightAbove, isOnPlane, planeFrame, signedArea, toFlat } from '../core/planar.js';
+// lies in the world, the walls beside a face and the room behind it, the
+// outline around several faces, whether a line or a face is apart from the
+// rest, where points are in the world, and the box around objects with the free
+// place beside others.
+import { Box3, Ray, Vector3 } from 'three';
+import { distance, heightAbove, isOnPlane, mix, planeFrame, pointInLoops, signedArea, toFlat } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
 import { linePoints, loopPath } from '../doc/linePath.js';
 import { edgeIdsOf } from '../doc/shape.js';
+import { meshShape } from '../mesh/meshing.js';
+import { triangleHits } from '../mesh/triangleHits.js';
 import { facePlane } from './faceFinding.js';
 
 // The plane of a bent face can sit off the face's lines by up to the face's
@@ -23,6 +26,13 @@ const AXIS_BITS = [1, 2, 4];
 const OVERLAP_MARGIN = 0.25;
 const BESIDE_GAP = 1;
 const AXES = Object.freeze([0, 1, 2]);
+
+// A face that goes into its solid stops this many meters before the next
+// face. It is well above ON_SURFACE_TOLERANCE, so the two never count as one.
+const ROOM_CLEARANCE = 0.01;
+// The room behind a face is measured from about this many spots along each of
+// its loops, and from every corner.
+const RIM_SPOTS = 64;
 
 // How much a face bends, or null for a face with no area:
 //   plane   its average plane
@@ -66,6 +76,58 @@ export function worldFacePlane(scene, objectId, faceId) {
 // Whether the face shares no line with another face.
 export function isLoneFace(shape, faceId) {
   return edgeIdsOf(shape.face(faceId)).every((edgeId) => shape.facesUsingEdge(edgeId).length === 1);
+}
+
+// The lines of a face where another face reaches past its plane: in front of
+// it for `side` 1, and behind it for `side` -1. A new wall that goes that way
+// from such a line could lie on that other face.
+export function linesWithWall(shape, faceId, side) {
+  const plane = facePlane(shape, faceId);
+  const reachesPast = (otherId) =>
+    shape.face(otherId).loops.some((loop) => loopPath(shape, loop).some((point) => side * heightAbove(point, plane) > ON_SURFACE_TOLERANCE));
+  return edgeIdsOf(shape.face(faceId)).filter((edgeId) => shape.facesUsingEdge(edgeId).some((otherId) => otherId !== faceId && reachesPast(otherId)));
+}
+
+// How far a flat face can go straight back, in object space, and still stay
+// clear of every other face of its connected piece. It looks back from spots on
+// the face's lines, and at the mesh points that stand behind the face. A very
+// thin part that passes between those spots can be missed.
+export function roomBehindFace(shape, faceId) {
+  const plane = facePlane(shape, faceId);
+  const frame = planeFrame(plane.normal, plane.origin);
+  const rims = shape.face(faceId).loops.map((loop) => loopPath(shape, loop));
+  const flatRims = rims.map((rim) => rim.map((point) => toFlat(point, frame)));
+  const { faceIds } = shape.connectedPieces().find((piece) => piece.faceIds.includes(faceId));
+  const all = meshShape(shape);
+  const meshes = faceIds.filter((id) => id !== faceId).map((id) => all.get(id));
+  // Most faces are far from most rays, and a box says so quickly.
+  const boxes = meshes.map(({ positions }) => new Box3().setFromArray(positions).expandByScalar(ON_SURFACE_TOLERANCE));
+  const back = new Vector3(...plane.normal).negate();
+  let room = Infinity;
+  const meet = (point, isBehind) => {
+    const depth = -heightAbove(point, plane);
+    if (depth > ON_SURFACE_TOLERANCE && depth < room && isBehind(point)) room = depth;
+  };
+  for (const spot of rims.flatMap(spotsAround)) {
+    const ray = new Ray(new Vector3(...spot), back);
+    for (const mesh of meshes.filter((_, index) => ray.intersectsBox(boxes[index]))) {
+      for (const hit of triangleHits(ray, mesh)) meet(hit.toArray(), () => true);
+    }
+  }
+  for (const { positions } of meshes) {
+    for (let at = 0; at < positions.length; at += 3) meet(positions.slice(at, at + 3), (point) => pointInLoops(toFlat(point, frame), flatRims));
+  }
+  return Math.max(0, room - ROOM_CLEARANCE);
+}
+
+// The points of a closed loop with more between them, about RIM_SPOTS in all.
+function spotsAround(loop) {
+  const sides = loop.map((start, index) => ({ start, end: loop[(index + 1) % loop.length] }));
+  const step = sides.reduce((sum, { start, end }) => sum + distance(start, end), 0) / RIM_SPOTS;
+  return sides.flatMap(({ start, end }) => {
+    const count = Math.max(1, Math.ceil(distance(start, end) / step));
+    return Array.from({ length: count }, (_, index) => mix(start, end, index / count));
+  });
 }
 
 // Where points of an object are in world space, as { pointId, position }.

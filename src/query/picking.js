@@ -5,14 +5,13 @@
 import { Ray, Vector3 } from 'three';
 import { curves } from '../core/curves.js';
 import { closestOnSegment } from '../core/planar.js';
+import { triangleHits } from '../mesh/triangleHits.js';
 import { screenDistance } from './viewport.js';
 
 // Screen pixels: how close the pen must be for `pick` to take a point or a
 // line. The old app used the same values for Select and Erase.
 const POINT_PICK_RADIUS = 10;
 const LINE_PICK_RADIUS = 8;
-
-const TRIANGLE_CORNERS = 3;
 
 // needs:
 //   document   from app/document.js, read through `document.scene`
@@ -161,15 +160,4 @@ function isOutOfReach([x, y], points, reach) {
     points.every((point) => point[1] - y >= reach) ||
     points.every((point) => y - point[1] >= reach)
   );
-}
-
-// Every spot where the ray meets one of the mesh's triangles, from either side.
-function triangleHits(ray, { positions, indices }) {
-  const corner = (index) => new Vector3(positions[index * 3], positions[index * 3 + 1], positions[index * 3 + 2]);
-  const hits = [];
-  for (let index = 0; index < indices.length; index += TRIANGLE_CORNERS) {
-    const hit = ray.intersectTriangle(corner(indices[index]), corner(indices[index + 1]), corner(indices[index + 2]), false, new Vector3());
-    if (hit) hits.push(hit);
-  }
-  return hits;
 }

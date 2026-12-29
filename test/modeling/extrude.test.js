@@ -7,10 +7,10 @@ import { readScene, writeScene } from '../../src/format/sceneFormat.js';
 import { drawLine, movePoints } from '../../src/modeling/edits.js';
 import { extrudeFace } from '../../src/modeling/extrude.js';
 import { isOnClosedSolid } from '../../src/modeling/faceFinding.js';
-import { faceBend, isLoneFace } from '../../src/modeling/measure.js';
+import { faceBend, isLoneFace, linesWithWall, roomBehindFace } from '../../src/modeling/measure.js';
 import { pieceSolid } from '../../src/modeling/solid.js';
 import { createDocument } from '../../src/app/document.js';
-import { circleArea, circleLine, cutPlansFor, cutWith, expectSoundShape, loadManifold, shapeOf, solidVolume } from '../cut/cutHelpers.js';
+import { boxDocument, circleArea, circleLine, cutPlansFor, cutWith, expectSoundShape, loadManifold, shapeOf, solidVolume } from '../cut/cutHelpers.js';
 import { enclosedVolume, sceneFromFile, sharedLineSigns } from '../doc/shapeChecks.js';
 
 // The points of a drawn line round to 4 decimals, which moves the area of a
@@ -31,6 +31,13 @@ const SLICE_LINE = { a: [SLICED_LENGTH, -0.5, 1], b: [SLICED_LENGTH, 1.5, 1], cu
 const BOX_OBJECT = 'o2';
 const ARM_RADIUS = 0.25;
 const ARM_LENGTH = 1;
+const DENT_DEPTH = 0.5;
+// How far a dent stays from the next face, as in measure.js.
+const CLEARANCE = 0.01;
+// The middle of the box side at x = 1.
+const SIDE_MIDDLE = [1, 0.5, 0.5];
+const DENT_SQUARE = [[1, 0.25, 0.25], [1, 0.75, 0.25], [1, 0.75, 0.75], [1, 0.25, 0.75]];
+const DENT_SQUARE_AREA = 0.25;
 
 // Draws a circle as one closed line.
 function drawCircle(scene, { objectId = null, middle, radius, across }) {
@@ -39,10 +46,10 @@ function drawCircle(scene, { objectId = null, middle, radius, across }) {
 }
 
 // Draws the outline line by line, and returns the last result.
-function drawOutline(scene, positions) {
+function drawOutline(scene, positions, objectId = null) {
   return positions.reduce(
     (drawn, position, index) => drawLine(scene, { objectId: drawn.objectId, start: { position }, end: { position: positions[(index + 1) % positions.length] } }),
-    { objectId: null },
+    { objectId },
   );
 }
 
@@ -60,11 +67,28 @@ function drawnFace(draw) {
 const loneCircle = () => drawnFace((scene) => drawCircle(scene, { middle: [0, 0, 0], radius: RADIUS, across: { u: [0, 0, 1], v: [1, 0, 0] } }));
 const loneSquare = () => drawnFace((scene) => drawOutline(scene, SQUARE));
 
-// The box with a circle in its side at x = 1.
-function boxWithCircle() {
+// The box with a circle in its side at x = 1. `change(scene)` runs first.
+function boxWithCircle({ radius = ARM_RADIUS, change = () => {} } = {}) {
   const scene = sceneFromFile('box.json');
-  drawCircle(scene, { objectId: BOX_OBJECT, middle: [1, 0.5, 0.5], radius: ARM_RADIUS, across: { u: [0, 1, 0], v: [0, 0, 1] } });
+  change(scene);
+  drawCircle(scene, { objectId: BOX_OBJECT, middle: SIDE_MIDDLE, radius, across: { u: [0, 1, 0], v: [0, 0, 1] } });
   return { scene, objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT) };
+}
+
+function roomBehind({ scene, objectId, faceId }) {
+  return roomBehindFace(scene.shapeOfObject(objectId), faceId);
+}
+
+// Pushes the face in and checks that the box is one solid with a dent of this
+// area. A dent that goes through the box can still count as a solid, so this
+// also checks that no point is outside the unit box and where the end is.
+async function expectDent(made, depth, area, volumeBefore = 1) {
+  const { origin } = faceBend(made.scene.shapeOfObject(made.objectId), made.faceId).plane;
+  extrudeFace(made.scene, { ...made, distance: -depth });
+  await expectSolid(made, volumeBefore - area * depth);
+  const shape = made.scene.shapeOfObject(made.objectId);
+  for (const { position } of shape.points()) for (const value of position) expect(value >= 0 && value <= 1).toBe(true);
+  expect(faceBend(shape, made.faceId).plane.origin[0]).toBeCloseTo(origin[0] - depth, POSITION_DIGITS);
 }
 
 function drawStraight(scene, objectId, [from, to]) {
@@ -221,5 +245,111 @@ describe('extrudeFace', () => {
     const before = shape.toData();
     expect(() => extrudeFace(made.scene, { ...made, distance: LENGTH })).toThrow('This face is bent. Only a flat face can be pulled out.');
     expect(shape.toData()).toBe(before);
+  });
+});
+
+describe('dents', () => {
+  it('pushes a circle and a square on a box side in', async () => {
+    await expectDent(boxWithCircle(), DENT_DEPTH, circleArea(ARM_RADIUS));
+    const scene = sceneFromFile('box.json');
+    drawOutline(scene, DENT_SQUARE, BOX_OBJECT);
+    await expectDent({ scene, objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT) }, DENT_DEPTH, DENT_SQUARE_AREA);
+  });
+
+  it('pushes a ring in and leaves its middle standing', async () => {
+    const outer = 0.4;
+    const { scene, objectId } = boxWithCircle({ radius: outer });
+    drawCircle(scene, { objectId, middle: SIDE_MIDDLE, radius: ARM_RADIUS, across: { u: [0, 1, 0], v: [0, 0, 1] } });
+    // The ring is the one face whose outline is a closed line and that has a hole.
+    const ring = scene.shapeOfObject(objectId).faces().find((face) => face.loops.length === 2 && face.loops[0].length === 1);
+    const made = { scene, objectId, faceId: ring.id };
+    expect(roomBehind(made)).toBeCloseTo(1 - CLEARANCE, POSITION_DIGITS);
+    await expectDent(made, DENT_DEPTH, circleArea(outer) - circleArea(ARM_RADIUS));
+  });
+
+  it('has room up to the far side, and a dent that deep stays inside', async () => {
+    const made = boxWithCircle();
+    const room = roomBehind(made);
+    expect(room).toBeCloseTo(1 - CLEARANCE, POSITION_DIGITS);
+    await expectDent(made, room, circleArea(ARM_RADIUS));
+    expect(roomBehind(made)).toBeCloseTo(0, POSITION_DIGITS);
+  });
+
+  it('has room up to the wall of an older dent that crosses its way', async () => {
+    const pit = [[0.3, 1, 0.3], [0.3, 1, 0.7], [0.6, 1, 0.7], [0.6, 1, 0.3]];
+    const pitDepth = 0.8;
+    const made = boxWithCircle({
+      change: (scene) => {
+        drawOutline(scene, pit, BOX_OBJECT);
+        extrudeFace(scene, { objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT), distance: -pitDepth });
+      },
+    });
+    const room = roomBehind(made);
+    expect(room).toBeCloseTo(0.4 - CLEARANCE, POSITION_DIGITS);
+    await expectDent(made, room, circleArea(ARM_RADIUS), 1 - 0.3 * 0.4 * pitDepth);
+  });
+
+  it('has room up to a narrow part that crosses behind one side of a square', () => {
+    const pit = [[0.3, 1, 0.45], [0.3, 1, 0.55], [0.6, 1, 0.55], [0.6, 1, 0.45]];
+    const scene = sceneFromFile('box.json');
+    drawOutline(scene, pit, BOX_OBJECT);
+    extrudeFace(scene, { objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT), distance: -0.8 });
+    drawOutline(scene, DENT_SQUARE, BOX_OBJECT);
+    expect(roomBehind({ scene, objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT) })).toBeCloseTo(0.4 - CLEARANCE, POSITION_DIGITS);
+  });
+
+  it('has room up to a small part behind the middle of a large face', async () => {
+    const small = 0.05;
+    const smallDepth = 0.6;
+    const made = boxWithCircle({
+      radius: 0.4,
+      change: (scene) => {
+        drawCircle(scene, { objectId: BOX_OBJECT, middle: [0, 0.5, 0.5], radius: small, across: { u: [0, 1, 0], v: [0, 0, 1] } });
+        extrudeFace(scene, { objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT), distance: -smallDepth });
+      },
+    });
+    const room = roomBehind(made);
+    expect(room).toBeCloseTo(1 - smallDepth - CLEARANCE, POSITION_DIGITS);
+    await expectDent(made, room, circleArea(0.4), 1 - circleArea(small) * smallDepth);
+  });
+
+  it('has room up to the nearest spot of a sloped far side', async () => {
+    const made = boxWithCircle({
+      change: (scene) => {
+        const top = scene.shapeOfObject(BOX_OBJECT).points().filter(({ position: [x, y] }) => x === 0 && y === 1);
+        movePoints(scene, { objectId: BOX_OBJECT, moves: top.map(({ id, position }) => ({ pointId: id, position: [0.5, 1, position[2]] })) });
+      },
+    });
+    // The far side is at x = 0.375 behind the top of the circle.
+    const room = roomBehind(made);
+    expect(room).toBeCloseTo(0.625 - CLEARANCE, POSITION_DIGITS);
+    await expectDent(made, room, circleArea(ARM_RADIUS), 0.75);
+  });
+
+  it('finds walls behind a box side, and in front of the bottom of a dent', async () => {
+    const box = sceneFromFile('box.json').shapeOfObject(BOX_OBJECT);
+    for (const { id } of box.faces()) expect([1, -1].map((side) => linesWithWall(box, id, side).length)).toEqual([0, 4]);
+    const made = boxWithCircle();
+    const shape = made.scene.shapeOfObject(BOX_OBJECT);
+    const wallCounts = () => [1, -1].map((side) => linesWithWall(shape, made.faceId, side).length);
+    expect(wallCounts()).toEqual([0, 0]);
+    await expectDent(made, DENT_DEPTH, circleArea(ARM_RADIUS));
+    expect(wallCounts()).toEqual([2, 0]);
+    // The bottom can go deeper.
+    await expectDent(made, ARM_RADIUS, circleArea(ARM_RADIUS), 1 - circleArea(ARM_RADIUS) * DENT_DEPTH);
+  });
+
+  it('leaves a solid that Cut can cut through the dent', async () => {
+    const document = boxDocument();
+    const objectId = document.scene.objects()[0].id;
+    document.edit('Dent', (scene) => {
+      drawCircle(scene, { objectId, middle: SIDE_MIDDLE, radius: ARM_RADIUS, across: { u: [0, 1, 0], v: [0, 0, 1] } });
+      extrudeFace(scene, { objectId, faceId: lastFaceId(scene, objectId), distance: -DENT_DEPTH });
+    });
+    const kept = 0.75;
+    const { plans } = await cutWith(document, cutPlansFor(document), [{ a: [kept, 0, 1], b: [kept, 1, 1], curve: STRAIGHT_CURVE }]);
+    expect(plans).toHaveLength(1);
+    expectSoundShape(shapeOf(document));
+    expect(await solidVolume(shapeOf(document))).toBeCloseTo(kept - circleArea(ARM_RADIUS) * (DENT_DEPTH - (1 - kept)), VOLUME_DIGITS);
   });
 });

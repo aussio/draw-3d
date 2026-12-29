@@ -6,6 +6,8 @@ import { errorText } from '../../src/core/statusText.js';
 import { drawLine, movePoints } from '../../src/modeling/edits.js';
 import { faceBend, worldFacePlane } from '../../src/modeling/measure.js';
 import { createExtrudeTool } from '../../src/tools/extrudeTool.js';
+import { CLOSED_LINE_SEGMENTS } from '../../src/core/curves.js';
+import { circleLine } from '../cut/cutHelpers.js';
 import { addLineObject, dragBetween, dragThrough, penEvent, tapAt, toolSetup } from './toolSetup.js';
 
 const OBJECT = 'o2';
@@ -34,8 +36,32 @@ const FAR_TO_THE_RIGHT = { position: [9, 0.6, 0.3], target: ON_RIGHT };
 // A quarter turn round Y takes +X to -Z.
 const QUARTER_TURN_Y = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
 
+const WALLS_HINT = errorText('This face already has walls on that side. Use Move instead');
+// The middle of the right face, the spots straight behind it, and one far
+// past the other side of the box.
+const DENT_START = [1, 0.5, 0.5];
+const DENT_HALF = [0.5, 0.5, 0.5];
+const DENT_PAST_BOX = [-1, 0.5, 0.5];
+const DENT_RADIUS = 0.25;
+// This view sees the bottom of a dent through the circle.
+const INTO_DENT = { position: [6, 1.5, 1.5], target: DENT_START };
+const BEHIND_BOX = { position: [3, 4, -6], target: [1, 1, -1] };
+const LIMIT_STATUS = 'Extruded · 0.99 long · stopped before another face';
+// A circle leaves the box side with a hole and adds its own face. A dent adds
+// a wall behind each half of the circle.
+const CIRCLED_FACES = BOX_FACES + 1;
+const DENTED_FACES = CIRCLED_FACES + 2;
+
 const boxSetup = (settingChanges, camera) => toolSetup('box.json', createExtrudeTool, settingChanges, camera);
 const discSetup = () => toolSetup('disc.json', createExtrudeTool);
+
+// The box with a circle on its right face: also { circleId }.
+function circleSetup(settingChanges, camera) {
+  const setup = boxSetup(settingChanges, camera);
+  const { a, b, curve } = circleLine(DENT_START, DENT_RADIUS, { u: [0, 1, 0], v: [0, 0, 1] });
+  setup.doc.edit('Draw', (scene) => drawLine(scene, { objectId: OBJECT, start: { position: a }, end: { position: b }, curve, segments: CLOSED_LINE_SEGMENTS }));
+  return { ...setup, circleId: Math.max(...setup.doc.scene.shapeOfObject(OBJECT).faces().map((face) => face.id)) };
+}
 
 // An empty scene with the floor and the wall: also { objectId, wallId }.
 function wallSetup() {
@@ -110,14 +136,68 @@ describe('extrude tool', () => {
     expectUntouched(setup, before);
   });
 
-  it('pulls a face of a solid only outward', () => {
+  it('does not push a whole side of a solid in, and says so', () => {
     const setup = boxSetup();
     const before = setup.doc.toData();
     const feedback = dragBetween(setup, ON_RIGHT, PUSHED_IN);
-    expect(feedback.status).toEqual(errorText('A face of a solid can only be pulled outward'));
+    expect(feedback.status).toEqual(WALLS_HINT);
     expectUntouched(setup, before);
     dragThrough(setup, [ON_RIGHT, PULLED_ONE, PUSHED_IN]);
     expectUntouched(setup, before);
+  });
+
+  it('pushes a circle on a box side in, as one undo step, and cancels', () => {
+    const setup = circleSetup();
+    const before = setup.doc.toData();
+    dragBetween(setup, DENT_START, DENT_HALF, { lift: false });
+    expect(faceCount(setup)).toBe(DENTED_FACES);
+    setup.tool.cancel();
+    expect(setup.doc.toData()).toEqual(before);
+    const feedback = dragBetween(setup, DENT_START, DENT_HALF);
+    expect(feedback.status).toBe('Extruded · 0.50 long · on the grid');
+    expect(worldPlane(setup, setup.circleId).origin[0]).toBeCloseTo(0.5, POSITION_DIGITS);
+    setup.doc.undo();
+    expect(setup.doc.toData()).toEqual(before);
+  });
+
+  it('stops a dent before the far side, and follows the pen back', () => {
+    const setup = circleSetup();
+    const feedback = dragThrough(setup, [DENT_START, DENT_HALF, DENT_PAST_BOX], { lift: false });
+    expect(feedback.status).toBe(LIMIT_STATUS);
+    expect(worldPlane(setup, setup.circleId).origin[0]).toBeCloseTo(0.01, POSITION_DIGITS);
+    setup.tool.move(penEvent(setup, setup.viewport.toScreen(DENT_HALF), true));
+    expect(worldPlane(setup, setup.circleId).origin[0]).toBeCloseTo(0.5, POSITION_DIGITS);
+  });
+
+  it('stops at the limit also when the first move is past it, and then has no room left', () => {
+    const setup = circleSetup({}, INTO_DENT);
+    dragThrough(setup, [DENT_START, DENT_PAST_BOX]);
+    expect(worldPlane(setup, setup.circleId).origin[0]).toBeCloseTo(0.01, POSITION_DIGITS);
+    const before = setup.doc.toData();
+    const feedback = dragBetween(setup, [0.01, 0.4, 0.4], [-1, 0.4, 0.4]);
+    expect(feedback.status).toEqual(errorText('There is no room behind this face'));
+    expect(setup.doc.toData()).toEqual(before);
+  });
+
+  it('makes a dent deeper, but does not pull its bottom back out', () => {
+    const setup = circleSetup({ gridSize: 0.25 }, INTO_DENT);
+    dragBetween(setup, DENT_START, [0.75, 0.5, 0.5]);
+    dragBetween(setup, [0.75, 0.5, 0.5], DENT_HALF);
+    expect(worldPlane(setup, setup.circleId).origin[0]).toBeCloseTo(0.5, POSITION_DIGITS);
+    const before = setup.doc.toData();
+    const feedback = dragBetween(setup, [0.5, 0.45, 0.45], [2, 0.45, 0.45]);
+    expect(feedback.status).toEqual(WALLS_HINT);
+    expect(setup.doc.toData()).toEqual(before);
+  });
+
+  it('stops a dent before the far side of a turned and scaled object', () => {
+    const setup = circleSetup({}, BEHIND_BOX);
+    setup.doc.edit('Place', (scene) => scene.updateObject(OBJECT, { transform: { translation: [0, 0, 1], rotation: QUARTER_TURN_Y, scale: [2, 2, 2] } }));
+    const { origin, normal } = worldPlane(setup, setup.circleId);
+    const feedback = dragBetween(setup, origin, origin.map((value, axis) => value - 4 * normal[axis]));
+    expect(feedback.status).toBe('Extruded · 1.98 long · stopped before another face');
+    const end = worldPlane(setup, setup.circleId).origin;
+    end.forEach((value, axis) => expect(value).toBeCloseTo(origin[axis] - 1.98 * normal[axis], POSITION_DIGITS));
   });
 
   it('pulls a face on its own either way, also when the drag changes side', () => {

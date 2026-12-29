@@ -21,7 +21,7 @@ export const EMPTY_FEEDBACK = Object.freeze({ lines: [], plane: null, markers: [
 const LENGTH_DECIMALS = 2;
 
 // The small label next to a snapped marker, by snap kind.
-const SNAP_LABELS = Object.freeze({ point: 'point', grid: 'grid', align: 'level', line: 'on line', halfCircle: 'half circle' });
+const SNAP_LABELS = Object.freeze({ point: 'point', grid: 'grid', align: 'level', line: 'on line', halfCircle: 'half circle', limit: 'limit' });
 // The end of the status line, by snap kind.
 const SNAP_TEXTS = Object.freeze({
   point: 'joined to a point',
@@ -29,6 +29,7 @@ const SNAP_TEXTS = Object.freeze({
   grid: 'on the grid',
   line: 'on a line',
   halfCircle: 'a half circle',
+  limit: 'stopped before another face',
 });
 const NO_SNAP_TEXT = 'no snapping';
 // The label and status for a point of an object the line does not join.

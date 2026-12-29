@@ -107,6 +107,7 @@ The shapes and the objects that place them. The edits in `modeling/` change a sh
 
 - `format/sceneFormat.js`. `readScene(text)`, `writeScene(data)` and `checkScene(data)` on plain scene data. One field table per item kind gives each key, its place in the key order, its default and its check. The reader, the writer and the dropping of defaults all walk those tables. The writer follows the spec's printer rules, so the same scene always gives the same bytes. The first version reads and writes only the fields that some tool makes. Until their feature lands, the reader refuses materials, images, texture fields and parents with "not supported yet".
 - `mesh/meshing.js`. Face to plain arrays: positions, indices and, later, texture coordinates. It samples each line once with its `segments`, so two faces next to each other always meet. The screen, picking, Cut and the later glTF export use it.
+- `mesh/triangleHits.js`. Where a ray meets a mesh. Picking and the measures use it.
 - `mesh/meshCache.js`. Sampled lines and face triangles for each shape, kept while the shape version stays the same.
 - `storage/`. `fileIO.js` (download and file picker), `libraryDB.js` (IndexedDB) and `prefs.js` (localStorage, wrapped so a blocked store never stops start-up).
 
@@ -124,7 +125,7 @@ Almost every tool builds or changes shapes, so that code has one home. Nothing i
 - `solid.js` turns a piece into a Manifold solid, and `sweep.js` pushes a flat loop out into one. Face fields carry through Manifold's face ids, and so do the walls that a curved line makes.
 - `faces.js` turns a solid back into faces and lines. `chainLines.js` picks each line, `sheets.js` splits bent walls into parts that the screen can draw, and `writePiece.js` writes the result into the shape.
 - `wallLines.js` draws lines on a flat wall and says which faces they make.
-- `measure.js` says how much a face bends, where its plane is in the world, which faces touch on one plane, how big a piece is and where its box is in the world. It also finds the free place beside other objects for a library tile or a paste.
+- `measure.js` says how much a face bends, where its plane is in the world, which faces touch on one plane, how far a face can go back into its solid, how big a piece is and where its box is in the world. It also finds the free place beside other objects for a library tile or a paste.
 
 ### cut/: the rules of cutting
 

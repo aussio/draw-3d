@@ -3,16 +3,19 @@
 // the pen lifts, the object opens with the end face selected, so the next
 // drag or a move can go on from it.
 //
-// A face of a closed solid only goes outward. Any other face goes either way,
-// because its front does not say which way is outside.
+// A face of a closed solid can go in only where that makes a dent, such as a
+// circle drawn on a box side. It stops before it meets another face. Any other
+// face goes either way with no limit, because its front does not say which way
+// is outside.
 import { Vector3 } from 'three';
-import { distance, heightAbove } from '../core/planar.js';
+import { distance, heightAbove, mix } from '../core/planar.js';
 import { errorText } from '../core/statusText.js';
 import { POINT_JOIN_DISTANCE } from '../core/tolerances.js';
+import { edgeIdsOf } from '../doc/shape.js';
 import { offsetPoints } from '../modeling/edits.js';
 import { extrudeFace } from '../modeling/extrude.js';
 import { isOnClosedSolid } from '../modeling/faceFinding.js';
-import { pointsInWorld, worldFacePlane } from '../modeling/measure.js';
+import { faceBend, linesWithWall, pointsInWorld, roomBehindFace, worldFacePlane } from '../modeling/measure.js';
 import { screenDistance } from '../query/viewport.js';
 import { START_MOVE_PIXELS } from './lineDrag.js';
 import { EMPTY_FEEDBACK, alignmentLines, dragStatus, joinsOnly, snapMarkers } from './snapFeedback.js';
@@ -24,7 +27,10 @@ const STATUS_LEAD = 'Extruded';
 const VIEW_ANGLE_MINIMUM_DEGREES = 10;
 const VIEW_COSINE_MAXIMUM = Math.cos((VIEW_ANGLE_MINIMUM_DEGREES * Math.PI) / 180);
 const TURN_VIEW_HINT = errorText('Turn the view, so you can see which way the face goes');
-const OUTWARD_ONLY_HINT = errorText('A face of a solid can only be pulled outward');
+const WALLS_HINT = errorText('This face already has walls on that side. Use Move instead');
+const NO_ROOM_HINT = errorText('There is no room behind this face');
+// The snap kind of an end that stopped at the limit.
+const LIMIT_SNAP = 'limit';
 
 // context: { document, session, viewport, picking, snapping }.
 export function createExtrudeTool({ document, session, viewport, picking, snapping }) {
@@ -32,7 +38,7 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
   //   objectId, faceId  the face under the pen
   //   start, direction  where the pen went down and the way the face looks,
   //                     in world space
-  //   bothWays          whether the face can also go backward
+  //   outward, inward   how far the face can go each way, from reachOf
   //   end               the snapped spot, or null while the face is at its start
   //   refusal           the status text that says why the face does not follow
   //                     the pen, or null
@@ -49,8 +55,8 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
     const { objectId, id: faceId } = picked.tag;
     const plane = worldFacePlane(document.scene, objectId, faceId);
     if (!plane) return;
-    const bothWays = !isOnClosedSolid(document.scene.shapeOfObject(objectId), faceId);
-    drag = { objectId, faceId, start: picked.position, direction: plane.normal, bothWays, end: null, refusal: null, pulled: null };
+    const reach = reachOf(document.scene.shapeOfObject(objectId), faceId);
+    drag = { objectId, faceId, start: picked.position, direction: plane.normal, ...reach, end: null, refusal: null, pulled: null };
   }
 
   function move(event) {
@@ -60,11 +66,12 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
     drag.refusal = atStart || found ? null : TURN_VIEW_HINT;
     if (drag.refusal) return;
     let side = found ? sideOf(found.position) : 0;
-    if (side < 0 && !drag.bothWays) {
-      drag.refusal = OUTWARD_ONLY_HINT;
+    const { room, refusal } = side < 0 ? drag.inward : drag.outward;
+    if (side && refusal) {
+      drag.refusal = refusal;
       side = 0;
     }
-    drag.end = side ? found : null;
+    drag.end = side ? withinRoom(found, room) : null;
     if (drag.pulled && drag.pulled.side !== side) putBack();
     if (!side) return;
     if (drag.pulled) slideEnd();
@@ -100,14 +107,26 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
     return Math.abs(height) < POINT_JOIN_DISTANCE ? 0 : Math.sign(height);
   }
 
+  // The end, or the spot at the limit when the end is past it. `room` is in
+  // object space.
+  function withinRoom(end, room) {
+    const length = lengthTo(end.position);
+    return length <= room ? end : { position: mix(drag.start, end.position, room / length), snap: LIMIT_SNAP };
+  }
+
+  // How far a spot is from where the pen went down, in object space.
+  function lengthTo(position) {
+    const space = document.scene.space(drag.objectId);
+    return distance(space.toObject(drag.start), space.toObject(position));
+  }
+
   // --- the edit ---------------------------------------------------------------
 
   // Makes the new section. A face that the edit refuses ends the drag, and
   // the document shows why.
   function pullOut(side) {
-    const { objectId, faceId, start, end } = drag;
-    const space = document.scene.space(objectId);
-    const length = distance(space.toObject(start), space.toObject(end.position));
+    const { objectId, faceId, end } = drag;
+    const length = lengthTo(end.position);
     document.begin(EXTRUDE_LABEL);
     const made = document.update((scene) => extrudeFace(scene, { objectId, faceId, distance: side * length }));
     if (made) drag.pulled = { side, end: end.position, points: pointsInWorld(document.scene, objectId, made.pointIds) };
@@ -160,4 +179,18 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
   }
 
   return { name: 'extrude', start: cancel, stop: cancel, down, move, up, cancel, clear: cancel, feedback };
+}
+
+// How far a face can go each way, as { outward, inward }. Each is { room } in
+// object space, or { refusal } with the status text when it cannot go that way.
+// The bottom of a dent can go deeper, but its own walls stand in the way back.
+// A bent face gets no limit here, because the edit refuses it and says why.
+function reachOf(shape, faceId) {
+  const free = { room: Infinity };
+  if (faceBend(shape, faceId).bend || !isOnClosedSolid(shape, faceId)) return { outward: free, inward: free };
+  const isDentBottom = linesWithWall(shape, faceId, 1).length === edgeIdsOf(shape.face(faceId)).length;
+  const outward = isDentBottom ? { refusal: WALLS_HINT } : free;
+  if (linesWithWall(shape, faceId, -1).length) return { outward, inward: { refusal: WALLS_HINT } };
+  const room = roomBehindFace(shape, faceId);
+  return { outward, inward: room > POINT_JOIN_DISTANCE ? { room } : { refusal: NO_ROOM_HINT } };
 }
