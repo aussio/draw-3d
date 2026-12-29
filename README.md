@@ -32,8 +32,20 @@ On a computer that is not a Mac, use Ctrl in place of ⌘. Most buttons show the
 - Draw (D): drag to draw a line. Start on the grid, on a face or on a point. End on a point to join the two lines. Start or end on the middle of a line of the object that the new line goes into to split that line there. When a line closes a solid around a face that was already there, that face is now inside, and it goes in the same undo step. With a face chosen, lines start and stay on that face. A line that starts on a point, line or face of an object goes into that object and opens it, even while another object is open. A line that starts in empty space goes into the open object. A hand-drawn line gets its flat plane when the pen goes down, and the drawing plane shows it at once. The plane is the chosen face, or else the face under the pen, or else the plane square to your view. To draw on the floor or on a wall, turn to the Top, Front or Side view first. The line stays on that plane whether it ends open or closed. It closes into a loop only when it ends right on its own start. A closed loop that does not cross itself gets a face. A loop inside a flat face of the same object, such as a circle or a rectangle, cuts a hole in that face and fills it with a new face. Delete the new face to leave a hole. Move a point of the loop to reshape both faces. One line, or several lines end to end, from the side of a flat face to its side again split that face in two. In empty space, a line starts on the ground. When the view looks across the ground, as the Front and Side views do, it starts on the plane square to your view through the middle of the view. With nothing open, a line that starts in empty space goes into the object it ends on. A line that touches no object makes a new object.
 - Select (S): tap a point, line or face to select the whole shape. Double-tap an object to open it, so new lines go into it. In the open object, a tap selects only the point, line or face under the pen. A face selected on its own is the chosen face, and Draw and Cut then work on it. Hold Shift and tap to add to the selection, or to take out what is selected already. In the open object that adds one point, line or face. Anywhere else it adds the whole shape. Tap empty space to select nothing and close the open object.
 - Move (V): drag a point to move it. The lines and faces that use it bend with it, and its object opens. Drop it on another point to join the two points. The join never fills in a wall inside a closed solid. In the open object, drag a selected point, line or face to move everything that is selected there together.
-- Cut (C): draw cut lines on the faces of a shape. A cut line draws the same way as a line in Draw, with the same planes and snapping, and it closes into a loop when it ends on its own start. When they close off an area of a face, a pink preview shows the piece that the cut takes out. Lines on another side make the cut smaller. Tap the pink part to cut. With a face chosen, cut lines start and stay on that face, even where another face is nearer the pen. The cut still goes through the whole shape. On an open or flat shape, the cut removes only the part of the face inside the cut lines, and it does not go through to other faces.
+- Cut (C): draw cut lines on the faces of a shape. A cut line draws the same way as a line in Draw, with the same planes and snapping, and it closes into a loop when it ends on its own start. Circle and Arc work here too, so a circle cuts a round hole. When they close off an area of a face, a pink preview shows the piece that the cut takes out. Lines on another side make the cut smaller. Tap the pink part to cut. With a face chosen, cut lines start and stay on that face, even where another face is nearer the pen. The cut still goes through the whole shape. On an open or flat shape, the cut removes only the part of the face inside the cut lines, and it does not go through to other faces.
 - Erase (E): tap or scrub over lines and points to erase them. If you erase a line of a loop inside a face, the hole closes and the face around it is whole again. If you erase the one line that splits a face, the face is whole again. If several lines split it and you erase one of them, both parts go.
+
+### Line kind
+
+These show in the smart menu for Draw and Cut.
+
+- Line: lines go the way that your hand draws them.
+- Circle (R): draw a true circle. Press on the middle, drag out to the edge and let go. The status line shows the radius. Press the key again to go back to Line.
+- Arc (U): draw a true arc. Drag from one end to the other and let go. Then move the mouse to bend the arc, and click to finish it. The status line shows the height, and the top snaps to a half circle. Press the key again to go back to Line.
+
+Circles and arcs lie on the same plane as a hand-drawn line, and their middle, edge and ends snap in the same way. All of these spots stay on that plane. Hand wobble does not change them. A circle ignores the line direction. The ends of an arc follow X, Y or Z only when you lock one of them.
+
+If you hold Space, change the tool or move the mouse off the drawing before the last click, the arc goes away. To turn the view and keep the arc, drag with the right button.
 
 ### Line direction
 
@@ -92,7 +104,7 @@ Clean up and its distance show in the smart menu while something is selected or 
 ### History
 
 - Undo (⌘Z) and Redo (⇧⌘Z).
-- Esc stops the line or drag you are making, selects nothing, or closes the save frame.
+- Esc stops the line, arc or drag you are making, selects nothing, or closes the save frame. In Cut with no line on its way, it removes the cut lines.
 
 ### Files and the library
 
