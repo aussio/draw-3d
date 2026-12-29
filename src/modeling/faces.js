@@ -4,7 +4,7 @@ import { Vector3 } from 'three';
 import { loopSides, samePath } from '../core/paths.js';
 import { MIN_LOOP_POINTS, heightAbove, planeFrame, pointInLoops, signedArea, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE, roundPosition } from '../core/tolerances.js';
-import { lineOfChain } from './chainLines.js';
+import { lineOfChain, oldLines } from './chainLines.js';
 import { faceBend } from './measure.js';
 import { rollOut, sheetOfFace, splitSheet } from './sheets.js';
 import { FLAT_WALL_ID } from './solid.js';
@@ -44,9 +44,9 @@ export function resultFaces(shape, { solid, piece, walls: newWalls, joinWalls })
   const oldFaces = new Map(piece.faceIds.map((faceId) => [faceId, oldFace(shape, faceId)]));
   const joinable = new Set(joinWalls ? piece.faceIds.filter((faceId) => takesWalls(shape.face(faceId), oldFaces.get(faceId))) : []);
   const faces = triangleGroups(mesh, joinable).flatMap((group) => groupFaces(mesh, group, walls.has(group.faceId) ? newWall(walls.get(group.faceId)) : (oldFaces.get(group.faceId) ?? NEW_FLAT_WALL)));
-  const edges = piece.edgeIds.filter((edgeId) => shape.hasEdge(edgeId)).map((edgeId) => shape.edge(edgeId));
+  const lines = oldLines(shape, piece.edgeIds.filter((edgeId) => shape.hasEdge(edgeId)).map((edgeId) => shape.edge(edgeId)));
   mesh.splitSide = (from, to, position) => splitSide(mesh, faces, from, to, position);
-  const result = splitIntoLines(mesh, faces, (chain) => lineOfChain(shape, edges, chain));
+  const result = splitIntoLines(mesh, faces, (chain) => lineOfChain(shape, lines, chain));
   if (!isClosedResult(result.faces)) throw new Error('the new faces do not close the solid');
   return { vertices: mesh.vertices, ...result };
 }
@@ -167,8 +167,10 @@ function mergedMesh(result, shape, pointIds) {
   return { vertices, triangles };
 }
 
+// The key comes from the rounded position, so two spots that round to one
+// position always join. Kept apart, they would need a line with no length.
 function joinKey(position) {
-  return position.map((value) => Math.round(value / POINT_JOIN_DISTANCE)).join(',');
+  return roundPosition(position).map((value) => Math.round(value / POINT_JOIN_DISTANCE)).join(',');
 }
 
 // The triangle's area times its normal, its unit normal (null for a sliver

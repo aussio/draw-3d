@@ -73,7 +73,8 @@ export function pieceWorldBox(shape, piece, space) {
   return boxAround(corners.map(space.toWorld)).expandByScalar(ON_SURFACE_TOLERANCE);
 }
 
-function boxAround(positions) {
+// The box around some positions, as a Box3.
+export function boxAround(positions) {
   return new Box3().setFromPoints(positions.map((position) => new Vector3(...position)));
 }
 
