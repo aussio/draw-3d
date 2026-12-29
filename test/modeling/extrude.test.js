@@ -7,7 +7,7 @@ import { readScene, writeScene } from '../../src/format/sceneFormat.js';
 import { drawLine, movePoints } from '../../src/modeling/edits.js';
 import { extrudeFace } from '../../src/modeling/extrude.js';
 import { isOnClosedSolid } from '../../src/modeling/faceFinding.js';
-import { faceBend, isLoneFace, linesWithWall, roomBehindFace } from '../../src/modeling/measure.js';
+import { faceBend, goesIntoSolidBelow, isLoneFace, linesWithWall, roomBehindFace } from '../../src/modeling/measure.js';
 import { pieceSolid } from '../../src/modeling/solid.js';
 import { createDocument } from '../../src/app/document.js';
 import { boxDocument, circleArea, circleLine, cutPlansFor, cutWith, expectSoundShape, loadManifold, shapeOf, solidVolume } from '../cut/cutHelpers.js';
@@ -296,6 +296,44 @@ describe('dents', () => {
     extrudeFace(scene, { objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT), distance: -0.8 });
     drawOutline(scene, DENT_SQUARE, BOX_OBJECT);
     expect(roomBehind({ scene, objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT) })).toBeCloseTo(0.4 - CLEARANCE, POSITION_DIGITS);
+  });
+
+  it('has room up to a ridge that crosses behind the face between its corners', () => {
+    const scene = sceneFromFile('box.json');
+    const ridge = [[0.42, 0.1, 1], [0.58, 0.1, 1], [0.5, 0.4, 1]];
+    drawOutline(scene, ridge, BOX_OBJECT);
+    extrudeFace(scene, { objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT), distance: -0.9 });
+    drawOutline(scene, [[0.25, 1, 0.3], [0.8, 1, 0.3], [0.8, 1, 0.7], [0.25, 1, 0.7]], BOX_OBJECT);
+    expect(roomBehind({ scene, objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT) })).toBeCloseTo(0.6 - CLEARANCE, POSITION_DIGITS);
+  });
+
+  it('has no room where the side next to the face slopes under it', () => {
+    // The side at x = 1 now leans out so far that it passes 1 mm below the
+    // square, which stops 3 mm short of the edge.
+    const lean = { 0: 0.05, 1: 4 };
+    const scene = sceneFromFile('box.json');
+    const side = scene.shapeOfObject(BOX_OBJECT).points().filter(({ position: [x] }) => x === 1);
+    movePoints(scene, { objectId: BOX_OBJECT, moves: side.map(({ id, position: [, y, z] }) => ({ pointId: id, position: [lean[y], y, z] })) });
+    drawOutline(scene, [[3.5, 1, 0.3], [3.997, 1, 0.3], [3.997, 1, 0.7], [3.5, 1, 0.7]], BOX_OBJECT);
+    expect(roomBehind({ scene, objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT) })).toBe(0);
+  });
+
+  it('lets a face that touches the edge of an open floor go either way', () => {
+    const scene = createScene();
+    const { objectId } = drawOutline(scene, SQUARE);
+    drawOutline(scene, [[0, 0, 0.5], [0.2, 0, 0.3], [0.4, 0, 0.5], [0.2, 0, 0.7]], objectId);
+    const shape = scene.shapeOfObject(objectId);
+    const faceId = lastFaceId(scene, objectId);
+    expect(isLoneFace(shape, faceId)).toBe(true);
+    expect([1, -1].map((side) => goesIntoSolidBelow(shape, faceId, side))).toEqual([false, false]);
+  });
+
+  it('does not count a face of another piece as in the way', () => {
+    const scene = sceneFromFile('box.json');
+    drawOutline(scene, DENT_SQUARE.map(([, y, z]) => [0.5, y, z]), BOX_OBJECT);
+    expect(scene.shapeOfObject(BOX_OBJECT).connectedPieces().filter(({ faceIds }) => faceIds.length)).toHaveLength(2);
+    drawCircle(scene, { objectId: BOX_OBJECT, middle: SIDE_MIDDLE, radius: ARM_RADIUS, across: { u: [0, 1, 0], v: [0, 0, 1] } });
+    expect(roomBehind({ scene, objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT) })).toBeCloseTo(1 - CLEARANCE, POSITION_DIGITS);
   });
 
   it('has room up to a small part behind the middle of a large face', async () => {

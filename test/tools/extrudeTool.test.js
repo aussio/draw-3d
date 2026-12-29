@@ -1,14 +1,18 @@
 // The Extrude tool: a drag on a flat face pulls it straight out and changes
 // the scene live. The whole drag is one undo step, and cancel or a drag back
 // to the start leaves no trace of it.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { errorText } from '../../src/core/statusText.js';
 import { drawLine, movePoints } from '../../src/modeling/edits.js';
-import { faceBend, worldFacePlane } from '../../src/modeling/measure.js';
+import { extrudeFace } from '../../src/modeling/extrude.js';
+import { faceBend, roomBehindFace, worldFacePlane } from '../../src/modeling/measure.js';
 import { createExtrudeTool } from '../../src/tools/extrudeTool.js';
 import { CLOSED_LINE_SEGMENTS } from '../../src/core/curves.js';
 import { circleLine } from '../cut/cutHelpers.js';
 import { addLineObject, dragBetween, dragThrough, penEvent, tapAt, toolSetup } from './toolSetup.js';
+
+// The measures work as they are, and the tests can count their calls.
+vi.mock('../../src/modeling/measure.js', { spy: true });
 
 const OBJECT = 'o2';
 // The right face of the box, at x = 1, and a spot on it that is off its middle.
@@ -37,6 +41,7 @@ const FAR_TO_THE_RIGHT = { position: [9, 0.6, 0.3], target: ON_RIGHT };
 const QUARTER_TURN_Y = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
 
 const WALLS_HINT = errorText('This face already has walls on that side. Use Move instead');
+const EDGE_HINT = errorText('This face reaches the edge of its side, so it cannot go in. Use Move for a whole side');
 // The middle of the right face, the spots straight behind it, and one far
 // past the other side of the box.
 const DENT_START = [1, 0.5, 0.5];
@@ -47,6 +52,13 @@ const DENT_RADIUS = 0.25;
 const INTO_DENT = { position: [6, 1.5, 1.5], target: DENT_START };
 const BEHIND_BOX = { position: [3, 4, -6], target: [1, 1, -1] };
 const LIMIT_STATUS = 'Extruded · 0.99 long · stopped before another face';
+// Views of the top and of the left side of the box.
+const ABOVE_BOX = { position: [3, 5, 4], target: [0.5, 1, 0.5] };
+const LEFT_OF_BOX = { position: [-5, 2, 3], target: [0, 0.5, 0.5] };
+const TOP_PIT = [[0.2, 1, 0.2], [0.5, 1, 0.2], [0.5, 1, 0.5], [0.2, 1, 0.5]];
+// It touches TOP_PIT at one corner.
+const TOP_NEIGHBOR = [[0.5, 1, 0.5], [0.8, 1, 0.5], [0.8, 1, 0.8], [0.5, 1, 0.8]];
+const TOP_DIAMOND = [[1, 1, 0.5], [0.8, 1, 0.3], [0.6, 1, 0.5], [0.8, 1, 0.7]];
 // A circle leaves the box side with a hole and adds its own face. A dent adds
 // a wall behind each half of the circle.
 const CIRCLED_FACES = BOX_FACES + 1;
@@ -60,7 +72,29 @@ function circleSetup(settingChanges, camera) {
   const setup = boxSetup(settingChanges, camera);
   const { a, b, curve } = circleLine(DENT_START, DENT_RADIUS, { u: [0, 1, 0], v: [0, 0, 1] });
   setup.doc.edit('Draw', (scene) => drawLine(scene, { objectId: OBJECT, start: { position: a }, end: { position: b }, curve, segments: CLOSED_LINE_SEGMENTS }));
-  return { ...setup, circleId: Math.max(...setup.doc.scene.shapeOfObject(OBJECT).faces().map((face) => face.id)) };
+  return { ...setup, circleId: lastFaceId(setup.doc.scene) };
+}
+
+const lastFaceId = (scene) => Math.max(...scene.shapeOfObject(OBJECT).faces().map((face) => face.id));
+
+const drawTopCircle = (middleX) => (scene) => {
+  const { a, b, curve } = circleLine([middleX, 1, 0.5], DENT_RADIUS, { u: [1, 0, 0], v: [0, 0, 1] });
+  drawLine(scene, { objectId: OBJECT, start: { position: a }, end: { position: b }, curve, segments: CLOSED_LINE_SEGMENTS });
+};
+const drawOutline = (positions) => (scene) =>
+  positions.forEach((position, index) => drawLine(scene, { objectId: OBJECT, start: { position }, end: { position: positions[(index + 1) % positions.length] } }));
+
+// The box after some edits: also { faceId }, its newest face. The picking
+// always gives that face, also where another face lies at the same depth.
+function newestFaceSetup(edits, camera) {
+  const faceAt = (picking) => (screen) => {
+    const picked = picking.faceAt(screen);
+    return picked && { ...picked, tag: { ...picked.tag, id: setup.faceId } };
+  };
+  const setup = toolSetup('box.json', (context) => createExtrudeTool({ ...context, picking: { ...context.picking, faceAt: faceAt(context.picking) } }), {}, camera);
+  for (const edit of edits) setup.doc.edit('Draw', edit);
+  setup.faceId = lastFaceId(setup.doc.scene);
+  return setup;
 }
 
 // An empty scene with the floor and the wall: also { objectId, wallId }.
@@ -140,7 +174,7 @@ describe('extrude tool', () => {
     const setup = boxSetup();
     const before = setup.doc.toData();
     const feedback = dragBetween(setup, ON_RIGHT, PUSHED_IN);
-    expect(feedback.status).toEqual(WALLS_HINT);
+    expect(feedback.status).toEqual(EDGE_HINT);
     expectUntouched(setup, before);
     dragThrough(setup, [ON_RIGHT, PULLED_ONE, PUSHED_IN]);
     expectUntouched(setup, before);
@@ -158,6 +192,54 @@ describe('extrude tool', () => {
     expect(worldPlane(setup, setup.circleId).origin[0]).toBeCloseTo(0.5, POSITION_DIGITS);
     setup.doc.undo();
     expect(setup.doc.toData()).toEqual(before);
+  });
+
+  it.each([
+    ['a circle that touches the edge', [drawTopCircle(0.75)], [0.75, 1, 0.5]],
+    ['a circle that stops just short of the edge', [drawTopCircle(0.7491)], [0.75, 1, 0.5]],
+    ['a square that touches the edge', [drawOutline(TOP_DIAMOND)], [0.8, 1, 0.5]],
+    ['a square that touches another square', [drawOutline(TOP_PIT), drawOutline(TOP_NEIGHBOR)], [0.65, 1, 0.65]],
+    [
+      'a square that touches a pit',
+      [drawOutline(TOP_PIT), (scene) => extrudeFace(scene, { objectId: OBJECT, faceId: lastFaceId(scene), distance: -0.5 }), drawOutline(TOP_NEIGHBOR)],
+      [0.65, 1, 0.65],
+    ],
+  ])('does not push %s into the solid, but pulls it out', (_, edits, start) => {
+    const setup = newestFaceSetup(edits, ABOVE_BOX);
+    const before = setup.doc.toData();
+    const feedback = dragBetween(setup, start, [start[0], -1, start[2]]);
+    expect(feedback.status).toEqual(EDGE_HINT);
+    expect(setup.doc.toData()).toEqual(before);
+    dragBetween(setup, start, [start[0], 1.5, start[2]]);
+    expect(worldPlane(setup, setup.faceId).origin[1]).toBeCloseTo(1.5, POSITION_DIGITS);
+  });
+
+  it('knows where the solid is when a touching face looks into it', () => {
+    // A face on its own looks toward +X, and the left side looks toward -X.
+    const setup = newestFaceSetup([drawOutline([[0, 0.5, 1], [0, 0.3, 0.8], [0, 0.5, 0.6], [0, 0.7, 0.8]])], LEFT_OF_BOX);
+    expect(worldPlane(setup, setup.faceId).normal[0]).toBeCloseTo(1, POSITION_DIGITS);
+    const start = [0, 0.5, 0.8];
+    expect(dragBetween(setup, start, [2, 0.5, 0.8]).status).toEqual(EDGE_HINT);
+    dragBetween(setup, start, [-0.5, 0.5, 0.8]);
+    expect(worldPlane(setup, setup.faceId).origin[0]).toBeCloseTo(-0.5, POSITION_DIGITS);
+  });
+
+  it('measures the room once in a drag, and only when the face goes in', () => {
+    const setup = circleSetup();
+    roomBehindFace.mockClear();
+    tapAt(setup, DENT_START);
+    dragBetween(setup, DENT_START, [2, 0.5, 0.5], { lift: false });
+    setup.tool.cancel();
+    expect(roomBehindFace).not.toHaveBeenCalled();
+    dragThrough(setup, [DENT_START, [0.75, 0.5, 0.5], [2, 0.5, 0.5], DENT_HALF, DENT_PAST_BOX]);
+    expect(roomBehindFace).toHaveBeenCalledTimes(1);
+    expect(worldPlane(setup, setup.circleId).origin[0]).toBeCloseTo(0.01, POSITION_DIGITS);
+  });
+
+  it('measures the room of the shape before the drag, also when the drag went out first', () => {
+    const setup = circleSetup();
+    dragThrough(setup, [DENT_START, [2, 0.5, 0.5], DENT_PAST_BOX]);
+    expect(worldPlane(setup, setup.circleId).origin[0]).toBeCloseTo(0.01, POSITION_DIGITS);
   });
 
   it('stops a dent before the far side, and follows the pen back', () => {
