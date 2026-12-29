@@ -5,7 +5,7 @@ import { loopSides, samePath } from '../core/paths.js';
 import { MIN_LOOP_POINTS, heightAbove, planeFrame, pointInLoops, signedArea, toFlat } from '../core/planar.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE, roundPosition } from '../core/tolerances.js';
 import { lineOfChain, oldLines } from './chainLines.js';
-import { faceBend } from './measure.js';
+import { faceBend } from './facePlane.js';
 import { rollOut, sheetOfFace, splitSheet } from './sheets.js';
 import { FLAT_WALL_ID } from './solid.js';
 

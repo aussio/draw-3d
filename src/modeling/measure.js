@@ -1,17 +1,17 @@
-// Measures of a shape and its parts: how much a face bends and where it lies in
-// the world, the faces that touch on one plane, how big a piece is and where it
+// Measures of a shape and its parts: where a face lies in the world, the faces that touch on one plane, how big a piece is and where it
 // lies in the world, the walls beside a face and the room behind it, the
 // outline around several faces, whether a line or a face is apart from the
 // rest, where points are in the world, and the box around objects with the free
 // place beside others.
 import { Box3, Ray, Vector3 } from 'three';
-import { distance, heightAbove, isOnPlane, mix, planeFrame, pointInLoops, segmentCrossings, signedArea, toFlat, triangulateFlat } from '../core/planar.js';
-import { ON_SURFACE_TOLERANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
+import { heightAbove, isOnPlane, mix, planeFrame, pointInLoops, segmentCrossings, toFlat, triangulateFlat } from '../core/planar.js';
+import { ON_SURFACE_TOLERANCE, SAME_DIRECTION_COSINE, SLIGHT_BEND_SHARE } from '../core/tolerances.js';
 import { linePoints, loopPath } from '../doc/linePath.js';
 import { edgeIdsOf } from '../doc/shape.js';
 import { meshShape } from '../mesh/meshing.js';
 import { triangleHits } from '../mesh/triangleHits.js';
-import { facePlane, isOnClosedSolid } from './faceFinding.js';
+import { isOnClosedSolid } from './faceFinding.js';
+import { faceBend, facePlane } from './facePlane.js';
 
 // The plane of a bent face can sit off the face's lines by up to the face's
 // bend, and can reach past them by as much. So the box of a piece grows by this
@@ -30,29 +30,6 @@ const AXES = Object.freeze([0, 1, 2]);
 // A face that goes into its solid stops this many meters before the next
 // face. It is well above ON_SURFACE_TOLERANCE, so the two never count as one.
 const ROOM_CLEARANCE = 0.01;
-
-// How much a face bends, or null for a face with no area:
-//   plane   its average plane
-//   points  the points of its lines
-//   bend    how far those stray from the plane at the most, or 0 when they
-//           are all on it
-//   share   the bend as a share of the face's width
-export function faceBend(shape, faceId) {
-  const plane = facePlane(shape, faceId);
-  if (!plane) return null;
-  const paths = shape.face(faceId).loops.map((loop) => loopPath(shape, loop));
-  const points = paths.flat();
-  if (isOnPlane(points, plane)) return { plane, points, bend: 0, share: 0 };
-  const bend = Math.max(...points.map((point) => Math.abs(heightAbove(point, plane))));
-  return { plane, points, bend, share: bend / widthOf(paths[0], plane) };
-}
-
-// A face's area over its longest reach, which is about its short side.
-function widthOf(path, plane) {
-  const frame = planeFrame(plane.normal, plane.origin);
-  const longest = Math.max(...path.map((point) => Math.max(...path.map((other) => distance(point, other)))));
-  return Math.abs(signedArea(path.map((point) => toFlat(point, frame)))) / longest;
-}
 
 // The face's plane as { origin, normal, reach } in world space, with a unit
 // normal, or null when the face has no area. A bent face gives its best-fit
@@ -77,18 +54,30 @@ export function isLoneFace(shape, faceId) {
 
 // The lines of a face where another face reaches past its plane: in front of
 // it for `side` 1, and behind it for `side` -1. A new wall that goes that way
-// from such a line could lie on that other face.
+// from such a line could lie on that other face. The small bends of the side
+// that a face is a part of do not count.
 export function linesWithWall(shape, faceId, side) {
   const plane = facePlane(shape, faceId);
-  const reachesPast = (otherId) =>
-    shape.face(otherId).loops.some((loop) => loopPath(shape, loop).some((point) => side * heightAbove(point, plane) > ON_SURFACE_TOLERANCE));
+  const reachesPast = (otherId) => {
+    const slack = slightBend(shape, otherId);
+    return shape.face(otherId).loops.some((loop) => loopPath(shape, loop).some((point) => side * heightAbove(point, plane) > slack));
+  };
   return edgeIdsOf(shape.face(faceId)).filter((edgeId) => shape.facesUsingEdge(edgeId).some((otherId) => otherId !== faceId && reachesPast(otherId)));
 }
 
-// Whether the face lies on top of a side of a closed solid, and the way to
-// `side` of it goes into that solid. A loop that touches the edge of a side
-// makes such a face (see "Paths across a face" in README.md). Its own front can
-// look either way, so the front of the side below says where the solid is.
+// How far the lines of a face can be from the plane of an outline drawn on it,
+// when the face counts as a flat side. A face that bends more than slightly
+// gets no more room than a flat one.
+function slightBend(shape, faceId) {
+  const { bend, share } = faceBend(shape, faceId) ?? { bend: 0, share: 0 };
+  return ON_SURFACE_TOLERANCE + (share > SLIGHT_BEND_SHARE ? 0 : bend);
+}
+
+// Whether the face lies on top of a side of a closed solid, no farther from its
+// plane than the side bends, and the way to `side` of it goes into that solid.
+// A loop that touches the edge of a side makes such a face (see "Paths across a
+// face" in README.md). So does an outline on a side that is too curved to take
+// it. Its own front can look either way, so the front of the side below says where the solid is.
 export function goesIntoSolidBelow(shape, faceId, side) {
   const { plane, points } = faceBend(shape, faceId);
   const frame = planeFrame(plane.normal, plane.origin);
@@ -99,9 +88,11 @@ export function goesIntoSolidBelow(shape, faceId, side) {
   const spots = triangulateFlat(outline, holes).map((corners) => middleOf(corners.map((index) => flatPoints[index])));
   return shape.faces().some(({ id }) => {
     const below = id === faceId ? null : faceBend(shape, id);
-    if (!below || below.bend || !isOnPlane([...points, ...below.points], plane)) return false;
-    const isBelow = spots.some((spot) => pointInLoops(spot, flatLoops(id))) && isOnClosedSolid(shape, id);
-    return isBelow && side * new Vector3(...plane.normal).dot(new Vector3(...below.plane.normal)) < 0;
+    if (!below) return false;
+    const facing = new Vector3(...plane.normal).dot(new Vector3(...below.plane.normal));
+    const reach = ON_SURFACE_TOLERANCE + below.bend;
+    if (side * facing > -SAME_DIRECTION_COSINE || points.some((point) => Math.abs(heightAbove(point, below.plane)) > reach)) return false;
+    return spots.some((spot) => pointInLoops(spot, flatLoops(id))) && isOnClosedSolid(shape, id);
   });
 }
 
@@ -121,7 +112,8 @@ export function roomBehindFace(shape, faceId) {
   const rims = shape.face(faceId).loops.map((loop) => loopPath(shape, loop).map(toDepth));
   const behind = boxAround(rims.flat()).expandByScalar(ON_SURFACE_TOLERANCE);
   behind.max.z = Infinity;
-  behind.min.z = ON_SURFACE_TOLERANCE;
+  // The side that the face is a part of can dip a little behind its plane.
+  const beside = new Set(edgeIdsOf(shape.face(faceId)).flatMap((edgeId) => shape.facesUsingEdge(edgeId)));
   const rays = rims.flat().map((point) => new Ray(new Vector3(...point), new Vector3(0, 0, 1)));
   const { faceIds } = shape.connectedPieces().find((piece) => piece.faceIds.includes(faceId));
   const meshes = meshShape(shape);
@@ -132,6 +124,7 @@ export function roomBehindFace(shape, faceId) {
   for (const id of faceIds.filter((other) => other !== faceId)) {
     const { positions, indices } = meshes.get(id);
     const points = Array.from({ length: positions.length / 3 }, (_, index) => toDepth(positions.slice(index * 3, index * 3 + 3)));
+    behind.min.z = beside.has(id) ? slightBend(shape, id) : ON_SURFACE_TOLERANCE;
     if (!boxAround(points).intersectsBox(behind)) continue;
     for (const ray of rays) for (const hit of triangleHits(ray, { positions: points.flat(), indices })) meet(hit.z);
     for (let at = 0; at < indices.length; at++) {

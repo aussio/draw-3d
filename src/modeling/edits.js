@@ -11,7 +11,6 @@ import { idNumber } from '../doc/scene.js';
 import { EDGE_DEFAULTS, FACE_DEFAULTS, faceFields, facesAtPoint, otherEnd, removeUnused } from '../doc/shape.js';
 import {
   closeHolesAlong,
-  facePlane,
   facesForNewEdge,
   fillFacesAround,
   fillsHole,
@@ -22,6 +21,7 @@ import {
   reversedLoop,
   withoutBackAndForth,
 } from './faceFinding.js';
+import { facePlane } from './facePlane.js';
 import { closedInByDrawing, closedInByJoin, openLines, removeInsideFaces } from './insideFaces.js';
 import { SOLID_FACE_COUNT } from './openings.js';
 

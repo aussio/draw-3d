@@ -10,7 +10,7 @@ import { cutEdit } from '../../src/cut/apply.js';
 import { planCuts } from '../../src/cut/plan.js';
 import { loopPath } from '../../src/doc/linePath.js';
 import { drawLine } from '../../src/modeling/edits.js';
-import { facePlane } from '../../src/modeling/faceFinding.js';
+import { facePlane } from '../../src/modeling/facePlane.js';
 import { shapeOpenings } from '../../src/modeling/openings.js';
 import { enclosedVolume, readShapeFile } from '../doc/shapeChecks.js';
 import { boxDocument, circleLine, counts, cutPlansFor, cutWith, expectSoundShape, loadManifold, shapeOf, solidVolume, spotOnLine, turned } from './cutHelpers.js';

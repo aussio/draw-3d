@@ -125,7 +125,8 @@ Almost every tool builds or changes shapes, so that code has one home. Nothing i
 - `solid.js` turns a piece into a Manifold solid, and `sweep.js` pushes a flat loop out into one. Face fields carry through Manifold's face ids, and so do the walls that a curved line makes.
 - `faces.js` turns a solid back into faces and lines. `chainLines.js` picks each line, `sheets.js` splits bent walls into parts that the screen can draw, and `writePiece.js` writes the result into the shape.
 - `wallLines.js` draws lines on a flat wall and says which faces they make.
-- `measure.js` says how much a face bends, where its plane is in the world, which faces touch on one plane, how far a face can go back into its solid, how big a piece is and where its box is in the world. It also finds the free place beside other objects for a library tile or a paste.
+- `facePlane.js` says where the plane of a face is and how much the face bends.
+- `measure.js` says where the plane of a face is in the world, which faces touch on one plane, how far a face can go back into its solid, how big a piece is and where its box is in the world. It also finds the free place beside other objects for a library tile or a paste.
 
 ### cut/: the rules of cutting
 

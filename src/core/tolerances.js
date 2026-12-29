@@ -15,6 +15,12 @@ export const POINT_JOIN_DISTANCE = 0.0001;
 // A point closer than this to a plane or a line is on it.
 export const ON_SURFACE_TOLERANCE = 0.001;
 
+// A face that bends by no more than this share of its width still counts as a
+// flat side, so an outline drawn on it becomes a part of it. Sides drawn by
+// hand at full wobble can bend by about two thirds of this. A face with a hole fills
+// flat, so a much larger limit would visibly flatten a side meant to be curved.
+export const SLIGHT_BEND_SHARE = 0.05;
+
 // Stroke values (t, side and the stroke normal) round to 4 decimals.
 export const STROKE_DECIMALS = 4;
 export const STROKE_ROUND_STEP = DECIMAL_BASE ** -STROKE_DECIMALS;

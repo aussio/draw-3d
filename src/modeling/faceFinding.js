@@ -5,9 +5,10 @@
 import { Vector3 } from 'three';
 import { STRAIGHT_TYPE } from '../core/curves.js';
 import { TRIPLE_PRODUCT_PER_VOLUME, byNumber, closestOnSegment, flatDistance, isOnPlane, loopCrossesItself, mix, newellNormal, planeFrame, planeThrough, pointInLoops, positiveModulo, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
-import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
+import { NEAR_ZERO, ON_SURFACE_TOLERANCE, SLIGHT_BEND_SHARE } from '../core/tolerances.js';
 import { entryPath, loopPath } from '../doc/linePath.js';
 import { FACE_DEFAULTS, edgeIdsOf, faceFields } from '../doc/shape.js';
+import { faceBend, facePlane } from './facePlane.js';
 import { SOLID_FACE_COUNT, faceUses } from './openings.js';
 
 // A loop of straight lines needs three entries to hold an area. A loop with
@@ -445,16 +446,17 @@ function fillAsHole(shape, loop) {
   return shape.addFace({ ...faceFields(face), loops: fillingLoops });
 }
 
-// The flat face that a loop lies inside, or null. The whole loop must be on
-// the face's plane, inside its outline and outside its holes, and must touch
+// The flat or slightly bent face that a loop lies inside, or null. The whole
+// loop must be on the face's plane, inside its outline and outside its holes, and must touch
 // none of its lines. Of faces on top of each other, the smallest one counts.
 function faceAround(shape, loop) {
   const path = loopPath(shape, loop);
   let best = null;
   let bestArea = Infinity;
   for (const face of shape.faces()) {
-    const frame = faceFrame(shape, face);
-    if (!frame || !isOnPlane([path, ...face.loops.map((other) => loopPath(shape, other))].flat(), frame)) continue;
+    const found = faceBend(shape, face.id);
+    if (!found || found.share > SLIGHT_BEND_SHARE || !isOnPlane(path, found.plane)) continue;
+    const frame = planeFrame(found.plane.normal, found.plane.origin);
     const flatLoop = flatPath(shape, loop, frame);
     const flatLoops = face.loops.map((other) => flatPath(shape, other, frame));
     const area = signedArea(flatLoops[0]);
@@ -723,12 +725,6 @@ export function turnFaceAround(shape, faceId) {
 
 // ---------------------------------------------------------------------------
 // Planes and loops.
-
-// The plane of a face's outline: its average facing direction through the
-// middle of its points. Null when the outline has no area.
-export function facePlane(shape, faceId) {
-  return planeThrough(loopPath(shape, shape.face(faceId).loops[0]));
-}
 
 // A loop that can bound a face: enough entries to hold an area, no line
 // twice and no point twice. A loop with a curved line must also not cross

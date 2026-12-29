@@ -7,7 +7,8 @@ import { heightAbove, planeFrame, pointInLoops, toFlat } from '../core/planar.js
 import { ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
 import { entryPath, loopPath } from '../doc/linePath.js';
 import { BEND_SLACK_FACTOR } from '../modeling/chainLines.js';
-import { faceBend, outerLoops, touchingOnPlane } from '../modeling/measure.js';
+import { faceBend } from '../modeling/facePlane.js';
+import { outerLoops, touchingOnPlane } from '../modeling/measure.js';
 import { sheetOfFace } from '../modeling/sheets.js';
 
 // A face that bends by more than this share of its width is round, such as

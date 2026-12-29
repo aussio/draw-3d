@@ -7,7 +7,7 @@ import { MIN_LOOP_POINTS, TRIPLE_PRODUCT_PER_VOLUME, distance } from '../core/pl
 import { ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { loopPath } from '../doc/linePath.js';
 import { bentMesh, flatMesh, isPatch, sampleLines, spreadOnPieces } from '../mesh/meshing.js';
-import { faceBend } from './measure.js';
+import { faceBend } from './facePlane.js';
 import { sheetOfFace } from './sheets.js';
 
 // The face id of every new flat wall. Face ids in a shape start at 1, so 0

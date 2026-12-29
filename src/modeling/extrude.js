@@ -5,7 +5,8 @@ import { isClosedPath } from '../core/curves.js';
 import { edgeIdsOf, faceFields } from '../doc/shape.js';
 import { splitLine } from './edits.js';
 import { reversedLoop, turnFaceAround } from './faceFinding.js';
-import { faceBend, isLoneFace } from './measure.js';
+import { faceBend } from './facePlane.js';
+import { isLoneFace } from './measure.js';
 
 const NO_AREA_TEXT = 'This face has no area, so it cannot be pulled out.';
 const BENT_TEXT = 'This face is bent. Only a flat face can be pulled out.';

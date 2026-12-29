@@ -3,9 +3,10 @@
 // to the start leaves no trace of it.
 import { describe, expect, it, vi } from 'vitest';
 import { errorText } from '../../src/core/statusText.js';
-import { drawLine, movePoints } from '../../src/modeling/edits.js';
+import { drawLine, erase, movePoints } from '../../src/modeling/edits.js';
 import { extrudeFace } from '../../src/modeling/extrude.js';
-import { faceBend, roomBehindFace, worldFacePlane } from '../../src/modeling/measure.js';
+import { faceBend } from '../../src/modeling/facePlane.js';
+import { roomBehindFace, worldFacePlane } from '../../src/modeling/measure.js';
 import { createExtrudeTool } from '../../src/tools/extrudeTool.js';
 import { CLOSED_LINE_SEGMENTS } from '../../src/core/curves.js';
 import { circleLine } from '../cut/cutHelpers.js';
@@ -42,6 +43,13 @@ const QUARTER_TURN_Y = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
 
 const WALLS_HINT = errorText('This face already has walls on that side. Use Move instead');
 const EDGE_HINT = errorText('This face reaches the edge of its side, so it cannot go in. Use Move for a whole side');
+const LOOSE_HINT = errorText('This shape is not part of the side it lies on, so it cannot go in. Erase it, then draw it inside a flat side');
+// The user's cube with bent sides. The top of the block in it is a square that
+// lies on the top of the cube.
+const BENT_CUBE = 'bugs/dent-bent-cube.json';
+const BLOCK_LID = 52;
+const BLOCK_END = [36, 38, 40, 42];
+const ON_BENT_TOP = [0.5, 0.996182, 0.5];
 // The middle of the right face, the spots straight behind it, and one far
 // past the other side of the box.
 const DENT_START = [1, 0.5, 0.5];
@@ -208,10 +216,20 @@ describe('extrude tool', () => {
     const setup = newestFaceSetup(edits, ABOVE_BOX);
     const before = setup.doc.toData();
     const feedback = dragBetween(setup, start, [start[0], -1, start[2]]);
-    expect(feedback.status).toEqual(EDGE_HINT);
+    expect(feedback.status).toEqual(LOOSE_HINT);
     expect(setup.doc.toData()).toEqual(before);
     dragBetween(setup, start, [start[0], 1.5, start[2]]);
     expect(worldPlane(setup, setup.faceId).origin[1]).toBeCloseTo(1.5, POSITION_DIGITS);
+  });
+
+  it('does not push a loose square from an old file through a bent side, but pulls it out', () => {
+    const setup = toolSetup(BENT_CUBE, createExtrudeTool, {}, ABOVE_BOX);
+    setup.doc.edit('Leave the square', (scene) => erase(scene, { objectId: OBJECT, pointIds: BLOCK_END }));
+    const before = setup.doc.toData();
+    expect(dragBetween(setup, ON_BENT_TOP, [0.5, -1, 0.5]).status).toEqual(LOOSE_HINT);
+    expect(setup.doc.toData()).toEqual(before);
+    dragBetween(setup, ON_BENT_TOP, [0.5, 1.5, 0.5]);
+    expect(worldPlane(setup, BLOCK_LID).origin[1]).toBeCloseTo(1.5, POSITION_DIGITS);
   });
 
   it('knows where the solid is when a touching face looks into it', () => {
@@ -219,7 +237,7 @@ describe('extrude tool', () => {
     const setup = newestFaceSetup([drawOutline([[0, 0.5, 1], [0, 0.3, 0.8], [0, 0.5, 0.6], [0, 0.7, 0.8]])], LEFT_OF_BOX);
     expect(worldPlane(setup, setup.faceId).normal[0]).toBeCloseTo(1, POSITION_DIGITS);
     const start = [0, 0.5, 0.8];
-    expect(dragBetween(setup, start, [2, 0.5, 0.8]).status).toEqual(EDGE_HINT);
+    expect(dragBetween(setup, start, [2, 0.5, 0.8]).status).toEqual(LOOSE_HINT);
     dragBetween(setup, start, [-0.5, 0.5, 0.8]);
     expect(worldPlane(setup, setup.faceId).origin[0]).toBeCloseTo(-0.5, POSITION_DIGITS);
   });

@@ -4,12 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { CLOSED_LINE_SEGMENTS, STRAIGHT_CURVE, isClosedPath } from '../../src/core/curves.js';
 import { createScene } from '../../src/doc/scene.js';
 import { readScene, writeScene } from '../../src/format/sceneFormat.js';
-import { drawLine, movePoints } from '../../src/modeling/edits.js';
+import { drawLine, erase, movePoints } from '../../src/modeling/edits.js';
 import { extrudeFace } from '../../src/modeling/extrude.js';
 import { isOnClosedSolid } from '../../src/modeling/faceFinding.js';
-import { faceBend, goesIntoSolidBelow, isLoneFace, linesWithWall, roomBehindFace } from '../../src/modeling/measure.js';
+import { faceBend } from '../../src/modeling/facePlane.js';
+import { goesIntoSolidBelow, isLoneFace, linesWithWall, roomBehindFace } from '../../src/modeling/measure.js';
 import { pieceSolid } from '../../src/modeling/solid.js';
 import { createDocument } from '../../src/app/document.js';
+import { SLIGHT_BEND_SHARE } from '../../src/core/tolerances.js';
 import { boxDocument, circleArea, circleLine, cutPlansFor, cutWith, expectSoundShape, loadManifold, shapeOf, solidVolume } from '../cut/cutHelpers.js';
 import { enclosedVolume, sceneFromFile, sharedLineSigns } from '../doc/shapeChecks.js';
 
@@ -38,6 +40,14 @@ const CLEARANCE = 0.01;
 const SIDE_MIDDLE = [1, 0.5, 0.5];
 const DENT_SQUARE = [[1, 0.25, 0.25], [1, 0.75, 0.25], [1, 0.75, 0.75], [1, 0.25, 0.75]];
 const DENT_SQUARE_AREA = 0.25;
+// The user's cube, about 1 m wide, with sides bent by up to 6 mm. In the saved
+// file, a block that was pushed through it is still there, as a piece of its own.
+const BENT_CUBE = 'bugs/dent-bent-cube.json';
+const BENT_TOP = 22;
+const BLOCK_POINTS = [27, 28, 30, 32, 36, 38, 40, 42];
+const TOP_HEIGHT = 0.996182;
+const TOP_SQUARE = [[0.246604, TOP_HEIGHT, 0.23117], [0.246604, TOP_HEIGHT, 0.771055], [0.76407, TOP_HEIGHT, 0.771055], [0.76407, TOP_HEIGHT, 0.23117]];
+const TOP_SQUARE_AREA = 0.517466 * 0.539885;
 
 // Draws a circle as one closed line.
 function drawCircle(scene, { objectId = null, middle, radius, across }) {
@@ -72,6 +82,19 @@ function boxWithCircle({ radius = ARM_RADIUS, change = () => {} } = {}) {
   const scene = sceneFromFile('box.json');
   change(scene);
   drawCircle(scene, { objectId: BOX_OBJECT, middle: SIDE_MIDDLE, radius, across: { u: [0, 1, 0], v: [0, 0, 1] } });
+  return { scene, objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT) };
+}
+
+function bentCube() {
+  const scene = sceneFromFile(BENT_CUBE);
+  erase(scene, { objectId: BOX_OBJECT, pointIds: BLOCK_POINTS });
+  return scene;
+}
+
+// The user's cube with the user's square drawn on its top.
+function bentCubeWithSquare() {
+  const scene = bentCube();
+  drawOutline(scene, TOP_SQUARE, BOX_OBJECT);
   return { scene, objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT) };
 }
 
@@ -377,6 +400,12 @@ describe('dents', () => {
     await expectDent(made, ARM_RADIUS, circleArea(ARM_RADIUS), 1 - circleArea(ARM_RADIUS) * DENT_DEPTH);
   });
 
+  it('finds the round walls of a dent that is much less deep than it is wide', () => {
+    const made = boxWithCircle();
+    extrudeFace(made.scene, { ...made, distance: -0.05 });
+    expect(linesWithWall(made.scene.shapeOfObject(BOX_OBJECT), made.faceId, 1)).toHaveLength(2);
+  });
+
   it('leaves a solid that Cut can cut through the dent', async () => {
     const document = boxDocument();
     const objectId = document.scene.objects()[0].id;
@@ -389,5 +418,83 @@ describe('dents', () => {
     expect(plans).toHaveLength(1);
     expectSoundShape(shapeOf(document));
     expect(await solidVolume(shapeOf(document))).toBeCloseTo(kept - circleArea(ARM_RADIUS) * (DENT_DEPTH - (1 - kept)), VOLUME_DIGITS);
+  });
+});
+
+describe('sides that bend a little', () => {
+  it('makes a square on the side a part of it, and a lost line makes the side whole again', () => {
+    const { scene, faceId } = bentCubeWithSquare();
+    const shape = scene.shapeOfObject(BOX_OBJECT);
+    expect(shape.face(BENT_TOP).loops).toHaveLength(2);
+    expect(shape.connectedPieces()).toHaveLength(1);
+    expect(faceBend(shape, faceId).bend).toBe(0);
+    expect([1, -1].map((side) => linesWithWall(shape, faceId, side))).toEqual([[], []]);
+    erase(scene, { objectId: BOX_OBJECT, edgeIds: [Math.abs(shape.face(faceId).loops[0][0])] });
+    expect(shape.face(BENT_TOP).loops).toHaveLength(1);
+    expect(shape.faces()).toHaveLength(6);
+  });
+
+  it('pushes the square in up to the far side, and the file opens again', async () => {
+    const made = bentCubeWithSquare();
+    const shape = made.scene.shapeOfObject(BOX_OBJECT);
+    const before = await solidVolume(shape);
+    const room = roomBehind(made);
+    // The bottom is bent too, so its nearest spot is not at y = 0.
+    expect(Math.abs(room - (TOP_HEIGHT - CLEARANCE))).toBeLessThan(CLEARANCE);
+    extrudeFace(made.scene, { ...made, distance: -room });
+    await expectSolid(made, before - TOP_SQUARE_AREA * room);
+    const saved = createScene(readScene(writeScene({ model: made.scene.toData() })).model);
+    await expectSolid({ scene: saved, objectId: BOX_OBJECT }, before - TOP_SQUARE_AREA * room);
+  });
+
+  it('pulls the square out as one solid with the side', async () => {
+    const made = bentCubeWithSquare();
+    const before = await solidVolume(made.scene.shapeOfObject(BOX_OBJECT));
+    extrudeFace(made.scene, { ...made, distance: ARM_LENGTH });
+    await expectSolid(made, before + TOP_SQUARE_AREA * ARM_LENGTH);
+  });
+
+  it('leaves a solid that Cut can cut through the dent', async () => {
+    const document = createDocument();
+    document.replace('Open', { model: bentCube().toData() });
+    document.edit('Dent', (scene) => {
+      drawOutline(scene, TOP_SQUARE, BOX_OBJECT);
+      extrudeFace(scene, { objectId: BOX_OBJECT, faceId: lastFaceId(scene, BOX_OBJECT), distance: -DENT_DEPTH });
+    });
+    const before = await solidVolume(shapeOf(document));
+    const { plans } = await cutWith(document, cutPlansFor(document), [{ a: [0.5, -0.1, 1], b: [0.5, 1.1, 1], curve: STRAIGHT_CURVE }]);
+    expect(plans).toHaveLength(1);
+    expectSoundShape(shapeOf(document));
+    // The cut takes about half of the cube with its dent.
+    expect(await solidVolume(shapeOf(document))).toBeCloseTo(before / 2, 1);
+  });
+
+  it('knows that the solid is below a loose square that is as far off the side as the side bends', () => {
+    const sidesInto = (height) => {
+      const scene = bentCube();
+      drawOutline(scene, TOP_SQUARE.map(([x, , z]) => [x, height, z]), BOX_OBJECT);
+      const faceId = lastFaceId(scene, BOX_OBJECT);
+      expect(scene.shapeOfObject(BOX_OBJECT).face(BENT_TOP).loops).toHaveLength(1);
+      return [1, -1].filter((side) => goesIntoSolidBelow(scene.shapeOfObject(BOX_OBJECT), faceId, side));
+    };
+    expect(sidesInto(TOP_HEIGHT + 0.004)).toHaveLength(1);
+    expect(sidesInto(TOP_HEIGHT - 0.004)).toHaveLength(1);
+    expect(sidesInto(TOP_HEIGHT + 0.02)).toEqual([]);
+  });
+
+  it('keeps an outline on a really curved side apart, and knows that the solid is below it', () => {
+    const scene = bentCube();
+    const shape = scene.shapeOfObject(BOX_OBJECT);
+    for (const entry of shape.face(BENT_TOP).loops[0]) {
+      const { id, curve } = shape.edge(Math.abs(entry));
+      shape.updateEdge(id, { curve: { ...curve, points: curve.points.map(([along, side]) => [along, side * 10]) } });
+    }
+    const { plane, share } = faceBend(shape, BENT_TOP);
+    expect(share).toBeGreaterThan(SLIGHT_BEND_SHARE);
+    drawOutline(scene, TOP_SQUARE.map(([x, , z]) => [x, plane.origin[1], z]), BOX_OBJECT);
+    const faceId = lastFaceId(scene, BOX_OBJECT);
+    expect(shape.face(BENT_TOP).loops).toHaveLength(1);
+    const down = Math.sign(-faceBend(shape, faceId).plane.normal[1]);
+    expect([down, -down].map((side) => goesIntoSolidBelow(shape, faceId, side))).toEqual([true, false]);
   });
 });

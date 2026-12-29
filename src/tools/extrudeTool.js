@@ -15,7 +15,8 @@ import { edgeIdsOf } from '../doc/shape.js';
 import { offsetPoints } from '../modeling/edits.js';
 import { extrudeFace } from '../modeling/extrude.js';
 import { isOnClosedSolid } from '../modeling/faceFinding.js';
-import { faceBend, goesIntoSolidBelow, linesWithWall, pointsInWorld, roomBehindFace, worldFacePlane } from '../modeling/measure.js';
+import { faceBend } from '../modeling/facePlane.js';
+import { goesIntoSolidBelow, linesWithWall, pointsInWorld, roomBehindFace, worldFacePlane } from '../modeling/measure.js';
 import { screenDistance } from '../query/viewport.js';
 import { START_MOVE_PIXELS } from './lineDrag.js';
 import { EMPTY_FEEDBACK, alignmentLines, dragStatus, joinsOnly, snapMarkers } from './snapFeedback.js';
@@ -29,6 +30,7 @@ const VIEW_COSINE_MAXIMUM = Math.cos((VIEW_ANGLE_MINIMUM_DEGREES * Math.PI) / 18
 const TURN_VIEW_HINT = errorText('Turn the view, so you can see which way the face goes');
 const WALLS_HINT = errorText('This face already has walls on that side. Use Move instead');
 const EDGE_HINT = errorText('This face reaches the edge of its side, so it cannot go in. Use Move for a whole side');
+const LOOSE_HINT = errorText('This shape is not part of the side it lies on, so it cannot go in. Erase it, then draw it inside a flat side');
 const NO_ROOM_HINT = errorText('There is no room behind this face');
 // The snap kind of an end that stopped at the limit.
 const LIMIT_SNAP = 'limit';
@@ -195,7 +197,7 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
 function reachToward(shape, faceId, side) {
   const free = { room: Infinity };
   if (faceBend(shape, faceId).bend) return free;
-  if (!isOnClosedSolid(shape, faceId)) return goesIntoSolidBelow(shape, faceId, side) ? { refusal: EDGE_HINT } : free;
+  if (!isOnClosedSolid(shape, faceId)) return goesIntoSolidBelow(shape, faceId, side) ? { refusal: LOOSE_HINT } : free;
   const walls = linesWithWall(shape, faceId, side).length;
   if (side > 0) return walls === edgeIdsOf(shape.face(faceId)).length ? { refusal: WALLS_HINT } : free;
   if (walls) return { refusal: EDGE_HINT };
