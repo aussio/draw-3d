@@ -44,9 +44,9 @@ export function isPatch(face) {
   return face.loops.length === 1 && face.loops[0].length === PATCH_ENTRY_COUNT;
 }
 
-// Every face of the shape, keyed by face id.
-export function meshShape(shape) {
-  const lineSamples = sampleLines(shape);
+// Every face of the shape, keyed by face id. Pass the shape's `sampleLines`
+// when it is already worked out.
+export function meshShape(shape, lineSamples = sampleLines(shape)) {
   return new Map(shape.faces().map((face) => [face.id, meshFace(shape, face, lineSamples)]));
 }
 

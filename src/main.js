@@ -329,10 +329,12 @@ session.onChanged(() => {
   pointer.replay();
 });
 
-// Each frame, before the scene draws: grow the points near the pen, draw the
-// tool's feedback and the clean up preview, and show the status and cursor.
-// The preview's text takes the place of the tool's while it shows.
+// Each frame, before the scene draws: give the tool the pen's moves, grow the
+// points near the pen, draw the tool's feedback and the clean up preview, and
+// show the status and cursor. The preview's text takes the place of the
+// tool's while it shows.
 stage.onFrame(() => {
+  pointer.frame();
   const feedback = currentTool().feedback();
   const previewing = previewWatch.shown === 'cleanUp' && session.saveFrame === null;
   sceneView.frame(pointer.hoverScreen);

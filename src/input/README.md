@@ -12,9 +12,10 @@ Imports from: nothing in `src/`. The layer rules allow every layer under it, suc
 
 - The left button of a pen or mouse draws. Touch fingers and the right button turn and zoom the view through the stage's controls, so the tool never sees them.
 - Each event is made by `toolEvent({ screen, samples, pressed, keys, settings, time })`. `time` is the browser event's time stamp, in milliseconds. `samples` holds the coalesced pen spots since the last event, so a stroke keeps the whole path.
+- Moves and replays wait until `frame()`, which `src/main.js` calls before each frame draws. The tool then gets one `move` with all the pen spots since the last one. A mouse can send many moves in one frame, and a search of the scene for each one can stop the frames. A press or a lift first gives the tool the move that waits.
 - A move without the button pressed ends the drag with `up`, because a button let go outside the window sends no pointerup.
 - While Space is held, the left button turns the view and the hover marker goes away.
-- `replay()` calls the tool's `move` again with the last event and the current settings. `src/main.js` calls it after a key, setting, camera or document change, so a drag follows the change.
+- `replay()` calls the tool's `move` again in the next frame, with the last event and the current settings. `src/main.js` calls it after a key, setting, camera or document change, so a drag follows the change.
 - Keys typed in a text box or a list box go to that box. Space and Shift then do not turn the view or change a drag.
 - `escape()` cancels a drag, or calls the tool's `clear` when no drag is going. `cancel()` ends any drag before a tool switch, Open, undo or redo.
 

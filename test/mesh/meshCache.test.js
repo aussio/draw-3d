@@ -1,5 +1,6 @@
 // The mesh cache: it reuses a shape's meshes while the shape version stays
 // the same, builds them again after it rises, and forgets removed shapes.
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { createShape } from '../../src/doc/shape.js';
 import { createMeshCache } from '../../src/mesh/meshCache.js';
@@ -49,6 +50,8 @@ describe('mesh cache', () => {
     expect(second).not.toBe(first);
     expect(second.get(BOX_FRONT).positions).toContain(MOVED_CORNER[0]);
     expect(cache.shapeMeshes(shape)).toBe(second);
+    expect([...cache.shapeLines(shape).values()].flat()).toContainEqual(MOVED_CORNER);
+    expect(cache.shapeFaceBoxes(shape).get(BOX_FRONT).containsPoint(new Vector3(...MOVED_CORNER))).toBe(true);
   });
 
   it('forgets shapes that no longer exist', () => {
