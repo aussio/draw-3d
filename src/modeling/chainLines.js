@@ -9,6 +9,7 @@ import { pathFromWorldPoints } from '../core/strokeFit.js';
 import { NEAR_ZERO, ON_SURFACE_TOLERANCE, POINT_JOIN_DISTANCE } from '../core/tolerances.js';
 import { linePoints } from '../doc/linePath.js';
 import { EDGE_DEFAULTS } from '../doc/shape.js';
+import { boxAround } from './measure.js';
 
 // A piece of a line shorter than this share of the line counts as no piece.
 const MIN_PIECE_SHARE = 1e-6;
@@ -16,20 +17,30 @@ const MIN_PIECE_SHARE = 1e-6;
 // to this many times the bend.
 export const BEND_SLACK_FACTOR = 2;
 
+// What lineOfChain needs of each old line, worked out once for all chains:
+// the edge, its path, and the box that holds every spot on the path.
+export function oldLines(shape, edges) {
+  return edges.map((edge) => {
+    const path = linePoints(shape, edge);
+    const box = boxAround(path).expandByScalar(ON_SURFACE_TOLERANCE);
+    return { edge, path, box };
+  });
+}
+
 // The line that runs through a chain of positions, as { edgeId, forward } for
 // an old line that stays, or as { fields } for a new one. `forward` says
 // whether the chain runs from the old line's `a` to its `b`. Null when no one
 // line does, because a line lies in one plane. The caller then splits the
 // chain. A chain that ends where it starts can only be an old closed line.
-//   edges  the old lines that the chain can follow
+//   lines  the old lines that the chain can follow, from oldLines
 //   chain  { positions, pointIds, faces }: the old point at each end or null,
 //          and the faces on its two sides (see resultFaces in faces.js)
-export function lineOfChain(shape, edges, { positions, pointIds, faces }) {
+export function lineOfChain(shape, lines, { positions, pointIds, faces }) {
   const slack = BEND_SLACK_FACTOR * Math.max(...faces.map((face) => face.bend));
-  const whole = edges.find((edge) => coversWholeEdge(shape, edge, pointIds, positions, slack));
-  if (whole) return { edgeId: whole.id, forward: runsForward(whole, pointIds[0], positions, linePoints(shape, whole)) };
+  const whole = lines.find((line) => coversWholeEdge(line, pointIds, positions, slack));
+  if (whole) return { edgeId: whole.edge.id, forward: runsForward(whole.edge, pointIds[0], positions, whole.path) };
   if (distance(positions[0], positions[positions.length - 1]) === 0) return null;
-  const oldPiece = oldEdgePiece(shape, edges, positions, slack);
+  const oldPiece = oldEdgePiece(shape, lines, positions, slack);
   if (oldPiece) return oldPiece;
   if (isStraight(positions)) return newLine(STRAIGHT_CURVE, EDGE_DEFAULTS.segments);
   return lineOnBentFace(positions, faces, slack) ?? bentLine(positions);
@@ -109,9 +120,9 @@ function newLine(curve, segments) {
 
 // --- old lines ------------------------------------------------------------------
 
-function coversWholeEdge(shape, edge, [startPoint, endPoint], positions, slack) {
+function coversWholeEdge({ edge, path }, [startPoint, endPoint], positions, slack) {
   const sameEnds = (edge.a === startPoint && edge.b === endPoint) || (edge.a === endPoint && edge.b === startPoint);
-  return sameEnds && runsAlongPath(positions, linePoints(shape, edge), slack);
+  return sameEnds && runsAlongPath(positions, path, slack);
 }
 
 // Whether positions that cover a whole old line run it from `a` to `b`. A
@@ -122,9 +133,13 @@ function runsForward(edge, startPoint, positions, path) {
   return placeOnPath(positions[1], path) < placeOnPath(positions[positions.length - 2], path);
 }
 
-function oldEdgePiece(shape, edges, positions, slack) {
-  for (const edge of edges) {
-    if (!runsAlongPart(positions, linePoints(shape, edge), edge.a === edge.b, slack)) continue;
+// The box rules out almost every old line. Without it, a cut on a shape with
+// hundreds of lines can take a minute.
+function oldEdgePiece(shape, lines, positions, slack) {
+  const ends = [positions[0], positions[positions.length - 1]].map((position) => new Vector3(...position));
+  for (const { edge, path, box } of lines) {
+    if (!ends.every((end) => box.containsPoint(end))) continue;
+    if (!runsAlongPart(positions, path, edge.a === edge.b, slack)) continue;
     const a = shape.pointPosition(edge.a);
     const b = shape.pointPosition(edge.b);
     const curve = edge.a === edge.b ? closedCurvePiece(edge.curve, a, positions) : curvePiece(edge.curve, a, b, positions[0], positions[positions.length - 1]);

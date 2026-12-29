@@ -80,6 +80,12 @@ const KEPT_FIELDS = { detail: 4, extras: { tag: 'kept' } };
 // A user's file from a bug report: a box with a tunnel and wobbly lines, and
 // four cut lines that draw a U on its front, open at the front's bottom edge.
 const CUT_DID_NOT_WORK_FILE = 'bugs/cut-did-not-work.json';
+// A user's file from a bug report: a hollow box after many cuts, with 895 lines,
+// and one closed cut line on its bottom. Two spots of the result round to one
+// position.
+const CUT_NOT_WORK_FILE = 'bugs/cut-not-work.json';
+// Cutting it takes several seconds, in milliseconds.
+const BIG_SHAPE_TIME_LIMIT = 60000;
 // A user's file from a bug report: a box whose top face bends up, because
 // two of its lines are strokes, and four cut lines that draw a rectangle on
 // the top face's plane. That plane sits above the box's corners.
@@ -303,6 +309,19 @@ describe('cuts that do not happen', () => {
 });
 
 describe('cuts from bug reports', () => {
+  it('cuts the closed line in cut-not-work.json through the bottom', async () => {
+    const { model, view } = readShapeFile(CUT_NOT_WORK_FILE);
+    const document = createDocument({ model, cuts: view.cuts });
+    const volumeBefore = await solidVolume(shapeOf(document));
+    const found = await cutPlansFor(document).find();
+    expect(found.plans).toHaveLength(1);
+    document.edit('Cut it out. Undo puts it back.', cutEdit(found.plans[0], { cleanUp: true }));
+    expect(document.status.error).toBeNull();
+    expect(document.cuts()).toEqual([]);
+    expectSoundShape(shapeOf(document));
+    expect(await solidVolume(shapeOf(document))).toBeCloseTo(volumeBefore - found.plans[0].removedVolume, WOBBLY_VOLUME_DIGITS);
+  }, BIG_SHAPE_TIME_LIMIT);
+
   it('cuts the U in cut-did-not-work.json straight through the box', async () => {
     const { model, view } = readShapeFile(CUT_DID_NOT_WORK_FILE);
     const document = createDocument({ model, cuts: view.cuts });
