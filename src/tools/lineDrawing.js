@@ -11,10 +11,12 @@
 // start closes, such as a circle.
 //
 // The setting `lineKind` can ask for a true circle or arc in place of the
-// hand-drawn line. Both lie on the same plane that a hand-drawn line gets, and
-// all their spots stay on it. A circle goes from its middle to its edge in one
-// drag. An arc takes two steps: a drag from end to end, and then, with the pen
-// up, a move that bends it and a click that finishes it.
+// hand-drawn line. A circle goes from its middle to its edge in one drag, and
+// all of it stays on the plane that a hand-drawn line gets. An arc takes two
+// steps: a drag from end to end, and then, with the pen up, a move that bends
+// it and a click that finishes it. Its ends land where the ends of a line land,
+// so they can leave that plane, and the arc then lies on the plane through both
+// ends that turns least away from it, as a hand-drawn line does.
 import { Vector3 } from 'three';
 import { arcPoints, arcTopLine, circlePoints } from '../core/arcs.js';
 import { CLOSED_LINE_SEGMENTS, STRAIGHT_CURVE, curvePoints, curves, segmentsForNewLine } from '../core/curves.js';
@@ -111,8 +113,8 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
       start,
       downAt: event.screen,
       options: rules.snapOptions(start),
-      facePlane: start.chosen || isTrueCurve() ? plane : null,
-      curvePlane: !isTrueCurve() && settings.handWobble !== 0 ? plane : null,
+      facePlane: start.chosen || kind === CIRCLE ? plane : null,
+      curvePlane: isTrueCurve() || settings.handWobble !== 0 ? plane : null,
       canClose: !isTrueCurve(),
     });
   }
@@ -136,7 +138,7 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
     settings = event.settings;
     const end = dragEnd();
     if (kind === ARC && end && !bend) {
-      bend = { line: arcTopLine(drag.start.position, end.position, drag.facePlane.normal), top: null };
+      bend = { line: arcTopLine(drag.start.position, end.position, drag.curveNormal), top: null };
       moveTop(event);
       return true;
     }
@@ -173,11 +175,10 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
     return kind === CIRCLE || kind === ARC;
   }
 
-  // The drag's event. The end of a circle or arc goes anywhere on the plane,
-  // but the ends of an arc still keep a locked direction.
+  // The drag's event. A circle has no direction, so its edge goes anywhere on
+  // the plane.
   function dragEvent(event) {
-    const { lineDirection } = event.settings;
-    if (!isTrueCurve() || (kind === ARC && lineDirection !== 'auto')) return event;
+    if (kind !== CIRCLE) return event;
     return { ...event, settings: { ...event.settings, lineDirection: 'free' } };
   }
 
@@ -190,7 +191,7 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
       ...options,
       extraPoints: [...(options.extraPoints ?? []), ...halfCircleTops],
       settings: event.settings,
-      guide: { origin, direction, normal: drag.facePlane.normal },
+      guide: { origin, direction, normal: drag.curveNormal },
       noSnap: event.keys.shift,
       stayOnGuide: true,
     });
@@ -208,15 +209,15 @@ export function createLineDrawing({ document, session, viewport, picking, snappi
   // The curve of a finished or live circle or arc, or a straight line while
   // it has no size.
   function trueCurve(drawn, lineSettings, a, b, space) {
-    const { start, end, facePlane } = drawn.drag;
+    const { start, end, curveNormal } = drawn.drag;
     const steps = (drawn.kind === CIRCLE ? CLOSED_LINE_SEGMENTS : lineSettings.strokeSegments) * STEPS_PER_PIECE;
     const points =
       drawn.kind === CIRCLE
-        ? circlePoints(start.position, end.position, facePlane.normal, steps)
+        ? circlePoints(start.position, end.position, curveNormal, steps)
         : drawn.top && arcPoints(start.position, end.position, drawn.top.position, steps);
     if (!points) return STRAIGHT_CURVE;
     return curves.path.fromWorldPoints(space ? points.map(space.toObject) : points, a, b, {
-      normal: space ? space.directionToObject(facePlane.normal) : facePlane.normal,
+      normal: space ? space.directionToObject(curveNormal) : curveNormal,
     });
   }
 

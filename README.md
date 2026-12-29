@@ -43,7 +43,7 @@ These show in the smart menu for Draw and Cut.
 - Circle (R): draw a true circle. Press on the middle, drag out to the edge and let go. The status line shows the radius. Press the key again to go back to Line.
 - Arc (U): draw a true arc. Drag from one end to the other and let go. Then move the mouse to bend the arc, and click to finish it. The status line shows the height, and the top snaps to a half circle. Press the key again to go back to Line.
 
-Circles and arcs lie on the same plane as a hand-drawn line, and their middle, edge and ends snap in the same way. All of these spots stay on that plane. Hand wobble does not change them. A circle ignores the line direction. The ends of an arc follow X, Y or Z only when you lock one of them.
+The two ends of an arc land on the same spots as the two ends of a line, with the same snapping and the same line direction. In Auto, an arc that does not end on a point follows X, Y or Z, as a line does. The arc lies on the plane through both ends that is nearest to the plane of a hand-drawn line. A circle lies on the plane of a hand-drawn line. Its middle snaps as the start of a line does. Its edge stays on that plane, so it snaps only to points and lines on the plane, and it ignores the line direction. Hand wobble does not change the shape of a circle or an arc.
 
 If you hold Space, change the tool or move the mouse off the drawing before the last click, the arc goes away. To turn the view and keep the arc, drag with the right button.
 
