@@ -1,8 +1,11 @@
 // The size and tilt handles of the chosen face, dragged in the Extrude tool.
 import { describe, expect, it } from 'vitest';
-import { erase } from '../../src/modeling/edits.js';
+import { CLOSED_LINE_SEGMENTS } from '../../src/core/curves.js';
+import { drawLine } from '../../src/modeling/edits.js';
+import { extrudeFace } from '../../src/modeling/extrude.js';
 import { faceMiddle, shortestLine, worldFacePlane } from '../../src/modeling/measure.js';
 import { createExtrudeTool } from '../../src/tools/extrudeTool.js';
+import { circleLine, expectSoundShape } from '../cut/cutHelpers.js';
 import { dragBetween, penEvent, tapAt, toolSetup } from './toolSetup.js';
 
 const OBJECT = 'o2';
@@ -17,7 +20,9 @@ const QUARTER_TURN_PIXELS = 180;
 const FIFTEEN_DEGREES_PIXELS = 30;
 // Straight at the right face, so the tilt handle covers its middle.
 const FACING_RIGHT = { position: [9, 0.5, 0.5], target: [1, 0.5, 0.5] };
-const BENT_CUBE = 'bugs/dent-bent-cube.json';
+// Hand-drawn lines bend its side at x = 1 a little.
+const BENT_SIDES = 'bugs/bent-sides.json';
+const BENT_SIDE = 23;
 
 function boxSetup(settings, camera) {
   const setup = toolSetup('box.json', createExtrudeTool, settings, camera);
@@ -62,14 +67,38 @@ describe('face handles', () => {
     expect(setup.doc.canUndo).toBe(false);
   });
 
-  it('shows none on a face that Extrude refuses, and a tap does not select it', () => {
-    const setup = toolSetup(BENT_CUBE, createExtrudeTool, {}, { position: [3, 5, 4], target: [0.5, 1, 0.5] });
-    setup.doc.edit('Leave the cube', (scene) => erase(scene, { objectId: OBJECT, pointIds: [27, 28, 30, 32, 36, 38, 40, 42] }));
-    tapAt(setup, [0.5, 1, 0.5]);
+  it('shows none on a round wall, and a tap does not select it', () => {
+    const setup = toolSetup('box.json', createExtrudeTool);
+    const facesBefore = shapeOf(setup).faces().length;
+    const { a, b, curve } = circleLine(MIDDLE, 0.25, { u: [0, 1, 0], v: [0, 0, 1] });
+    setup.doc.edit('Pull a cylinder', (scene) => {
+      drawLine(scene, { objectId: OBJECT, start: { position: a }, end: { position: b }, curve, segments: CLOSED_LINE_SEGMENTS });
+      extrudeFace(scene, { objectId: OBJECT, faceId: shapeOf(setup).faces().at(-1).id, distance: 1 });
+    });
+    const onWall = [1.5, 0.5 + 0.25 * Math.SQRT1_2, 0.5 + 0.25 * Math.SQRT1_2];
+    const wallId = setup.picking.faceAt(setup.viewport.toScreen(onWall)).tag.id;
+    expect(shapeOf(setup).faces().slice(facesBefore + 1).map(({ id }) => id)).toContain(wallId);
+    tapAt(setup, onWall);
     expect(setup.session.chosenFace).toBeNull();
     setup.session.setOpenObject(OBJECT);
-    setup.session.setSelection([{ objectId: OBJECT, kind: 'face', id: 22 }]);
+    setup.session.setSelection([{ objectId: OBJECT, kind: 'face', id: wallId }]);
+    expect(setup.session.chosenFace).toEqual({ objectId: OBJECT, faceId: wallId });
     expect(setup.tool.feedback().markers).toEqual([]);
+  });
+
+  it('resizes and tilts a slightly bent side as one closed solid, and undo is exact', () => {
+    const setup = toolSetup(BENT_SIDES, createExtrudeTool, {}, { position: [4, 3, 5], target: [0.5, 0.5, 0.5] });
+    tapAt(setup, [1, 0.4, 0.7]);
+    expect(setup.session.chosenFace).toEqual({ objectId: OBJECT, faceId: BENT_SIDE });
+    const before = setup.doc.toData();
+    for (const [label, travel] of [['size', [-40, 0]], ['size', [40, 0]], ['tilt', [0, -FIFTEEN_DEGREES_PIXELS]]]) {
+      dragHandle(setup, label, [travel]);
+      expect(setup.doc.toData()).not.toEqual(before);
+      expectSoundShape(shapeOf(setup));
+      setup.doc.undo();
+      expect(setup.doc.toData()).toEqual(before);
+      expect(setup.doc.canUndo).toBe(false);
+    }
   });
 
   it('grows and shrinks in steps of 10%, as one undo step each, with the face still selected', () => {

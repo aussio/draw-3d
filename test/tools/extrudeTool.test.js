@@ -382,13 +382,28 @@ describe('extrude tool', () => {
     expectUntouched(setup, before);
   });
 
-  it('leaves a bent face as it is and lets the document say why', () => {
+  it('leaves a face that bends a lot as it is and lets the document say why', () => {
     const setup = boxSetup();
     setup.doc.edit('Bend', (scene) => movePoints(scene, { objectId: OBJECT, moves: [{ pointId: 7, position: [0.8, 1, 1] }] }));
     const before = setup.doc.toData();
     const feedback = dragBetween(setup, ON_RIGHT, PULLED_ONE);
     expect(setup.doc.toData()).toEqual(before);
-    expect(setup.doc.status.message).toBe('This face is bent. Only a flat face can be pulled out.');
+    expect(setup.doc.status.message).toBe('This side is too round to pull out. Pick a side that is flat or bends only a little.');
     expect(feedback.status).toBe('');
+  });
+
+  it('pulls a slightly bent side out, and does not push the whole side in', () => {
+    const setup = toolSetup(BENT_CUBE, createExtrudeTool, {}, ABOVE_BOX);
+    const topId = 22;
+    setup.doc.edit('Leave the cube', (scene) => erase(scene, { objectId: OBJECT, pointIds: [27, 28, 30, 32, ...BLOCK_END] }));
+    const before = setup.doc.toData();
+    const height = worldPlane(setup, topId).origin[1];
+    expect(dragBetween(setup, ON_BENT_TOP, [0.5, 0.5, 0.5]).status).toEqual(EDGE_HINT);
+    expect(setup.doc.toData()).toEqual(before);
+    dragBetween(setup, ON_BENT_TOP, [0.5, 1.5, 0.5]);
+    expect(worldPlane(setup, topId).origin[1]).toBeGreaterThan(height + 0.4);
+    expect(setup.session.chosenFace).toEqual({ objectId: OBJECT, faceId: topId });
+    setup.doc.undo();
+    expect(setup.doc.toData()).toEqual(before);
   });
 });

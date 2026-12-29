@@ -7,9 +7,9 @@
 import { Box3, Ray, Vector3 } from 'three';
 import { centerOf } from '../core/flatAreas.js';
 import { distance, fromFlat, heightAbove, isOnPlane, mix, planeFrame, pointInLoops, segmentCrossings, toFlat, triangulateFlat } from '../core/planar.js';
-import { ON_SURFACE_TOLERANCE, SAME_DIRECTION_COSINE, SLIGHT_BEND_SHARE } from '../core/tolerances.js';
+import { ON_SURFACE_TOLERANCE, SAME_DIRECTION_COSINE } from '../core/tolerances.js';
 import { linePoints, loopPath } from '../doc/linePath.js';
-import { edgeIdsOf } from '../doc/shape.js';
+import { edgeIdsOf, facesAtPoint, pointIdsOf } from '../doc/shape.js';
 import { meshShape } from '../mesh/meshing.js';
 import { triangleHits } from '../mesh/triangleHits.js';
 import { isOnClosedSolid } from './faceFinding.js';
@@ -49,9 +49,9 @@ export function worldFacePlane(scene, objectId, faceId) {
   return { origin, normal, reach: Math.max(ON_SURFACE_TOLERANCE, bend) };
 }
 
-// The spot where the inside of a flat face's outline would balance, in object
-// space. The origin of `facePlane` is only the average of the outline's points,
-// so on a half circle it sits nearer the curve.
+// The spot where the inside of a face's outline would balance, on the face's
+// plane, in object space. The origin of `facePlane` is only the average of the
+// outline's points, so on a half circle it sits nearer the curve.
 export function faceMiddle(shape, faceId) {
   const plane = facePlane(shape, faceId);
   const frame = planeFrame(plane.normal, plane.origin);
@@ -94,12 +94,12 @@ export function isLoneFace(shape, faceId) {
 
 // The lines of a face where another face reaches past its plane: in front of
 // it for `side` 1, and behind it for `side` -1. A new wall that goes that way
-// from such a line could lie on that other face. The small bends of the side
-// that a face is a part of do not count.
+// from such a line could lie on that other face. The small bends of the face
+// itself and of the side that it is a part of do not count.
 export function linesWithWall(shape, faceId, side) {
-  const plane = facePlane(shape, faceId);
+  const { plane, bend } = faceBend(shape, faceId);
   const reachesPast = (otherId) => {
-    const slack = slightBend(shape, otherId);
+    const slack = bend + slightBend(shape, otherId);
     return shape.face(otherId).loops.some((loop) => loopPath(shape, loop).some((point) => side * heightAbove(point, plane) > slack));
   };
   return edgeIdsOf(shape.face(faceId)).filter((edgeId) => shape.facesUsingEdge(edgeId).some((otherId) => otherId !== faceId && reachesPast(otherId)));
@@ -109,8 +109,8 @@ export function linesWithWall(shape, faceId, side) {
 // when the face counts as a flat side. A face that bends more than slightly
 // gets no more room than a flat one.
 function slightBend(shape, faceId) {
-  const { bend, share } = faceBend(shape, faceId) ?? { bend: 0, share: 0 };
-  return ON_SURFACE_TOLERANCE + (share > SLIGHT_BEND_SHARE ? 0 : bend);
+  const found = faceBend(shape, faceId);
+  return ON_SURFACE_TOLERANCE + (found?.slight ? found.bend : 0);
 }
 
 // Whether the face lies on top of a side of a closed solid, no farther from its
@@ -140,31 +140,34 @@ function middleOf(points) {
   return points[0].map((_, axis) => points.reduce((sum, point) => sum + point[axis], 0) / points.length);
 }
 
-// How far a flat face can go straight back, in object space, and still stay
-// clear of every other face of its connected piece. The nearest spot of a
-// triangle behind the face is at one of its corners, where one of its sides
-// crosses the face's outline, or straight behind a point of that outline.
+// How far a face can go straight back, in object space, and still stay clear of
+// every other face of its connected piece. The way starts at the deepest spot of
+// the face, so a bent face can stop a little early, but never late. The nearest
+// spot of a triangle behind the face is at one of its corners, where one of its
+// sides crosses the face's outline, or straight behind a point of that outline.
 export function roomBehindFace(shape, faceId) {
-  const plane = facePlane(shape, faceId);
+  const { plane, bend } = faceBend(shape, faceId);
   const frame = planeFrame(plane.normal, plane.origin);
   // Flat on the face, with the depth behind it as z.
   const toDepth = (point) => [...toFlat(point, frame), -heightAbove(point, plane)];
   const rims = shape.face(faceId).loops.map((loop) => loopPath(shape, loop).map(toDepth));
   const behind = boxAround(rims.flat()).expandByScalar(ON_SURFACE_TOLERANCE);
   behind.max.z = Infinity;
-  // The side that the face is a part of can dip a little behind its plane.
-  const beside = new Set(edgeIdsOf(shape.face(faceId)).flatMap((edgeId) => shape.facesUsingEdge(edgeId)));
+  // The faces that touch this one can dip as far behind its plane as both bend.
+  const touching = new Set(pointIdsOf(shape, shape.face(faceId)).flatMap((pointId) => facesAtPoint(shape, pointId)));
   const rays = rims.flat().map((point) => new Ray(new Vector3(...point), new Vector3(0, 0, 1)));
   const { faceIds } = shape.connectedPieces().find((piece) => piece.faceIds.includes(faceId));
   const meshes = meshShape(shape);
+  const depthPoints = ({ positions }) => Array.from({ length: positions.length / 3 }, (_, index) => toDepth(positions.slice(index * 3, index * 3 + 3)));
+  const deepest = Math.max(...[...depthPoints(meshes.get(faceId)), ...rims.flat()].map((point) => point[2]));
   let room = Infinity;
   const meet = (depth) => {
     if (depth > -ON_SURFACE_TOLERANCE) room = Math.min(room, depth);
   };
   for (const id of faceIds.filter((other) => other !== faceId)) {
-    const { positions, indices } = meshes.get(id);
-    const points = Array.from({ length: positions.length / 3 }, (_, index) => toDepth(positions.slice(index * 3, index * 3 + 3)));
-    behind.min.z = beside.has(id) ? slightBend(shape, id) : ON_SURFACE_TOLERANCE;
+    const { indices } = meshes.get(id);
+    const points = depthPoints(meshes.get(id));
+    behind.min.z = touching.has(id) ? bend + slightBend(shape, id) : ON_SURFACE_TOLERANCE;
     if (!boxAround(points).intersectsBox(behind)) continue;
     for (const ray of rays) for (const hit of triangleHits(ray, { positions: points.flat(), indices })) meet(hit.z);
     for (let at = 0; at < indices.length; at++) {
@@ -175,7 +178,7 @@ export function roomBehindFace(shape, faceId) {
       for (const rim of rims) for (const { t } of segmentCrossings(start, end, rim)) meet(mix(start, end, t)[2]);
     }
   }
-  return Math.max(0, room - ROOM_CLEARANCE);
+  return Math.max(0, room - deepest - ROOM_CLEARANCE);
 }
 
 // Where points of an object are in world space, as { pointId, position }.

@@ -5,7 +5,7 @@
 import { Vector3 } from 'three';
 import { STRAIGHT_TYPE } from '../core/curves.js';
 import { TRIPLE_PRODUCT_PER_VOLUME, byNumber, closestOnSegment, flatDistance, isOnPlane, loopCrossesItself, mix, newellNormal, planeFrame, planeThrough, pointInLoops, positiveModulo, segmentCrossings, signedArea, toFlat } from '../core/planar.js';
-import { NEAR_ZERO, ON_SURFACE_TOLERANCE, SLIGHT_BEND_SHARE } from '../core/tolerances.js';
+import { NEAR_ZERO, ON_SURFACE_TOLERANCE } from '../core/tolerances.js';
 import { entryPath, loopPath } from '../doc/linePath.js';
 import { FACE_DEFAULTS, edgeIdsOf, faceFields } from '../doc/shape.js';
 import { faceBend, facePlane } from './facePlane.js';
@@ -455,7 +455,7 @@ function faceAround(shape, loop) {
   let bestArea = Infinity;
   for (const face of shape.faces()) {
     const found = faceBend(shape, face.id);
-    if (!found || found.share > SLIGHT_BEND_SHARE || !isOnPlane(path, found.plane)) continue;
+    if (!found?.slight || !isOnPlane(path, found.plane)) continue;
     const frame = planeFrame(found.plane.normal, found.plane.origin);
     const flatLoop = flatPath(shape, loop, frame);
     const flatLoops = face.loops.map((other) => flatPath(shape, other, frame));

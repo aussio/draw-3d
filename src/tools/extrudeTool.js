@@ -1,7 +1,7 @@
-// The Extrude tool: press on a flat face and drag it straight out into a new
-// section. The scene changes live, and the whole drag is one undo step. When
-// the pen lifts, the object opens with the end face selected, so the next
-// drag or a move can go on from it. A tap on a flat face selects it too. The
+// The Extrude tool: press on a flat or slightly bent face and drag it
+// straight out into a new section. The scene changes live, and the whole drag is
+// one undo step. When the pen lifts, the object opens with the end face selected, so the next
+// drag or a move can go on from it. A tap on such a face selects it too. The
 // handles in faceHandles.js resize and tilt the selected face, and a press on
 // one of them wins over the face behind it.
 //
@@ -17,7 +17,7 @@ import { edgeIdsOf } from '../doc/shape.js';
 import { offsetPoints } from '../modeling/edits.js';
 import { extrudeFace } from '../modeling/extrude.js';
 import { isOnClosedSolid } from '../modeling/faceFinding.js';
-import { isFlatFace } from '../modeling/facePlane.js';
+import { faceBend } from '../modeling/facePlane.js';
 import { goesIntoSolidBelow, linesWithWall, pointsInWorld, roomBehindFace, worldFacePlane } from '../modeling/measure.js';
 import { screenDistance } from '../query/viewport.js';
 import { createFaceHandles } from './faceHandles.js';
@@ -163,7 +163,7 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
     handles.up();
     if (!drag) return;
     const { objectId, faceId, pulled } = drag;
-    const tapped = !pulled && isAtStart(event.screen) && isFlatFace(document.scene.shapeOfObject(objectId), faceId);
+    const tapped = !pulled && isAtStart(event.screen) && faceBend(document.scene.shapeOfObject(objectId), faceId)?.slight;
     drag = null;
     if (!tapped && !(pulled && document.commit())) return;
     if (objectId !== session.openObjectId) session.setOpenObject(objectId);
@@ -201,10 +201,10 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
 // go that way. A face with walls all round in front, such as the bottom of a
 // dent, does not come back out. That holds for a pit with sloping walls too,
 // where the new walls would not lie on the old ones.
-// A bent face gets no limit here, because the edit refuses it and says why.
+// A round face gets no limit here, because the edit refuses it and says why.
 function reachToward(shape, faceId, side) {
   const free = { room: Infinity };
-  if (!isFlatFace(shape, faceId)) return free;
+  if (!faceBend(shape, faceId)?.slight) return free;
   if (!isOnClosedSolid(shape, faceId)) return goesIntoSolidBelow(shape, faceId, side) ? { refusal: LOOSE_HINT } : free;
   const walls = linesWithWall(shape, faceId, side).length;
   if (side > 0) return walls === edgeIdsOf(shape.face(faceId)).length ? { refusal: WALLS_HINT } : free;

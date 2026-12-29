@@ -1,14 +1,20 @@
 // Extrude: each pulled face gives one closed solid that looks outward, with
 // the volume that its outline and length say.
+import { Ray, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CLOSED_LINE_SEGMENTS, STRAIGHT_CURVE, isClosedPath } from '../../src/core/curves.js';
+import { planeFrame, signedArea, toFlat } from '../../src/core/planar.js';
+import { loopPath } from '../../src/doc/linePath.js';
+import { edgeIdsOf } from '../../src/doc/shape.js';
 import { createScene } from '../../src/doc/scene.js';
 import { readScene, writeScene } from '../../src/format/sceneFormat.js';
-import { drawLine, erase, movePoints } from '../../src/modeling/edits.js';
+import { meshShape } from '../../src/mesh/meshing.js';
+import { triangleHits } from '../../src/mesh/triangleHits.js';
+import { drawLine, erase, movePoints, turnAndScalePoints } from '../../src/modeling/edits.js';
 import { extrudeFace } from '../../src/modeling/extrude.js';
 import { isOnClosedSolid } from '../../src/modeling/faceFinding.js';
 import { faceBend } from '../../src/modeling/facePlane.js';
-import { goesIntoSolidBelow, isLoneFace, linesWithWall, roomBehindFace } from '../../src/modeling/measure.js';
+import { faceMiddle, goesIntoSolidBelow, isLoneFace, linesWithWall, pointsWithCurves, roomBehindFace } from '../../src/modeling/measure.js';
 import { pieceSolid } from '../../src/modeling/solid.js';
 import { createDocument } from '../../src/app/document.js';
 import { SLIGHT_BEND_SHARE } from '../../src/core/tolerances.js';
@@ -48,6 +54,18 @@ const BLOCK_POINTS = [27, 28, 30, 32, 36, 38, 40, 42];
 const TOP_HEIGHT = 0.996182;
 const TOP_SQUARE = [[0.246604, TOP_HEIGHT, 0.23117], [0.246604, TOP_HEIGHT, 0.771055], [0.76407, TOP_HEIGHT, 0.771055], [0.76407, TOP_HEIGHT, 0.23117]];
 const TOP_SQUARE_AREA = 0.517466 * 0.539885;
+const TOO_ROUND = 'This side is too round to pull out. Pick a side that is flat or bends only a little.';
+// The user's cube with a square hole in its top and a tower in the hole. Its
+// hand-drawn lines bend the outer sides and two sides of the hole a little.
+const BENT_SIDES = 'bugs/bent-sides.json';
+const OUTER_SIDES = [21, 22, 23, 24, 25, 26];
+const HOLE_SIDES = [76, 77, 92, 93];
+const TOWER_SIDE = 157;
+// These sides of the hole end below its rim, so they can go in.
+const LOW_HOLE_SIDES = [92, 93];
+const ROUND_WALLS = [181, 182, 194, 195];
+// The cube side behind face 92, at z = 1. Face 92 is at z = 0.69.
+const FAR_SIDE = 25;
 
 // Draws a circle as one closed line.
 function drawCircle(scene, { objectId = null, middle, radius, across }) {
@@ -260,13 +278,13 @@ describe('extrudeFace', () => {
     expect(readScene(writeScene({ model })).model.shapes).toEqual(model.shapes);
   });
 
-  it('refuses a bent face and changes nothing', () => {
+  it('refuses a face that bends a lot and changes nothing', () => {
     const made = loneSquare();
     const shape = made.scene.shapeOfObject(made.objectId);
     const [corner] = shape.points();
     movePoints(made.scene, { objectId: made.objectId, moves: [{ pointId: corner.id, position: [0, 1, 0] }] });
     const before = shape.toData();
-    expect(() => extrudeFace(made.scene, { ...made, distance: LENGTH })).toThrow('This face is bent. Only a flat face can be pulled out.');
+    expect(() => extrudeFace(made.scene, { ...made, distance: LENGTH })).toThrow(TOO_ROUND);
     expect(shape.toData()).toBe(before);
   });
 });
@@ -496,5 +514,111 @@ describe('sides that bend a little', () => {
     expect(shape.face(BENT_TOP).loops).toHaveLength(1);
     const down = Math.sign(-faceBend(shape, faceId).plane.normal[1]);
     expect([down, -down].map((side) => goesIntoSolidBelow(shape, faceId, side))).toEqual([true, false]);
+  });
+});
+
+describe('pulling a side that bends a little', () => {
+  const madeFrom = (scene, faceId) => ({ scene, objectId: BOX_OBJECT, faceId });
+  const madeOn = (faceId) => madeFrom(sceneFromFile(BENT_SIDES), faceId);
+  const shapeIn = ({ scene }) => scene.shapeOfObject(BOX_OBJECT);
+
+  // The area that the outline of the face covers on its average plane, without its holes.
+  function areaOf({ scene, faceId }) {
+    const shape = scene.shapeOfObject(BOX_OBJECT);
+    const { normal, origin } = faceBend(shape, faceId).plane;
+    const frame = planeFrame(normal, origin);
+    return shape.face(faceId).loops.reduce((sum, loop) => sum + signedArea(loopPath(shape, loop).map((point) => toFlat(point, frame))), 0);
+  }
+
+  async function expectPull(made, distance) {
+    const before = await solidVolume(shapeIn(made));
+    const faces = shapeIn(made).faces().length;
+    const area = Math.abs(areaOf(made));
+    const lines = shapeIn(made).face(made.faceId).loops.flat().length;
+    const { bend } = faceBend(shapeIn(made), made.faceId);
+    extrudeFace(made.scene, { ...made, distance });
+    expect(shapeIn(made).faces()).toHaveLength(faces + lines);
+    expect(faceBend(shapeIn(made), made.faceId).bend).toBeCloseTo(bend, POSITION_DIGITS - 1);
+    await expectSolid(made, before + area * distance);
+  }
+
+  it.each([...OUTER_SIDES, ...HOLE_SIDES, TOWER_SIDE])('pulls face %i out as one solid, and it keeps its bend', async (faceId) => {
+    const made = madeOn(faceId);
+    expect(faceBend(shapeIn(made), faceId).bend).toBeGreaterThan(0);
+    await expectPull(made, 0.1);
+  });
+
+  it('sees the side that a hole side is a part of as no wall, and the rest of the cube as walls', () => {
+    const shape = shapeIn(madeOn(FAR_SIDE));
+    const walls = (faceId) => [1, -1].map((side) => linesWithWall(shape, faceId, side).length);
+    for (const faceId of OUTER_SIDES) expect(walls(faceId)).toEqual([0, shape.face(faceId).loops.flat().length]);
+    for (const faceId of LOW_HOLE_SIDES) expect(walls(faceId)[1]).toBe(0);
+    for (const faceId of [76, 77]) expect(walls(faceId)[1]).toBe(1);
+  });
+
+  it.each(LOW_HOLE_SIDES)('pushes face %i in up to the far side', async (faceId) => {
+    const made = madeOn(faceId);
+    const room = roomBehind(made);
+    expect(room).toBeGreaterThan(0.25);
+    await expectPull(made, -room);
+  });
+
+  // Pushes the face in as far as it can go, and checks that the far side is still behind every spot of it.
+  async function expectClearOf(made, farSide, direction) {
+    const room = roomBehind(made);
+    expect(room).toBeGreaterThan(0.05);
+    await expectPull(made, -room);
+    const meshes = meshShape(shapeIn(made));
+    const { positions } = meshes.get(made.faceId);
+    for (let at = 0; at < positions.length; at += 3) {
+      const start = new Vector3(...positions.slice(at, at + 3));
+      const [hit] = triangleHits(new Ray(start, new Vector3(...direction)), meshes.get(farSide));
+      expect(hit.distanceTo(start)).toBeGreaterThan(CLEARANCE / 2);
+    }
+    return room;
+  }
+
+  it('stays clear of a far side that bends toward the face', async () => {
+    const made = madeOn(92);
+    const shape = shapeIn(made);
+    for (const entry of shape.face(FAR_SIDE).loops[0]) {
+      const { id, a, b } = shape.edge(Math.abs(entry));
+      const [start, end] = [a, b].map(shape.pointPosition);
+      const level = Math.abs(start[1] - end[1]) < 0.5;
+      if (level) shape.updateEdge(id, { curve: { type: 'path', n: [0, 1, 0], points: [[0.5, start[0] < 0.5 ? 0.2 : -0.2]] } });
+    }
+    expect(await expectClearOf(made, FAR_SIDE, [0, 0, 1])).toBeLessThan(0.15);
+  });
+
+  it('stops before the deepest spot of a bent face meets a flat far side', async () => {
+    const made = madeOn(93);
+    const shape = shapeIn(made);
+    const bendLines = (faceId, factor) => {
+      for (const edgeId of edgeIdsOf(shape.face(faceId))) {
+        const { curve } = shape.edge(edgeId);
+        if (curve.type === 'path') shape.updateEdge(edgeId, { curve: { ...curve, points: curve.points.map(([along, side]) => [along, side * factor]) } });
+      }
+    };
+    // Face 93 is at x = 0.71, and the cube side behind it is at x = 1.
+    bendLines(93, 3);
+    bendLines(23, 0);
+    expect(faceBend(shape, 93).bend).toBeGreaterThan(CLEARANCE);
+    await expectClearOf(made, 23, [1, 0, 0]);
+  });
+
+  it.each(ROUND_WALLS)('refuses the round wall %i', (faceId) => {
+    const made = madeOn(faceId);
+    const before = shapeIn(made).toData();
+    expect(() => extrudeFace(made.scene, { ...made, distance: 0.1 })).toThrow(TOO_ROUND);
+    expect(shapeIn(made).toData()).toBe(before);
+  });
+
+  it.each([1, 0.5])('stays one solid when the end of a bent side turns and scales by %d', async (scale) => {
+    const made = madeOn(22);
+    const { pointIds } = extrudeFace(made.scene, { ...made, distance: 0.5 });
+    const shape = shapeIn(made);
+    turnAndScalePoints(made.scene, { objectId: BOX_OBJECT, start: pointsWithCurves(shape, pointIds), center: faceMiddle(shape, 22), axis: [1, 0, 0], angle: Math.PI / 12, scale });
+    expectSoundShape(shape);
+    expect(await solidVolume(shape)).toBeGreaterThan(1);
   });
 });

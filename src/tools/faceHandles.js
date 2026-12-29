@@ -7,7 +7,7 @@ import { SAME_DIRECTION_COSINE } from '../core/tolerances.js';
 import { planeFrame } from '../core/planar.js';
 import { pointIdsOf } from '../doc/shape.js';
 import { turnAndScalePoints } from '../modeling/edits.js';
-import { isFlatFace } from '../modeling/facePlane.js';
+import { faceBend } from '../modeling/facePlane.js';
 import { faceMiddle, faceRim, pointsWithCurves, shortestLine, worldFacePlane } from '../modeling/measure.js';
 import { screenDistance } from '../query/viewport.js';
 import { AXES, START_MOVE_PIXELS } from './lineDrag.js';
@@ -110,7 +110,7 @@ export function createFaceHandles({ document, session, viewport }) {
     if (!chosen) return null;
     const { objectId, faceId } = chosen;
     const shape = document.scene.shapeOfObject(objectId);
-    if (!isFlatFace(shape, faceId)) return null;
+    if (!faceBend(shape, faceId)?.slight) return null;
     const space = document.scene.space(objectId);
     const middle = space.toWorld(faceMiddle(shape, faceId));
     if (!viewport.toScreen(middle)) return null;

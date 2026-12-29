@@ -1,5 +1,6 @@
-// Extrude: pulls a flat face straight out of its shape and builds a wall
-// behind each of its lines. A face that stands alone becomes a closed solid.
+// Extrude: pulls a face straight out of its shape and builds a wall behind each
+// of its lines. A face that bends a little keeps its bend. A face that stands
+// alone becomes a closed solid.
 import { Vector3 } from 'three';
 import { isClosedPath } from '../core/curves.js';
 import { edgeIdsOf, faceFields, pointIdsOf } from '../doc/shape.js';
@@ -9,17 +10,17 @@ import { faceBend } from './facePlane.js';
 import { isLoneFace } from './measure.js';
 
 const NO_AREA_TEXT = 'This face has no area, so it cannot be pulled out.';
-const BENT_TEXT = 'This face is bent. Only a flat face can be pulled out.';
+const ROUND_TEXT = 'This side is too round to pull out. Pick a side that is flat or bends only a little.';
 
 const HALFWAY = 0.5;
 const HALVES = 2;
 
-// Pulls the face `distance` meters, in object space, the way that it looks. A
-// distance below 0 pulls it the other way, and 0 is not allowed. The face
-// keeps its id and moves to the new end. New walls join it to its old lines. A
-// face that shares no line with another face also leaves a copy of itself at
-// the start, so the result is a closed solid that looks outward, whichever way
-// it went. On any other face, the new faces keep the directions that fit their
+// Pulls the face `distance` meters, in object space, along the normal of its
+// average plane. A distance below 0 pulls it the other way, and 0 is not
+// allowed. The face keeps its id and moves to the new end. New walls join it to
+// its old lines. A face that shares no line with another face also leaves a
+// copy of itself at the start, so the result is a closed solid that looks
+// outward, whichever way it went. On any other face, the new faces keep the directions that fit their
 // neighbors, so an open shape stays consistent and turns outward as a whole
 // when a later line closes it.
 // Returns { pointIds }, the points of the face at its new end.
@@ -27,7 +28,7 @@ export function extrudeFace(scene, { objectId, faceId, distance }) {
   const shape = scene.shapeOfObject(objectId);
   const measured = faceBend(shape, faceId);
   if (!measured) throw new Error(NO_AREA_TEXT);
-  if (measured.bend) throw new Error(BENT_TEXT);
+  if (!measured.slight) throw new Error(ROUND_TEXT);
   const offset = new Vector3(...measured.plane.normal).multiplyScalar(distance);
   const alone = isLoneFace(shape, faceId);
   if (alone && distance < 0) turnFaceAround(shape, faceId);

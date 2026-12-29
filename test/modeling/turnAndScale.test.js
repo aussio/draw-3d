@@ -7,7 +7,7 @@ import { createScene } from '../../src/doc/scene.js';
 import { readScene, writeScene } from '../../src/format/sceneFormat.js';
 import { drawLine, offsetPoints, turnAndScalePoints } from '../../src/modeling/edits.js';
 import { extrudeFace } from '../../src/modeling/extrude.js';
-import { faceBend, isFlatFace } from '../../src/modeling/facePlane.js';
+import { faceBend } from '../../src/modeling/facePlane.js';
 import { faceMiddle, pointsInWorld, pointsWithCurves } from '../../src/modeling/measure.js';
 import { circleArea, circleLine, expectSoundShape, solidVolume } from '../cut/cutHelpers.js';
 import { sceneFromFile } from '../doc/shapeChecks.js';
@@ -43,7 +43,7 @@ async function expectOneSolid(made) {
   const shape = shapeIn(made);
   expect(shape.connectedPieces()).toHaveLength(1);
   expectSoundShape(shape);
-  expect(isFlatFace(shape, made.faceId)).toBe(true);
+  expect(faceBend(shape, made.faceId).bend).toBe(0);
   const volume = await solidVolume(shape);
   expect(volume).toBeGreaterThan(0);
   const reopened = createScene(readScene(writeScene({ model: made.scene.toData() })).model);
@@ -56,7 +56,7 @@ describe('turnAndScalePoints', () => {
     const made = circleScene();
     change(made, { axis: X, angle: Math.PI / 2, scale: 0.5 });
     const { plane, points } = faceBend(shapeIn(made), made.faceId);
-    expect(isFlatFace(shapeIn(made), made.faceId)).toBe(true);
+    expect(faceBend(shapeIn(made), made.faceId).bend).toBe(0);
     expect(Math.abs(plane.normal[2])).toBeCloseTo(1, DIGITS);
     for (const point of points) expect(Math.hypot(...point)).toBeCloseTo(RADIUS / 2, DIGITS);
   });
