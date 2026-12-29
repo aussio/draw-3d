@@ -27,6 +27,10 @@ export function createDocument({ model, cuts = [] } = {}) {
   // The edit between `begin` and `commit` or `cancel`: { label, before, failed }.
   let openEdit = null;
   let status = NO_STATUS;
+  // The edit that made the present state: { before, after }, with the plain
+  // data of the shapes it changed. It is null after any other change, such as
+  // a drag that is still open, Undo or Open.
+  let lastEdit = null;
   // Why the document takes no change now, or null.
   let heldBecause = null;
   // While above 0, changed notices wait, so one `edit` sends one notice.
@@ -59,7 +63,9 @@ export function createDocument({ model, cuts = [] } = {}) {
   function noteChange(before, after) {
     const { shapeIds, anyChange } = compareData(before, after);
     for (const shapeId of shapeIds) versions.set(shapeId, shapeVersion(shapeId) + 1);
-    if (anyChange) notify();
+    if (!anyChange) return;
+    lastEdit = null;
+    notify();
   }
 
   function shapeVersion(shapeId) {
@@ -163,8 +169,11 @@ export function createDocument({ model, cuts = [] } = {}) {
     openEdit = null;
     if (failed) return false;
     const after = toData();
-    if (!compareData(before, after).anyChange) return false;
+    const { shapeIds, anyChange } = compareData(before, after);
+    if (!anyChange) return false;
     recordStep({ label, before, after });
+    const changedShapes = ({ model }) => model.shapes.filter(({ id }) => shapeIds.includes(id));
+    lastEdit = Object.freeze({ before: changedShapes(before), after: changedShapes(after) });
     setStatus(label);
     notify();
     return true;
@@ -189,14 +198,26 @@ export function createDocument({ model, cuts = [] } = {}) {
     });
   }
 
-  // Replaces the whole document with `{ model, cuts }`, as one undo step.
-  // Open uses it. Returns true, or undefined if the data did not load.
-  function replace(label, data) {
+  // An edit that was made on a copy of this document: puts the changed
+  // `{ model, cuts }` in, as one undo step. Returns true, or undefined if the
+  // data did not load.
+  function editWithData(label, data) {
     cancel();
     return edit(label, (editScene, editCuts) => {
       editScene.fromData(data.model);
       editCuts.splice(0, editCuts.length, ...structuredClone(data.cuts ?? []));
       return true;
+    });
+  }
+
+  // Puts another drawing in place of this one, as editWithData does. Open
+  // uses it. The shapes from before have nothing to do with the new ones, so
+  // it is no `lastEdit`.
+  function replace(label, data) {
+    return withOneNotice(() => {
+      const result = editWithData(label, data);
+      lastEdit = null;
+      return result;
     });
   }
 
@@ -253,6 +274,9 @@ export function createDocument({ model, cuts = [] } = {}) {
     get status() {
       return status;
     },
+    get lastEdit() {
+      return lastEdit;
+    },
     get canUndo() {
       return undoSteps.length > 0;
     },
@@ -266,6 +290,7 @@ export function createDocument({ model, cuts = [] } = {}) {
     commit,
     cancel,
     edit,
+    editWithData,
     replace,
     undo,
     redo,

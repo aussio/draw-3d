@@ -1,6 +1,6 @@
 // The status line at the bottom: what the tool is doing, a short message
-// after an action, a steady text such as what Show openings found, and the
-// counts of points, lines and faces. A text is a
+// after an action, a steady text such as what Show openings found, a warning
+// about the last edit, and the counts of points, lines and faces. A text is a
 // plain string, or an error text from core/statusText.js. An error text shows
 // in dark orange, and the bar flashes orange once when it first shows.
 import { readStatusText } from '../core/statusText.js';
@@ -30,6 +30,9 @@ export function createStatus({ barElement, textElement, countsElement, clock = (
   // A text that stays while nothing else shows, such as what Show openings
   // found. It never flashes.
   let steadyText = NO_TEXT;
+  // A text about the last edit that comes before the tool's own text, such as
+  // what the edit broke. Only an error comes before it.
+  let warning = NO_TEXT;
   // The text the last render showed, so an error flashes only when it is new.
   let shown = NO_TEXT;
   let pulseUntil = 0;
@@ -53,6 +56,11 @@ export function createStatus({ barElement, textElement, countsElement, clock = (
     render();
   }
 
+  function setWarning(value) {
+    warning = readStatusText(value);
+    render();
+  }
+
   function setCounts(counts) {
     countsElement.textContent = countsText(counts);
   }
@@ -70,11 +78,11 @@ export function createStatus({ barElement, textElement, countsElement, clock = (
   }
 
   function textToShow(now) {
-    if (liveText.text) return liveText;
-    return now < messageUntil ? message : steadyText;
+    const usual = liveText.text ? liveText : now < messageUntil ? message : steadyText;
+    return warning.text && !usual.error ? warning : usual;
   }
 
-  return { showMessage, setLiveText, setSteadyText, setCounts, render };
+  return { showMessage, setLiveText, setSteadyText, setWarning, setCounts, render };
 }
 
 function sameText(first, second) {
@@ -102,6 +110,15 @@ export function openingsText({ openings, openingLines, extraFaceLines }) {
   const openingPart = openings ? `${plural(openings, 'opening')} (${plural(openingLines, 'line')})` : 'No openings';
   const extraPart = extraFaceLines ? `extra faces on ${plural(extraFaceLines, 'line')}` : 'no extra faces';
   return `${openingPart}, ${extraPart}.`;
+}
+
+// What the last edit broke, from app/breakWarning.js.
+export function breakText({ objects }) {
+  const problems = [
+    objects.some(({ openingLines }) => openingLines.length) && 'left an opening in a closed shape',
+    objects.some(({ crossings }) => crossings.length) && 'made walls go through each other',
+  ];
+  return `This ${problems.filter(Boolean).join(' and ')}. Undo takes it back.`;
 }
 
 function plural(count, word) {

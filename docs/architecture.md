@@ -53,7 +53,7 @@ If a new piece of state appears, ask the two questions and put it with that owne
 A layer never imports from a layer above it. Layers on the same row do not import each other. A test reads every import and fails on a wrong one.
 
 ```
-main.js, debug.js, findWorker.js, editWorker.js
+main.js, debug.js, findWorker.js, editWorker.js, checkWorker.js
    ↓
 ui/   view/   input/
    ↓
@@ -121,6 +121,7 @@ Almost every tool builds or changes shapes, so that code has one home. Nothing i
 - `insideFaces.js`. Removes the faces that an edit closes inside a solid. A join and every new line that makes faces call it at the end of their edit, so the removal is part of the same undo step. It never removes a face that the edit made, never leaves a line with fewer than 2 faces, and removes nothing unless the faces around the removed ones make a closed solid. The full rule is in `src/modeling/README.md`.
 - `cleanUp.js`. The clean up edit, `cleanUp(scene, { objectId, weldDistance, pointIds, onWeld })`, in a file of its own because `edits.js` is long. It welds points closer than the weld distance, joins two lines that run beside each other between the same two points (unless the joined line would have more faces than a solid's 2 and more than either line had), folds spikes, and removes spare points in the middle of a straight line. A point counts as on a line when it is closer than the weld distance plus half a millimeter, and never less than 1 mm. A face that ends up with no area goes. It never joins two faces and never joins a curved line. With `pointIds`, only those points and the lines and faces between them take part.
 - `cleanUpPreview.js`. `previewCleanUp` runs the real clean up on a copy of the scene and lists the points, lines and faces it would change.
+- `breaks.js`. Finds what a change broke in a closed solid that was fine before. `crossings.js` finds the walls that go through each other for it.
 - `openings.js`. Finds the lines with 1 face and the lines with 3 or more faces. It holds the rule for a closed solid.
 - `solid.js` turns a piece into a Manifold solid, and `sweep.js` pushes a flat loop out into one. Face fields carry through Manifold's face ids, and so do the walls that a curved line makes.
 - `faces.js` turns a solid back into faces and lines. `chainLines.js` picks each line, `sheets.js` splits bent walls into parts that the screen can draw, and `writePiece.js` writes the result into the shape.

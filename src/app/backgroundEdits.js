@@ -38,7 +38,7 @@ export function createBackgroundEdits({ document, jobs, onRunning = () => {} }) 
       document.edit(label, () => {
         throw new Error(texts[outcome.stopped], { cause: outcome.error });
       });
-    } else document.replace(label, outcome.value);
+    } else document.editWithData(label, outcome.value);
   }
 
   return {

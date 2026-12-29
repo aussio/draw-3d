@@ -95,6 +95,7 @@ Clean up and its distance show in the smart menu while something is selected or 
 - Show lines (I): show the lines of each shape. When it is off, selected lines still show, and every tool still works on the hidden lines.
 - Show points (H): show a ball on each point. When it is off, selected points still show, and every tool still works on the hidden points.
 - Show openings (O): shows where a shape is not a closed solid. In a closed solid, every line has exactly 2 faces. A line with only 1 face is the edge of a hole, an opening, and shows in purple. A line with 3 or more faces has a wall inside the solid or faces on top of each other, and shows in green. Both colors show through walls, on every object, and update after each change, undo and redo. Lines with no face are plain drawn lines and do not show. While it is on, the status line says what it found, such as "2 openings (12 lines), no extra faces." It is off at first.
+- Warning after an edit: if an edit breaks a closed solid that was fine before, the broken place shows in purple for about 5 seconds and then fades out. The status line says what broke, and that Undo takes it back. The app warns when a side goes missing, and when walls of one part go through each other. The edit itself stays. A drawing that is not closed yet never warns, and neither do two separate parts that overlap.
 - Show drawing plane (N): while you draw, show a light grid on the plane of the line.
 
 ### View

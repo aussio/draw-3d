@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { errorText, readStatusText } from '../../src/core/statusText.js';
 import { findOpenings } from '../../src/modeling/openings.js';
-import { createStatus, openingsText } from '../../src/ui/status.js';
+import { breakText, createStatus, openingsText } from '../../src/ui/status.js';
 import { sceneFromFile } from '../doc/shapeChecks.js';
 
 // The times status.js uses, in milliseconds: a message stays 2.5 seconds,
@@ -157,6 +157,35 @@ describe('the steady text', () => {
     expect(setup.text.textContent).toBe('2 openings (12 lines), no extra faces.');
     setup.status.setSteadyText('');
     expect(setup.text.textContent).toBe('');
+  });
+});
+
+describe('the warning about the last edit', () => {
+  const WARNING = breakText({ objects: [{ openingLines: [1], crossings: [] }] });
+
+  it('comes before the live text and a message, but not before an error', () => {
+    const setup = setUp();
+    setup.status.setWarning(WARNING);
+    setup.status.setLiveText('Press a face and drag.');
+    setup.status.showMessage('Extrude');
+    expect(setup.text.textContent).toBe(WARNING);
+    setup.status.setLiveText(errorText(CUT_REFUSAL));
+    expect(setup.text.textContent).toBe(CUT_REFUSAL);
+    setup.status.setLiveText('');
+    setup.status.showMessage(errorText(REFUSAL));
+    expect(setup.text.textContent).toBe(REFUSAL);
+    setup.wait(MESSAGE_TIME);
+    expect(setup.text.textContent).toBe(WARNING);
+    setup.status.setWarning('');
+    expect(setup.text.textContent).toBe('');
+  });
+
+  it('says what broke', () => {
+    const opened = { openingLines: [1], crossings: [] };
+    const crossed = { openingLines: [], crossings: [[[0, 0, 0], [1, 0, 0]]] };
+    expect(breakText({ objects: [opened] })).toBe('This left an opening in a closed shape. Undo takes it back.');
+    expect(breakText({ objects: [crossed] })).toBe('This made walls go through each other. Undo takes it back.');
+    expect(breakText({ objects: [opened, crossed] })).toBe('This left an opening in a closed shape and made walls go through each other. Undo takes it back.');
   });
 });
 

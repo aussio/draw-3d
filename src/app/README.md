@@ -10,6 +10,7 @@ Imports from: `modeling/`, `format/`, `doc/` and `core/`. The layer rules also a
 | `session.js` | Live settings, the camera, the selection, the open object, the chosen face, the loose line, the library save frame and the last copy. Undo leaves them alone. |
 | `fileActions.js` | Save, Open, adding a dropped file, saving or adding a library tile, and copy and paste. |
 | `workerJobs.js` | Runs one job at a time in a worker, with cancel and a time limit of 20 seconds. |
+| `breakWarning.js` | The warning after an edit that broke a closed shape: what broke, and how strongly it shows now. |
 | `backgroundEdits.js` | A slow edit that a worker makes while the page keeps drawing. |
 | `objectActions.js` | Done, Join, Separate, Clean up, Delete and "Make new object". `targets()` says what is selected and which of these actions can run now. |
 
@@ -21,7 +22,8 @@ Imports from: `modeling/`, `format/`, `doc/` and `core/`. The layer rules also a
 - For a drag, call `doc.begin(label)`, then `doc.update(fn)` on each move, then `doc.commit()` or `doc.cancel()`. Each `update` runs on the current state, so changes add up. `cancel` puts the state from `begin` back and never fails.
 - `commit` compares the state before and after, shape by shape. If nothing changed, it records no step. Otherwise it records one step, and the label becomes `doc.status.message`.
 - If `fn` throws, the state from `begin` comes back and no step is recorded. The error does not reach the caller: it goes to `doc.status` as `{ message, error }`, and `changed` is sent. Later `update` calls in the same drag do nothing, so a tool does not need to check.
-- `doc.undo()` and `doc.redo()` cancel any open drag first. `doc.replace(label, { model, cuts })` replaces everything as one undo step, for Open.
+- `doc.undo()` and `doc.redo()` cancel any open drag first. `doc.replace(label, { model, cuts })` replaces everything as one undo step, for Open. `doc.editWithData(label, { model, cuts })` puts in the result of an edit that was made on a copy.
+- `doc.lastEdit` is `{ before, after }`, the plain shapes that the last edit changed. It is null during a drag, and after undo, redo and Open.
 - `doc.shapeVersion(shapeId)` rises each time that shape changes, also during a drag, after undo and after Open. It starts at 0 and is never saved. A cache keeps a result while the version stays the same.
 - `doc.onChanged(listener)` calls the listener with no arguments after every change, once per `edit`. It returns a function that stops the calls.
 - `doc.hold(reason)` stops every change until you call the function that it returns. An edit, a drag, Open, undo and redo then do nothing, and each one puts the reason in `doc.status` as an error.
@@ -35,7 +37,11 @@ A worker is a second thread of the browser. The page keeps drawing while a worke
 
 `createBackgroundEdits({ document, jobs, onRunning })` makes one edit in a worker. `run({ label, jobName, input, texts })` holds the document, gives the job `input` and the document's `data`, and puts the changed data in as one undo step. If the job stops for any reason, nothing changes and the status shows the text for that reason. `cancel()` stops the edit, and `busyText` is its status text while it runs.
 
-`src/main.js` makes two workers. `src/findWorker.js` finds cut plans. `src/editWorker.js` makes edits, so an edit never waits for a search.
+`src/main.js` makes three workers. `src/findWorker.js` finds cut plans. `src/editWorker.js` makes edits, so an edit never waits for a search. `src/checkWorker.js` looks for what an edit broke.
+
+## The warning after an edit
+
+`createBreakWarning({ document, jobs, onFound, clock })` listens to the document, so it covers every edit and no tool knows about it. After each new `doc.lastEdit`, the worker runs `findBreaks` from `modeling/breaks.js` on the shapes that changed. An answer that comes after a later change is dropped. `found` is what broke, or null. `opacity` is 1 for 5 seconds and then goes to 0. The next change clears the warning. `main.js` gives `found` to the view and the status line.
 
 ## The session
 

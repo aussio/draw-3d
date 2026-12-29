@@ -5,6 +5,7 @@ import { errorText } from './core/statusText.js';
 import { boxCorners, worldBox } from './modeling/measure.js';
 import { findOpenings } from './modeling/openings.js';
 import { createBackgroundEdits } from './app/backgroundEdits.js';
+import { createBreakWarning } from './app/breakWarning.js';
 import { createDocument } from './app/document.js';
 import { createFileActions } from './app/fileActions.js';
 import { createObjectActions } from './app/objectActions.js';
@@ -38,7 +39,7 @@ import { createLibraryPanel, createTileList } from './ui/libraryPanel.js';
 import { createMenus } from './ui/menus.js';
 import { createObjectBar } from './ui/objectBar.js';
 import { createPreviewWatch } from './ui/previewWatch.js';
-import { createStatus, openingsText, sceneCounts } from './ui/status.js';
+import { breakText, createStatus, openingsText, sceneCounts } from './ui/status.js';
 import { createTooltips } from './ui/tooltips.js';
 import { createDebug } from './debug.js';
 
@@ -75,8 +76,10 @@ const meshCache = createMeshCache({ shapeVersion: doc.shapeVersion });
 // The build finds each worker's file from this exact form.
 const findJobs = createWorkerJobs({ startWorker: () => new Worker(new URL('./findWorker.js', import.meta.url), { type: 'module' }) });
 const editJobs = createWorkerJobs({ startWorker: () => new Worker(new URL('./editWorker.js', import.meta.url), { type: 'module' }) });
+const checkJobs = createWorkerJobs({ startWorker: () => new Worker(new URL('./checkWorker.js', import.meta.url), { type: 'module' }) });
 const cutPlans = createCutPlans({ doc, jobs: findJobs, strokeSegments: () => session.settings.strokeSegments });
 const backgroundEdits = createBackgroundEdits({ document: doc, jobs: editJobs, onRunning: updateRunning });
+const breakWarning = createBreakWarning({ document: doc, jobs: checkJobs, onFound: updateOpenings });
 
 // --- what is on screen ----------------------------------------------------------
 
@@ -105,6 +108,7 @@ const overlay = createOverlay({ stage, palette, viewport, canvas: inkCanvas, vie
 const cutPreview = createCutPreview({ stage, palette, document: doc, session, cutPlans });
 const cleanUpPreview = createCleanUpPreview({ stage, palette, document: doc, meshCache });
 const openingsView = createOpeningsView({ stage, palette, document: doc });
+const breaksView = createOpeningsView({ stage, palette, document: doc });
 
 // --- tools and input ------------------------------------------------------------
 
@@ -319,12 +323,16 @@ view.addEventListener('keydown', (keyEvent) => {
 // While Show openings is on, the scene draws the lines with 1 face and with
 // 3 or more faces, and the status line counts them. They are found again
 // only after a change to the document or to the switch, not each frame. They
-// hide while the save frame is up, so the tile picture leaves them out.
+// hide while the save frame is up, so the tile picture leaves them out. What
+// the last edit broke hides then too, and leaves out the openings that
+// already show.
 function updateOpenings() {
-  const showing = session.settings.showOpenings && session.saveFrame === null;
-  const found = showing ? findOpenings(doc.scene) : null;
+  const framing = session.saveFrame !== null;
+  const found = session.settings.showOpenings && !framing ? findOpenings(doc.scene) : null;
   openingsView.show(found);
   status.setSteadyText(found ? openingsText(found) : '');
+  const broken = framing ? null : breakWarning.found;
+  breaksView.show(found && broken ? { objects: broken.objects.map((object) => ({ ...object, openingLines: [] })) } : broken);
 }
 
 doc.onChanged(() => {
@@ -393,9 +401,11 @@ stage.onFrame(() => {
   cleanUpPreview.show(previewing ? objectActions.cleanUpPreview() : null);
   cleanUpPreview.frame();
   openingsView.frame();
+  breaksView.frame(breakWarning.opacity);
   objectBar.frame();
   overlay.draw(feedback, { gridSize: session.settings.gridSize, hideMarkers: pointer.orbiting });
   status.setLiveText(backgroundEdits.busyText ?? (previewing ? objectActions.cleanUpPreviewText() : (feedback.status ?? '')));
+  status.setWarning(breakWarning.opacity > 0 ? breakText(breakWarning.found) : '');
   status.render();
   const cursor = pointer.orbiting ? ORBIT_CURSOR : (feedback.cursor ?? '');
   if (stage.canvas.style.cursor !== cursor) stage.canvas.style.cursor = cursor;
