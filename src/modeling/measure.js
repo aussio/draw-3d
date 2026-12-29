@@ -1,10 +1,12 @@
-// Measures of a shape and its parts: where a face lies in the world, the faces that touch on one plane, how big a piece is and where it
-// lies in the world, the walls beside a face and the room behind it, the
-// outline around several faces, whether a line or a face is apart from the
-// rest, where points are in the world, and the box around objects with the free
-// place beside others.
+// Measures of a shape and its parts: where a face lies in the world, its
+// middle and rim, the faces that touch on one plane, how big a piece is and
+// where it lies in the world, the walls beside a face and the room behind it,
+// the outline around several faces, whether a line or a face is apart from the
+// rest, where points are, and the box around objects with the free place
+// beside others.
 import { Box3, Ray, Vector3 } from 'three';
-import { heightAbove, isOnPlane, mix, planeFrame, pointInLoops, segmentCrossings, toFlat, triangulateFlat } from '../core/planar.js';
+import { centerOf } from '../core/flatAreas.js';
+import { distance, fromFlat, heightAbove, isOnPlane, mix, planeFrame, pointInLoops, segmentCrossings, toFlat, triangulateFlat } from '../core/planar.js';
 import { ON_SURFACE_TOLERANCE, SAME_DIRECTION_COSINE, SLIGHT_BEND_SHARE } from '../core/tolerances.js';
 import { linePoints, loopPath } from '../doc/linePath.js';
 import { edgeIdsOf } from '../doc/shape.js';
@@ -45,6 +47,44 @@ export function worldFacePlane(scene, objectId, faceId) {
   const points = shape.face(faceId).loops.flatMap((loop) => loopPath(shape, loop));
   const bend = Math.max(0, ...points.map((point) => Math.abs(heightAbove(space.toWorld(point), { origin, normal }))));
   return { origin, normal, reach: Math.max(ON_SURFACE_TOLERANCE, bend) };
+}
+
+// The spot where the inside of a flat face's outline would balance, in object
+// space. The origin of `facePlane` is only the average of the outline's points,
+// so on a half circle it sits nearer the curve.
+export function faceMiddle(shape, faceId) {
+  const plane = facePlane(shape, faceId);
+  const frame = planeFrame(plane.normal, plane.origin);
+  return fromFlat(centerOf([loopPath(shape, shape.face(faceId).loops[0]).map((point) => toFlat(point, frame))]), frame);
+}
+
+// The spot straight out from the face's middle, on its plane, as far as the
+// outline reaches that way. `direction` is a unit direction on the plane.
+export function faceRim(shape, faceId, direction) {
+  const middle = new Vector3(...faceMiddle(shape, faceId));
+  const way = new Vector3(...direction);
+  const reach = Math.max(...loopPath(shape, shape.face(faceId).loops[0]).map((point) => new Vector3(...point).sub(middle).dot(way)));
+  return middle.addScaledVector(way, reach).toArray();
+}
+
+// The shortest straight distance between the two ends of a line of the face.
+// Closed lines do not count, and a face with no other lines gives Infinity.
+export function shortestLine(shape, faceId) {
+  const lines = edgeIdsOf(shape.face(faceId)).map(shape.edge).filter(({ a, b }) => a !== b);
+  return Math.min(...lines.map(({ a, b }) => distance(shape.pointPosition(a), shape.pointPosition(b))));
+}
+
+// Where these points are and how the lines between them run now, in object
+// space, as { points: [{ pointId, position }], curves: [{ edgeId, curve }] }.
+// A line counts when both its ends are among the points.
+export function pointsWithCurves(shape, pointIds) {
+  const chosen = new Set(pointIds);
+  const edgeIds = new Set(pointIds.flatMap((pointId) => shape.edgesAt(pointId)));
+  const inside = [...edgeIds].map(shape.edge).filter(({ a, b }) => chosen.has(a) && chosen.has(b));
+  return {
+    points: pointIds.map((pointId) => ({ pointId, position: shape.pointPosition(pointId) })),
+    curves: inside.map(({ id, curve }) => ({ edgeId: id, curve })),
+  };
 }
 
 // Whether the face shares no line with another face.

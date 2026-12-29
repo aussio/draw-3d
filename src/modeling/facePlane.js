@@ -24,6 +24,12 @@ export function faceBend(shape, faceId) {
   return { plane, points, bend, share: bend / widthOf(paths[0], plane) };
 }
 
+// Whether a face is flat enough to pull out or to turn as a whole. The small
+// bend that lets a side take an outline is too much here.
+export function isFlatFace(shape, faceId) {
+  return faceBend(shape, faceId)?.bend === 0;
+}
+
 // A face's area over its longest reach, which is about its short side.
 function widthOf(path, plane) {
   const frame = planeFrame(plane.normal, plane.origin);

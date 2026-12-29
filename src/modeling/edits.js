@@ -1,7 +1,7 @@
 // Every change to the scene, as a function (scene, args). Each edit returns
 // only what its caller needs. Edits never read settings: values such as
 // `segments` and `detail` come in as arguments. Positions are in object space.
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { STRAIGHT_CURVE, curveInSpace, curvePoints, curves, isClosedPath, isGoodClosedCurve } from '../core/curves.js';
 import { byNumber, closestOnSegment, distance, isOnPlane } from '../core/planar.js';
 import { DETAIL_LIMIT, SEGMENTS_LIMIT } from '../core/settings.js';
@@ -387,6 +387,25 @@ export function offsetPoints(scene, { objectId, points, offset }) {
   const space = scene.space(objectId);
   const moves = points.map(({ pointId, position }) => ({ pointId, position: space.toObject(position.map((value, axis) => value + offset[axis])) }));
   movePoints(scene, { objectId, moves });
+}
+
+// Turns points about `center` by `angle` radians round `axis`, a unit
+// direction, and moves them to `scale` times as far from it. The lines between
+// them turn and scale too, so a flat face stays flat. `start` is from
+// `pointsWithCurves`, and every call works from it, so repeated calls with the
+// same `start` do not add up. All of it is in object space.
+export function turnAndScalePoints(scene, { objectId, start, center, axis, angle = 0, scale = 1 }) {
+  if (!(scale > 0)) throw new Error(`the scale must be above 0, not ${scale}`);
+  const shape = scene.shapeOfObject(objectId);
+  const rotation = angle ? new Quaternion().setFromAxisAngle(new Vector3(...axis), angle) : new Quaternion();
+  const middle = new Vector3(...center);
+  const turnedSpot = (position) => new Vector3(...position).sub(middle).applyQuaternion(rotation).multiplyScalar(scale).add(middle).toArray();
+  const turn = (direction) => new Vector3(...direction).applyQuaternion(rotation).toArray();
+  movePoints(scene, { objectId, moves: start.points.map(({ pointId, position }) => ({ pointId, position: turnedSpot(position) })) });
+  for (const { edgeId, curve } of start.curves) {
+    shape.updateEdge(edgeId, { curve: curveInSpace(curve, turn, scale) });
+    straightenIfBroken(shape, edgeId);
+  }
 }
 
 // ---------------------------------------------------------------------------

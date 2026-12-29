@@ -319,6 +319,11 @@ export function edgeIdsOf(face) {
   return [...new Set(face.loops.flat().map(Math.abs))];
 }
 
+// The ids of the points that a face uses, each once, holes included.
+export function pointIdsOf(shape, face) {
+  return [...new Set(face.loops.flatMap(shape.loopPoints))];
+}
+
 // The faces with a line that ends at the point, in id order.
 export function facesAtPoint(shape, pointId) {
   return [...new Set(shape.edgesAt(pointId).flatMap((edgeId) => shape.facesUsingEdge(edgeId)))].sort(byNumber);

@@ -31,6 +31,8 @@ const SNAP_TEXTS = Object.freeze({
   halfCircle: 'a half circle',
   limit: 'stopped before another face',
 });
+const STEPS_TEXT = 'in steps of';
+const PERCENT = 100;
 const NO_SNAP_TEXT = 'no snapping';
 // The label and status for a point of an object the line does not join.
 const LINE_UP_JOINER = ' · ';
@@ -79,6 +81,23 @@ export function goesToPoint(end, lineDirection) {
 export function directionText(verb, end, lineDirection) {
   if (goesToPoint(end, lineDirection)) return `${verb} to a point`;
   return end.axis ? `${verb} along ${end.axis.toUpperCase()}` : `${verb} freely`;
+}
+
+// "Resized to 80% · in steps of 10%". `scale` and `step` are shares of the size
+// at the start, and `step` is null while the size runs smoothly.
+export function resizeStatus(scale, step) {
+  const percent = (share) => `${Math.round(share * PERCENT)}%`;
+  return `Resized to ${percent(scale)} · ${stepText(step && percent(step))}`;
+}
+
+// "Tilted 30° along Y · in steps of 15°", in degrees. `step` is null while the
+// tilt runs smoothly.
+export function tiltStatus(degrees, axis, step) {
+  return `Tilted ${Math.round(degrees)}° along ${axis.toUpperCase()} · ${stepText(step && `${step}°`)}`;
+}
+
+function stepText(step) {
+  return step ? `${STEPS_TEXT} ${step}` : NO_SNAP_TEXT;
 }
 
 // "<lead> · 1.00 long · on the grid", for a drag from `start` to the snapped

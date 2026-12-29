@@ -2,7 +2,7 @@
 // behind each of its lines. A face that stands alone becomes a closed solid.
 import { Vector3 } from 'three';
 import { isClosedPath } from '../core/curves.js';
-import { edgeIdsOf, faceFields } from '../doc/shape.js';
+import { edgeIdsOf, faceFields, pointIdsOf } from '../doc/shape.js';
 import { splitLine } from './edits.js';
 import { reversedLoop, turnFaceAround } from './faceFinding.js';
 import { faceBend } from './facePlane.js';
@@ -63,7 +63,7 @@ function halveClosedLine(scene, objectId, edgeId) {
 function copyLines(shape, face, offset) {
   const points = new Map();
   const sides = new Map();
-  for (const pointId of new Set(face.loops.flatMap(shape.loopPoints))) {
+  for (const pointId of pointIdsOf(shape, face)) {
     const copyId = shape.addPoint(new Vector3(...shape.pointPosition(pointId)).add(offset).toArray());
     points.set(pointId, copyId);
     sides.set(pointId, shape.addEdge({ a: pointId, b: copyId }));

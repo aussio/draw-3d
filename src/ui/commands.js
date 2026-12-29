@@ -65,7 +65,7 @@ export const COMMANDS = deepFreeze([
     setting: 'tool',
     value: 'extrude',
     tooltip:
-      'Drag a flat face to pull it out into a new section. A circle becomes a cylinder. The end face stays selected, so you can drag it again to add a section, or change to Move to bend the shape.',
+      'Drag a flat face to pull it out into a new section. A circle becomes a cylinder. The end face stays selected, so you can drag it again to add a section. Drag its size label to make it larger or smaller, and its tilt label to lean it. Tap a flat face to select it.',
   },
   {
     name: 'cutTool',

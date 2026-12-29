@@ -144,6 +144,7 @@ export function createOverlay({ stage, palette, viewport, canvas, view }) {
     const onScreen = viewport.toScreen(marker.position);
     if (!onScreen) return;
     if (marker.kind === 'near') drawNearRing(onScreen, marker.radius);
+    else if (marker.kind === 'handle') drawHandle(onScreen, marker.label);
     else if (marker.kind === 'snapped') drawSnapped(onScreen, marker.label, marker.tone === LINE_UP_TONE ? palette.lineUp : palette.snap);
     else drawFree(onScreen);
   }
@@ -176,9 +177,18 @@ export function createOverlay({ stage, palette, viewport, canvas, view }) {
     if (label) drawLabel(x + LABEL_OFFSET_X, y + LABEL_OFFSET_Y, label, color);
   }
 
-  function drawLabel(x, y, label, color) {
+  // A label to drag, with its middle on the spot.
+  function drawHandle([x, y], label) {
+    drawLabel(x - labelWidth(label) / 2, y - LABEL_HEIGHT / 2, label, palette.selected);
+  }
+
+  function labelWidth(label) {
     context.font = LABEL_FONT;
-    const width = context.measureText(label).width + LABEL_PADDING * 2;
+    return context.measureText(label).width + LABEL_PADDING * 2;
+  }
+
+  function drawLabel(x, y, label, color) {
+    const width = labelWidth(label);
     context.fillStyle = color;
     context.beginPath();
     context.roundRect(x, y, width, LABEL_HEIGHT, LABEL_RADIUS);

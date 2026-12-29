@@ -8,6 +8,7 @@
 // moves the whole selection in that object: its points, the ends of its
 // lines and the corners of its faces. The pen's spot snaps, and every point
 // moves by the same offset. Only a grabbed point joins a point it lands on.
+import { pointIdsOf } from '../doc/shape.js';
 import { joinPoints, offsetPoints } from '../modeling/edits.js';
 import { pointsInWorld } from '../modeling/measure.js';
 import { preferredAt } from '../query/snapping.js';
@@ -81,7 +82,7 @@ export function createMoveTool({ document, session, viewport, picking, snapping 
         pointIds.add(edge.a);
         pointIds.add(edge.b);
       }
-      if (kind === 'face') shape.face(id).loops.flatMap(shape.loopPoints).forEach((pointId) => pointIds.add(pointId));
+      if (kind === 'face') pointIdsOf(shape, shape.face(id)).forEach((pointId) => pointIds.add(pointId));
     }
     return [...pointIds];
   }

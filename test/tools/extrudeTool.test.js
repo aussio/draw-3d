@@ -57,6 +57,8 @@ const DENT_HALF = [0.5, 0.5, 0.5];
 const DENT_PAST_BOX = [-1, 0.5, 0.5];
 const DENT_RADIUS = 0.25;
 // This view sees the bottom of a dent through the circle.
+// The handles of the selected bottom cover its middle in this view, so a second
+// drag starts beside it.
 const INTO_DENT = { position: [6, 1.5, 1.5], target: DENT_START };
 const BEHIND_BOX = { position: [3, 4, -6], target: [1, 1, -1] };
 const LIMIT_STATUS = 'Extruded · 0.99 long · stopped before another face';
@@ -183,6 +185,7 @@ describe('extrude tool', () => {
     const before = setup.doc.toData();
     const feedback = dragBetween(setup, ON_RIGHT, PUSHED_IN);
     expect(feedback.status).toEqual(EDGE_HINT);
+    expect(setup.session.selection).toEqual([]);
     expectUntouched(setup, before);
     dragThrough(setup, [ON_RIGHT, PULLED_ONE, PUSHED_IN]);
     expectUntouched(setup, before);
@@ -274,7 +277,7 @@ describe('extrude tool', () => {
     dragThrough(setup, [DENT_START, DENT_PAST_BOX]);
     expect(worldPlane(setup, setup.circleId).origin[0]).toBeCloseTo(0.01, POSITION_DIGITS);
     const before = setup.doc.toData();
-    const feedback = dragBetween(setup, [0.01, 0.4, 0.4], [-1, 0.4, 0.4]);
+    const feedback = dragBetween(setup, [0.01, 0.3, 0.5], [-1, 0.3, 0.5]);
     expect(feedback.status).toEqual(errorText('There is no room behind this face'));
     expect(setup.doc.toData()).toEqual(before);
   });
@@ -282,10 +285,10 @@ describe('extrude tool', () => {
   it('makes a dent deeper, but does not pull its bottom back out', () => {
     const setup = circleSetup({ gridSize: 0.25 }, INTO_DENT);
     dragBetween(setup, DENT_START, [0.75, 0.5, 0.5]);
-    dragBetween(setup, [0.75, 0.5, 0.5], DENT_HALF);
+    dragBetween(setup, [0.75, 0.35, 0.65], [0.5, 0.35, 0.65]);
     expect(worldPlane(setup, setup.circleId).origin[0]).toBeCloseTo(0.5, POSITION_DIGITS);
     const before = setup.doc.toData();
-    const feedback = dragBetween(setup, [0.5, 0.45, 0.45], [2, 0.45, 0.45]);
+    const feedback = dragBetween(setup, [0.5, 0.35, 0.65], [2, 0.35, 0.65]);
     expect(feedback.status).toEqual(WALLS_HINT);
     expect(setup.doc.toData()).toEqual(before);
   });

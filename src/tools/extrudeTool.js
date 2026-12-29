@@ -1,7 +1,9 @@
 // The Extrude tool: press on a flat face and drag it straight out into a new
 // section. The scene changes live, and the whole drag is one undo step. When
 // the pen lifts, the object opens with the end face selected, so the next
-// drag or a move can go on from it.
+// drag or a move can go on from it. A tap on a flat face selects it too. The
+// handles in faceHandles.js resize and tilt the selected face, and a press on
+// one of them wins over the face behind it.
 //
 // A face of a closed solid can go in only where that makes a dent, such as a
 // circle drawn on a box side. It stops before it meets another face. Any other
@@ -15,9 +17,10 @@ import { edgeIdsOf } from '../doc/shape.js';
 import { offsetPoints } from '../modeling/edits.js';
 import { extrudeFace } from '../modeling/extrude.js';
 import { isOnClosedSolid } from '../modeling/faceFinding.js';
-import { faceBend } from '../modeling/facePlane.js';
+import { isFlatFace } from '../modeling/facePlane.js';
 import { goesIntoSolidBelow, linesWithWall, pointsInWorld, roomBehindFace, worldFacePlane } from '../modeling/measure.js';
 import { screenDistance } from '../query/viewport.js';
+import { createFaceHandles } from './faceHandles.js';
 import { START_MOVE_PIXELS } from './lineDrag.js';
 import { EMPTY_FEEDBACK, alignmentLines, dragStatus, joinsOnly, snapMarkers } from './snapFeedback.js';
 
@@ -37,7 +40,8 @@ const LIMIT_SNAP = 'limit';
 
 // context: { document, session, viewport, picking, snapping }.
 export function createExtrudeTool({ document, session, viewport, picking, snapping }) {
-  // While the pen is down:
+  const handles = createFaceHandles({ document, session, viewport });
+  // While the pen is down on a face:
   //   objectId, faceId  the face under the pen
   //   start, direction  where the pen went down and the way the face looks,
   //                     in world space
@@ -54,7 +58,7 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
   let drag = null;
 
   function down(event) {
-    if (drag) return;
+    if (drag || handles.down(event)) return;
     const picked = picking.faceAt(event.screen);
     if (!picked) return;
     const { objectId, id: faceId } = picked.tag;
@@ -64,6 +68,7 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
   }
 
   function move(event) {
+    handles.move(event);
     if (!drag) return;
     const atStart = isAtStart(event.screen);
     const found = atStart || looksAlongPull() ? null : snapToPull(event);
@@ -154,16 +159,19 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
     drag.pulled = null;
   }
 
-  function up() {
+  function up(event) {
+    handles.up();
     if (!drag) return;
     const { objectId, faceId, pulled } = drag;
+    const tapped = !pulled && isAtStart(event.screen) && isFlatFace(document.scene.shapeOfObject(objectId), faceId);
     drag = null;
-    if (!pulled || !document.commit()) return;
+    if (!tapped && !(pulled && document.commit())) return;
     if (objectId !== session.openObjectId) session.setOpenObject(objectId);
     session.setSelection([{ objectId, kind: 'face', id: faceId }]);
   }
 
   function cancel() {
+    handles.cancel();
     if (drag?.pulled) document.cancel();
     drag = null;
   }
@@ -171,7 +179,7 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
   // --- feedback ---------------------------------------------------------------
 
   function feedback() {
-    if (!drag) return EMPTY_FEEDBACK;
+    if (!drag) return handles.feedback();
     const { start, end, refusal } = drag;
     if (refusal) return { ...EMPTY_FEEDBACK, status: refusal };
     if (!end) return { ...EMPTY_FEEDBACK, markers: [{ position: start, kind: 'snapped' }] };
@@ -196,7 +204,7 @@ export function createExtrudeTool({ document, session, viewport, picking, snappi
 // A bent face gets no limit here, because the edit refuses it and says why.
 function reachToward(shape, faceId, side) {
   const free = { room: Infinity };
-  if (faceBend(shape, faceId).bend) return free;
+  if (!isFlatFace(shape, faceId)) return free;
   if (!isOnClosedSolid(shape, faceId)) return goesIntoSolidBelow(shape, faceId, side) ? { refusal: LOOSE_HINT } : free;
   const walls = linesWithWall(shape, faceId, side).length;
   if (side > 0) return walls === edgeIdsOf(shape.face(faceId)).length ? { refusal: WALLS_HINT } : free;
