@@ -1,6 +1,6 @@
 // The session: live settings, the camera, the selection, the open object, the
-// chosen face, the loose line and the library save frame. Undo leaves all of
-// it alone. Only a setting the user changes goes back to the saved
+// chosen face, the loose line, the last copy and the library save frame. Undo
+// leaves all of it alone. Only a setting the user changes goes back to the saved
 // preferences.
 import { checkSettings, defaultSettings } from '../core/settings.js';
 
@@ -33,6 +33,8 @@ export function createSession({ prefs, document }) {
   // the open object, for the "Make new object" button. The next document
   // change, a change of the open object or a tool change drops it.
   let looseLine = null;
+  // The scene text of the last copy, or null before the first one.
+  let copiedText = null;
   const listeners = new Set();
 
   function notify() {
@@ -89,6 +91,35 @@ export function createSession({ prefs, document }) {
       if (!Object.hasOwn(TAG_KINDS, tag.kind)) throw new Error(`a selection cannot hold a ${tag.kind}`);
     }
     selection = Object.freeze(tags.map(({ objectId, kind, id }) => Object.freeze({ objectId, kind, id })));
+    notify();
+  }
+
+  // Selects every point, line and face of these objects.
+  function selectObjects(objectIds) {
+    const scene = document.scene;
+    setSelection(
+      objectIds.filter((objectId) => scene.object(objectId).shape !== null).flatMap((objectId) => {
+        const shape = scene.shapeOfObject(objectId);
+        const tagsOf = (kind, items) => items.map(({ id }) => ({ objectId, kind, id }));
+        return [...tagsOf('point', shape.points()), ...tagsOf('edge', shape.edges()), ...tagsOf('face', shape.faces())];
+      }),
+    );
+  }
+
+  // The objects that hold any part of the selection.
+  function selectedObjectIds() {
+    return [...new Set(selection.map((tag) => tag.objectId))];
+  }
+
+  // The whole objects an action can take: those that hold the selection, or
+  // else the open object.
+  function targetObjectIds() {
+    if (selection.length) return selectedObjectIds();
+    return openObjectId === null ? [] : [openObjectId];
+  }
+
+  function setCopiedText(text) {
+    copiedText = text;
     notify();
   }
 
@@ -159,11 +190,18 @@ export function createSession({ prefs, document }) {
     get looseLine() {
       return looseLine;
     },
+    get copiedText() {
+      return copiedText;
+    },
+    selectedObjectIds,
+    targetObjectIds,
     onChanged,
     setSetting,
     applyFileView,
     setCamera,
     setSelection,
+    selectObjects,
+    setCopiedText,
     setOpenObject,
     setLooseLine,
     setSaveFrame,

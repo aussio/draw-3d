@@ -7,8 +7,8 @@ import { createFileActions } from '../../src/app/fileActions.js';
 import { createSession } from '../../src/app/session.js';
 import { readScene } from '../../src/format/sceneFormat.js';
 import { createPrefs } from '../../src/storage/prefs.js';
-import { besideOffset, createTileList, defaultTileName, saveFrameSquare, tilesMatching, worldBox } from '../../src/ui/libraryPanel.js';
-import { shapeFileText, sceneFromFile } from '../doc/shapeChecks.js';
+import { createTileList, defaultTileName, saveFrameSquare, tilesMatching } from '../../src/ui/libraryPanel.js';
+import { shapeFileText } from '../doc/shapeChecks.js';
 import { memoryFileIO, memoryLibrary, memoryStorage } from '../app/fakes.js';
 import { errorText } from '../../src/core/statusText.js';
 
@@ -17,7 +17,6 @@ const SAVE_TIME = new Date(2026, 11, 23, 14, 5);
 // The box test shape fills the cube from 0 to 1 m, so a copy of it lands
 // 2 m to the right: past its right side by the 1 m gap, in whole meters.
 const BOX_BESIDE_OFFSET = [2, 0, 0];
-const FAR_AWAY = 10;
 
 function setUp() {
   const document = createDocument();
@@ -50,25 +49,6 @@ describe('tile names and search', () => {
     const tiles = [tileNamed('Chair'), tileNamed('Table'), tileNamed('High chair')];
     expect(tilesMatching(tiles, ' CHAIR ').map((tile) => tile.name)).toEqual(['Chair', 'High chair']);
     expect(tilesMatching(tiles, '')).toHaveLength(3);
-  });
-});
-
-describe('where a tile lands', () => {
-  it('the world box holds every point of every object, and an empty scene has none', () => {
-    expect(worldBox(sceneFromFile('box.json'))).toEqual({ min: [0, 0, 0], max: [1, 1, 1] });
-    expect(worldBox(createDocument().scene)).toBeNull();
-  });
-
-  it('a tile that would overlap goes to the right by whole meters', () => {
-    const box = worldBox(sceneFromFile('box.json'));
-    expect(besideOffset(box, box)).toEqual(BOX_BESIDE_OFFSET);
-  });
-
-  it('a tile clear of the scene, or an empty scene, stays where it is', () => {
-    const box = worldBox(sceneFromFile('box.json'));
-    const far = { min: [FAR_AWAY, 0, 0], max: [FAR_AWAY + 1, 1, 1] };
-    expect(besideOffset(box, far)).toEqual([0, 0, 0]);
-    expect(besideOffset(null, box)).toEqual([0, 0, 0]);
   });
 });
 

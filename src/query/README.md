@@ -6,7 +6,7 @@ Imports from: `mesh/` and `core/`, and math types from Three.js. Files in `query
 
 | File | Job |
 |---|---|
-| `viewport.js` | Screen pixels and world positions for the current camera: `toScreen`, `rayAt`, `mixOnScreen` (the spot on a line that shows part of the way along it on screen), `pixelSizeAt`, `viewDirectionAt` (the ray to one position) and `lookDirection` (the one direction the camera looks along). |
+| `viewport.js` | Screen pixels and world positions for the current camera: `toScreen`, `rayAt`, `mixOnScreen` (the spot on a line that shows part of the way along it on screen), `pixelSizeAt`, `backOffToShow` (how far back the camera must go to show some positions), `viewDirectionAt` (the ray to one position) and `lookDirection` (the one direction the camera looks along). |
 | `picking.js` | The point, line or face under a screen position, read from the scene data and the mesh cache. |
 | `snapping.js` | One `snap(screen, options)` call with one rule set for both ends of a line. |
 

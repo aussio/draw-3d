@@ -49,6 +49,10 @@ const PRESET_DIRECTIONS = Object.freeze({
   side: [1, 0, 0],
 });
 
+// Positions that must show end up within this share of the view's width and
+// height, clear of its edges.
+const SHOWN_SHARE = 0.85;
+
 // needs:
 //   container  the element the canvas goes into
 //   view       the window, for its size and pixel ratio
@@ -129,6 +133,12 @@ export function createStage({ container, view, palette, session, viewport, onCam
     camera.lookAt(controls.target);
   }
 
+  // Moves the camera straight back, only as far as it takes to show these
+  // positions, so what was in view stays in view.
+  function showPositions(positions) {
+    camera.position.addScaledVector(new Vector3(...viewport.lookDirection()), -viewport.backOffToShow(positions, SHOWN_SHARE));
+  }
+
   // While Space is held, the left button turns the view.
   function setOrbitEnabled(on) {
     controls.mouseButtons.LEFT = on ? MOUSE.ROTATE : null;
@@ -189,6 +199,7 @@ export function createStage({ container, view, palette, session, viewport, onCam
     setHelpersVisible,
     applySessionCamera,
     setPreset,
+    showPositions,
     setOrbitEnabled,
     takePicture,
     onFrame,

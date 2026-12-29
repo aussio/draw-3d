@@ -44,4 +44,12 @@ describe('viewport', () => {
     expect(z).toBeCloseTo(-1, CLOSE);
     expect(Math.abs(viewport.viewDirectionAt([3, 0, 0])[0])).toBeGreaterThan(0);
   });
+
+  it('stays put for positions that already show, and else backs off until they do', () => {
+    const offToTheSide = [9, 1, 2];
+    expect(viewport.backOffToShow([TARGET], 1)).toBe(0);
+    const back = viewport.backOffToShow([TARGET, offToTheSide], 1);
+    const [x] = viewportLookingAt([0, 0, CAMERA[2] + back], TARGET).toScreen(offToTheSide);
+    expect(x).toBeCloseTo(SCREEN.width, CLOSE);
+  });
 });

@@ -27,7 +27,7 @@ const NOTHING = { selection: null, open: false, ready: new Set() };
 const DIRECTIONS = ['autoDirection', 'xDirection', 'yDirection', 'zDirection', 'freeDirection'];
 const LINE_KINDS = ['lineKindLine', 'lineKindCircle', 'lineKindArc'];
 const SHARED = [...DIRECTIONS, 'grid', 'snapToPoints'];
-const ACTIONS = ['join', 'separate', 'deleteSelection', 'cleanUp', 'cleanUpDistance'];
+const ACTIONS = ['join', 'separate', 'deleteSelection', 'copy', 'paste', 'cleanUp', 'cleanUpDistance'];
 
 const nameOf = (element) => element.dataset.command ?? element.dataset.setting ?? element.dataset.list;
 

@@ -70,11 +70,13 @@ These show in the smart menu for Draw, Move and Cut.
 
 ### Objects
 
-Join, Separate and Delete show in the smart menu while something is selected or an object is open. A gray button needs something else first. Press it, and the status line says what.
+Join, Separate, Delete, Copy and Paste show in the smart menu while something is selected or an object is open. A gray button needs something else first. Press it, and the status line says what.
 
 - Join (J): join the objects that hold the selection into one object. Points that touch become one point. A point that lands on the middle of a line from the other object splits that line. Faces that end up inside the joined solid go, in the same undo step. A face stays while removing it would leave a hole. To select two objects, tap one with Select, then hold Shift and tap the other.
 - Separate: split the open or selected object into one object for each piece that does not touch the rest.
 - Delete (Backspace or Delete): delete what is selected in the open object, in one undo step. A selected face goes on its own, and its lines stay, so you can remove a face that filled in by itself. Selected lines and points go the same way Erase removes them. The keys do nothing while you type in a text box.
+- Copy (⌘C): copy the whole objects that hold the selection, or else the open object. Points, lines or faces on their own are never copied: you always get their whole object. A copy stays as it was when you change or delete the original.
+- Paste (⌘V): add the copied objects as new objects, in one undo step. They go where the original was, or in the first free place to the right by whole meters, so they stay on the grid. If they are out of view, the view moves back until they show. They come in selected. One pasted object also opens, so you can drag it with Move at once. Several come in closed, and an open object stays open. Paste does nothing while a cut is running. The copy is on the computer's clipboard, so ⌘V also works in another Line Cube window. The Paste button cannot read the clipboard without a permission question, so it adds what you last copied or pasted in this window. In a text box, both keys copy and paste text as usual.
 - Done, in the bar of the open object: close the open object. After that, a line that touches no object starts a new object. A line that starts or ends on an object goes into that object.
 - Make new object: shows when the last line touches nothing else in its object, and moves that line into an object of its own.
 
