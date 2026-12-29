@@ -121,6 +121,41 @@ describe('shape data', () => {
   });
 });
 
+describe('toData', () => {
+  it('gives the same frozen data until the shape changes, so comparing it is quick', () => {
+    const shape = boxShape();
+    const first = shape.toData();
+    expect(shape.toData()).toBe(first);
+    expect(() => first.points.push({})).toThrow();
+    expect(() => (first.points[0].position[0] = 1)).toThrow();
+  });
+
+  it('gives new data after every kind of change, and leaves the old data as it was', () => {
+    const shape = boxShape();
+    const loose = {};
+    const changes = [
+      () => shape.movePoint(BOX_CORNER, LONG_POSITION),
+      () => (loose.start = shape.addPoint([5, 0, 0])),
+      () => (loose.end = shape.addPoint([6, 0, 0])),
+      () => (loose.edge = shape.addEdge({ a: loose.start, b: loose.end })),
+      () => shape.updateEdge(loose.edge, { smooth: true }),
+      () => shape.removeEdge(loose.edge),
+      () => shape.removePoint(loose.end),
+      () => shape.updateFace(BOX_FRONT, { detail: 3 }),
+      () => shape.removeFace(BOX_FRONT),
+      () => shape.addFace({ loops: boxShape().face(BOX_FRONT).loops }),
+    ];
+    for (const change of changes) {
+      const before = shape.toData();
+      const copy = structuredClone(before);
+      change();
+      expect(shape.toData(), change.toString()).not.toEqual(copy);
+      expect(before).toEqual(copy);
+      expect(shape.toData()).toEqual(createShape(shape.toData()).toData());
+    }
+  });
+});
+
 describe('shape helpers', () => {
   it('gives each line of a face once, in loop order', () => {
     expect(edgeIdsOf({ loops: [[5, -9, 5], [-7]] })).toEqual([5, 9, 7]);
